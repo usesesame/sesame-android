@@ -1,0 +1,190 @@
+package app.usesesame.android.session
+
+import app.usesesame.android.vault.FakeVaultEngine
+import app.usesesame.android.vault.VaultErrorKind
+import app.usesesame.android.vault.VaultException
+import org.junit.Assert.assertArrayEquals
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
+import org.junit.Test
+
+class SessionHolderTest {
+    private class FakeScheduler : IdleScheduler {
+        var action: (() -> Unit)? = null
+        var delay: Long? = null
+        var cancels = 0
+
+        override fun postDelayed(delayMs: Long, action: () -> Unit) {
+            this.action = action
+            delay = delayMs
+        }
+
+        override fun cancel() {
+            cancels += 1
+            action = null
+            delay = null
+        }
+    }
+
+    private val engine = FakeVaultEngine()
+    private val scheduler = FakeScheduler()
+    private var now = 1_000L
+    private val holder = SessionHolder(engine, { now }, scheduler)
+
+    private fun unlock() = holder.unlock("/vault/vault.sesame", "correct horse".toByteArray())
+
+    private fun assertLocked(block: () -> Unit) {
+        try {
+            block()
+            fail("expected the vault to be locked")
+        } catch (error: VaultException) {
+            assertEquals(VaultErrorKind.Locked, error.kind)
+        }
+    }
+
+    @Test
+    fun startsLocked() {
+        assertFalse(holder.isUnlocked())
+        assertLocked { holder.withSession { it.logins() } }
+    }
+
+    @Test
+    fun unlockOpensOneSessionAndSchedulesTheIdleCheck() {
+        unlock()
+        assertTrue(holder.isUnlocked())
+        assertEquals(IDLE_TIMEOUT_MS, scheduler.delay)
+        assertEquals(2, holder.withSession { it.logins() }.size)
+    }
+
+    @Test
+    fun unlockWipesThePasswordOnSuccess() {
+        val password = "correct horse".toByteArray()
+        holder.unlock("/v", password)
+        assertArrayEquals(ByteArray(password.size), password)
+    }
+
+    @Test
+    fun failedUnlockWipesThePasswordAndStaysLocked() {
+        val password = "wrong".toByteArray()
+        try {
+            holder.unlock("/v", password)
+            fail("expected a failure")
+        } catch (error: VaultException) {
+            assertEquals(VaultErrorKind.UnlockFailed, error.kind)
+        }
+        assertArrayEquals(ByteArray(password.size), password)
+        assertFalse(holder.isUnlocked())
+    }
+
+    @Test
+    fun explicitLockLocksAndClosesTheSession() {
+        unlock()
+        val session = engine.sessions.single()
+        holder.lock()
+        assertTrue(session.locked)
+        assertTrue(session.closed)
+        assertFalse(holder.isUnlocked())
+        assertNull(scheduler.action)
+    }
+
+    @Test
+    fun lockNotifiesListenersOnceAndOnlyWhenUnlocked() {
+        var notified = 0
+        holder.addLockListener { notified += 1 }
+        holder.lock()
+        assertEquals(0, notified)
+        unlock()
+        holder.lock()
+        holder.lock()
+        assertEquals(1, notified)
+    }
+
+    @Test
+    fun removedListenerIsNotNotified() {
+        var notified = 0
+        val remove = holder.addLockListener { notified += 1 }
+        remove()
+        unlock()
+        holder.lock()
+        assertEquals(0, notified)
+    }
+
+    @Test
+    fun accessAfterFiveIdleMinutesLocksTheVault() {
+        unlock()
+        now += IDLE_TIMEOUT_MS
+        assertLocked { holder.withSession { it.logins() } }
+        assertTrue(engine.sessions.single().locked)
+        assertTrue(engine.sessions.single().closed)
+    }
+
+    @Test
+    fun accessJustBeforeTheLimitKeepsTheVaultOpen() {
+        unlock()
+        now += IDLE_TIMEOUT_MS - 1
+        assertEquals(2, holder.withSession { it.logins() }.size)
+    }
+
+    @Test
+    fun eachUseRestartsTheIdleClock() {
+        unlock()
+        now += IDLE_TIMEOUT_MS - 1_000
+        holder.withSession { it.logins() }
+        now += IDLE_TIMEOUT_MS - 1_000
+        assertTrue(holder.isUnlocked())
+    }
+
+    @Test
+    fun scheduledCheckLocksAnIdleVaultAndNotifies() {
+        var notified = 0
+        holder.addLockListener { notified += 1 }
+        unlock()
+        now += IDLE_TIMEOUT_MS
+        scheduler.action!!.invoke()
+        assertEquals(1, notified)
+        assertTrue(engine.sessions.single().closed)
+    }
+
+    @Test
+    fun scheduledCheckKeepsAnActiveVault() {
+        unlock()
+        val check = scheduler.action!!
+        now += IDLE_TIMEOUT_MS - 1
+        check()
+        assertTrue(holder.isUnlocked())
+    }
+
+    @Test
+    fun lockDuringUnlockDiscardsTheNewSession() {
+        engine.onUnlock = { holder.lock() }
+        assertLocked { unlock() }
+        assertFalse(holder.isUnlocked())
+        assertTrue(engine.sessions.single().closed)
+    }
+
+    @Test
+    fun unlockingAgainClosesThePreviousSession() {
+        unlock()
+        unlock()
+        assertEquals(2, engine.sessions.size)
+        assertTrue(engine.sessions[0].closed)
+        assertFalse(engine.sessions[1].closed)
+        assertNotNull(holder.withSession { it.vaultName() })
+    }
+
+    @Test
+    fun failureInsideTheSessionBlockKeepsTheVaultOpen() {
+        unlock()
+        try {
+            holder.withSession { it.beginRelease("missing", app.usesesame.android.vault.FillTarget("a.b", listOf("x"))) }
+            fail("expected a failure")
+        } catch (error: VaultException) {
+            assertEquals(VaultErrorKind.ItemNotFound, error.kind)
+        }
+        assertTrue(holder.isUnlocked())
+    }
+}
