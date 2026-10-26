@@ -1,0 +1,82 @@
+package app.usesesame.android.autofill
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Test
+
+class RequesterRulesTest {
+    private val own = "app.usesesame.android"
+
+    @Test
+    fun hexIsLowercaseAndZeroPadded() {
+        assertEquals("000fa0ff", RequesterRules.toLowerHex(byteArrayOf(0, 15, -96, -1)))
+    }
+
+    @Test
+    fun sha256MatchesTheKnownDigestOfAbc() {
+        assertEquals(
+            "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
+            RequesterRules.sha256Hex("abc".toByteArray()),
+        )
+    }
+
+    @Test
+    fun ownPackageIsRefused() {
+        assertEquals(RefusalReason.OwnPackage, RequesterRules.refusalFor(own, own))
+    }
+
+    @Test
+    fun missingOrMalformedPackagesAreRefused() {
+        assertEquals(RefusalReason.NoPackage, RequesterRules.refusalFor(null, own))
+        assertEquals(RefusalReason.NoPackage, RequesterRules.refusalFor("", own))
+        assertEquals(RefusalReason.NoPackage, RequesterRules.refusalFor("nodots", own))
+        assertEquals(RefusalReason.NoPackage, RequesterRules.refusalFor("a.b c", own))
+        assertEquals(RefusalReason.NoPackage, RequesterRules.refusalFor("a." + "b".repeat(300), own))
+    }
+
+    @Test
+    fun ordinaryPackageIsAllowed() {
+        assertNull(RequesterRules.refusalFor("app.usesesame.android.filltarget", own))
+        assertNull(RequesterRules.refusalFor("com.example.mail_app", own))
+    }
+
+    @Test
+    fun singleSignerUsesTheLastCertificateOfTheHistory() {
+        val old = byteArrayOf(1)
+        val current = byteArrayOf(2)
+        val digests = RequesterRules.currentSignerDigests(false, listOf(current), listOf(old, current))
+        assertEquals(listOf(RequesterRules.sha256Hex(current)), digests)
+    }
+
+    @Test
+    fun rotatedPastCertificateIsNotPartOfTheTarget() {
+        val old = byteArrayOf(1)
+        val current = byteArrayOf(2)
+        val digests = RequesterRules.currentSignerDigests(false, null, listOf(old, current))!!
+        assertEquals(1, digests.size)
+        assertEquals(RequesterRules.sha256Hex(current), digests.single())
+    }
+
+    @Test
+    fun multipleSignersUseEveryContentsSignerSortedAndDistinct() {
+        val a = byteArrayOf(1)
+        val b = byteArrayOf(2)
+        val digests = RequesterRules.currentSignerDigests(true, listOf(b, a, b), null)!!
+        assertEquals(listOf(RequesterRules.sha256Hex(a), RequesterRules.sha256Hex(b)).sorted(), digests)
+    }
+
+    @Test
+    fun missingCertificatesGiveNoDigests() {
+        assertNull(RequesterRules.currentSignerDigests(false, null, null))
+        assertNull(RequesterRules.currentSignerDigests(false, null, emptyList()))
+        assertNull(RequesterRules.currentSignerDigests(true, emptyList(), null))
+        assertNull(RequesterRules.currentSignerDigests(true, null, listOf(byteArrayOf(1))))
+    }
+
+    @Test
+    fun labelsDropControlCharactersAndAreShortened() {
+        assertEquals("ExampleLogin", RequesterRules.displayLabel("Example\u0007Login", "a.b"))
+        assertEquals("a.b", RequesterRules.displayLabel("\u0000\n", "a.b"))
+        assertEquals(64, RequesterRules.displayLabel("x".repeat(200), "a.b").length)
+    }
+}
