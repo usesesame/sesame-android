@@ -1,0 +1,16 @@
+[package]
+name = "sesame-mobile"
+version = "0.1.0"
+edition = "2021"
+license = "AGPL-3.0-or-later"
+publish = false
+
+[lib]
+name = "sesame_mobile"
+crate-type = ["cdylib", "lib"]
+
+[dependencies]
+sesame-core = { git = "https://github.com/usesesame/sesame-desktop", rev = "401b88de1908597bb9c255e8c3cb0e63860a3db9" }
+uniffi = "=0.32.2"
+zeroize = "=1.9.1"
+rand = "=0.10.3"
