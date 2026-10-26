@@ -1,3 +1,24 @@
+#![cfg_attr(
+    not(test),
+    deny(clippy::unwrap_used, clippy::expect_used, clippy::panic)
+)]
+
+mod error;
+#[cfg(any(test, feature = "fixtures"))]
+pub mod fixtures;
+mod import;
+mod password;
+mod session;
+mod site;
+mod target;
+#[cfg(test)]
+mod test_support;
+
+pub use error::MobileError;
+pub use import::{import_vault, ImportedVault};
+pub use session::{LoginSummary, ReleasedLogin, VaultSession};
+pub use target::FillTarget;
+
 uniffi::setup_scaffolding!();
 
 #[uniffi::export]

@@ -1,0 +1,13 @@
+[package]
+name = "fixture-maker"
+version = "0.1.0"
+edition = "2021"
+license = "AGPL-3.0-or-later"
+publish = false
+
+[[bin]]
+name = "fixture-maker"
+path = "src/main.rs"
+
+[dependencies]
+sesame-mobile = { path = "../sesame-mobile", features = ["fixtures"] }
