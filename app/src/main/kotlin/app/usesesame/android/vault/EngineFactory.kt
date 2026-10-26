@@ -1,3 +1,3 @@
 package app.usesesame.android.vault
 
-fun createVaultEngine(): VaultEngine = UnavailableVaultEngine()
+fun createVaultEngine(): VaultEngine = RustVaultEngine()

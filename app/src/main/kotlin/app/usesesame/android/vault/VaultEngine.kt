@@ -61,14 +61,3 @@ interface VaultEngine {
 
     fun unlock(path: String, masterPassword: ByteArray): VaultSessionHandle
 }
-
-class UnavailableVaultEngine : VaultEngine {
-    override fun importVault(
-        source: ByteArray,
-        masterPassword: ByteArray,
-        destination: String,
-    ): ImportedVault = throw VaultException(VaultErrorKind.Internal)
-
-    override fun unlock(path: String, masterPassword: ByteArray): VaultSessionHandle =
-        throw VaultException(VaultErrorKind.Internal)
-}
