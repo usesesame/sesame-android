@@ -28,3 +28,4 @@ dependencyResolutionManagement {
 
 rootProject.name = "sesame-android"
 include(":app")
+include(":filltarget")
