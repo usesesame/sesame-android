@@ -1,3 +1,6 @@
+#[cfg(any(test, feature = "fixtures"))]
+pub mod fixtures;
+
 uniffi::setup_scaffolding!();
 
 #[uniffi::export]
