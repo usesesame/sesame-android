@@ -1,0 +1,12 @@
+/rust/target/
+/.gradle/
+/.kotlin/
+/build/
+/app/build/
+/local.properties
+/captures/
+*.iml
+.idea/
+.DS_Store
+*.jks
+*.keystore
