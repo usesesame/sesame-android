@@ -1,0 +1,86 @@
+import org.jetbrains.kotlin.gradle.dsl.JvmTarget
+
+plugins {
+    alias(libs.plugins.android.application)
+    alias(libs.plugins.kotlin.compose)
+}
+
+kotlin {
+    compilerOptions {
+        jvmTarget.set(JvmTarget.JVM_17)
+    }
+}
+
+android {
+    namespace = "app.usesesame.android"
+    compileSdk = 37
+    buildToolsVersion = "36.1.0"
+    ndkVersion = "28.2.13676358"
+
+    defaultConfig {
+        applicationId = "app.usesesame.android"
+        minSdk = 30
+        targetSdk = 36
+        versionCode = 1
+        versionName = "0.1.0"
+
+        ndk {
+            abiFilters += listOf("arm64-v8a", "x86_64")
+        }
+    }
+
+    buildTypes {
+        release {
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(
+                getDefaultProguardFile("proguard-android-optimize.txt"),
+                "proguard-rules.pro",
+            )
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+
+    buildFeatures {
+        compose = true
+    }
+
+    sourceSets {
+        getByName("main") {
+            jniLibs.directories.add("build/generated/rustJniLibs")
+            kotlin.directories.add("build/generated/uniffi/kotlin")
+        }
+    }
+}
+
+val buildRust = tasks.register<Exec>("buildRust") {
+    val repoRoot = rootProject.layout.projectDirectory
+    workingDir = repoRoot.asFile
+    commandLine(repoRoot.file("scripts/build-rust.sh").asFile.absolutePath)
+    inputs.files(
+        repoRoot.dir("rust").asFileTree.matching { exclude("target/**") },
+        repoRoot.file("rust-toolchain.toml"),
+        repoRoot.dir("scripts").asFileTree,
+    )
+    outputs.dir(layout.buildDirectory.dir("generated/rustJniLibs"))
+    outputs.dir(layout.buildDirectory.dir("generated/uniffi/kotlin"))
+}
+
+tasks.named("preBuild") {
+    dependsOn(buildRust)
+}
+
+dependencies {
+    implementation(platform(libs.compose.bom))
+    implementation(libs.compose.material3)
+    implementation(libs.activity.compose)
+    implementation(libs.lifecycle.runtime.compose)
+    implementation(libs.lifecycle.viewmodel.compose)
+    implementation("${libs.jna.get()}@aar")
+
+    testImplementation(libs.junit)
+}
