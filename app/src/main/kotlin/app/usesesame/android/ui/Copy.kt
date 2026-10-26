@@ -1,0 +1,66 @@
+package app.usesesame.android.ui
+
+import app.usesesame.android.autofill.FillRefusal
+import app.usesesame.android.autofill.RefusalReason
+import app.usesesame.android.vault.VaultErrorKind
+
+object Copy {
+    const val IMPORT_TITLE = "Import a vault"
+    const val IMPORT_BODY =
+        "Choose a Sesame vault file on this phone. Sesame copies it into its own storage and does not keep access to the original file."
+    const val IMPORT_CHOOSE = "Import a vault file"
+    const val IMPORT_PASSWORD_TITLE = "Master password"
+    const val IMPORT_PASSWORD_BODY = "Enter the master password for the vault file you chose."
+    const val IMPORT_CONFIRM = "Import"
+    const val IMPORT_CHOOSE_ANOTHER = "Choose another file"
+    const val UNLOCK_TITLE = "Unlock your vault"
+    const val UNLOCK = "Unlock"
+    const val MASTER_PASSWORD = "Master password"
+    const val LOCK = "Lock"
+    const val LOGINS = "Logins"
+    const val NO_LOGINS = "This vault has no logins."
+    const val NO_MATCHES = "No logins match."
+    const val FILTER = "Filter logins"
+    const val AUTOFILL = "Autofill"
+    const val AUTOFILL_SELECTED = "Sesame is your autofill service."
+    const val AUTOFILL_NOT_SELECTED =
+        "Sesame is not your autofill service. Choose it in Android settings to fill logins in other apps."
+    const val AUTOFILL_SETTINGS = "Autofill settings"
+    const val CANCEL = "Cancel"
+    const val CLOSE = "Close"
+    const val FILL = "Fill"
+    const val REFUSED_TITLE = "Sesame can't fill here"
+
+    fun fillTitle(appLabel: String) = "Fill in $appLabel"
+
+    fun confirmTitle(username: String, appLabel: String) = "Fill $username into $appLabel?"
+
+    fun confirmBody(loginTitle: String, packageName: String) =
+        "Sesame will send the username and password from $loginTitle to $packageName."
+
+    fun loginCount(count: Int) = if (count == 1) "1 login" else "$count logins"
+
+    fun errorMessage(kind: VaultErrorKind): String = when (kind) {
+        VaultErrorKind.UnlockFailed -> "Sesame could not unlock the vault with that password."
+        VaultErrorKind.InvalidInput -> "That file is not a vault Sesame can read."
+        VaultErrorKind.StorageFailed -> "Sesame could not read or write the vault file."
+        VaultErrorKind.TooLarge -> "That file is larger than 64 MiB, so Sesame did not import it."
+        VaultErrorKind.Locked -> "The vault is locked."
+        VaultErrorKind.ItemNotFound -> "That login is no longer in the vault."
+        VaultErrorKind.ReleaseRefused -> "Sesame did not release that login. Try again."
+        VaultErrorKind.TooManyPendingReleases -> "Too many fills are waiting. Wait a moment and try again."
+        VaultErrorKind.Internal -> "Something went wrong inside Sesame."
+    }
+
+    fun refusalMessage(refusal: FillRefusal): String = when (refusal) {
+        FillRefusal.NoPasswordField -> "This screen has no password field."
+        FillRefusal.TooComplex -> "This screen is too complex for Sesame to read."
+        is FillRefusal.UnsafeRequester -> when (refusal.reason) {
+            RefusalReason.OwnPackage -> "Sesame does not fill its own screens."
+            RefusalReason.NoSigningCertificate ->
+                "Sesame could not read the signing certificate of the app that is asking."
+            RefusalReason.NoPackage, RefusalReason.UnknownPackage ->
+                "Sesame could not tell which app is asking."
+        }
+    }
+}
