@@ -1,0 +1,72 @@
+use std::path::PathBuf;
+use std::sync::OnceLock;
+
+use sesame_core::random_id;
+
+use crate::fixtures::{build_fixture_vault, FIXTURE_PASSWORD};
+use crate::session::SessionCore;
+use crate::target::FillTarget;
+
+pub(crate) const FIXTURE_LOGINS: usize = 3;
+
+pub(crate) struct TestDir(PathBuf);
+
+impl TestDir {
+    pub(crate) fn new() -> Self {
+        let path = std::env::temp_dir().join(format!("sesame-mobile-test-{}", random_id()));
+        std::fs::create_dir(&path).expect("test directory");
+        Self(path)
+    }
+
+    pub(crate) fn root(&self) -> PathBuf {
+        self.0.clone()
+    }
+
+    pub(crate) fn path(&self, name: &str) -> PathBuf {
+        self.0.join(name)
+    }
+
+    pub(crate) fn file_count(&self) -> usize {
+        std::fs::read_dir(&self.0)
+            .expect("directory listing")
+            .count()
+    }
+}
+
+impl Drop for TestDir {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+pub(crate) fn fixture_bytes() -> &'static [u8] {
+    static BYTES: OnceLock<Vec<u8>> = OnceLock::new();
+    BYTES.get_or_init(|| {
+        let directory = TestDir::new();
+        let path = directory.path("fixture.sesame");
+        build_fixture_vault(&path, FIXTURE_LOGINS).expect("fixture vault");
+        std::fs::read(path).expect("fixture bytes")
+    })
+}
+
+pub(crate) fn write_fixture(directory: &TestDir) -> String {
+    let path = directory.path("vault.sesame");
+    std::fs::write(&path, fixture_bytes()).expect("fixture file");
+    path.to_string_lossy().into_owned()
+}
+
+pub(crate) fn unlocked_core(directory: &TestDir) -> SessionCore {
+    let path = write_fixture(directory);
+    SessionCore::open(&path, FIXTURE_PASSWORD.as_bytes()).expect("unlocked core")
+}
+
+pub(crate) fn digest(seed: char) -> String {
+    seed.to_string().repeat(64)
+}
+
+pub(crate) fn target(package: &str, digests: &[String]) -> FillTarget {
+    FillTarget {
+        package_name: package.to_string(),
+        signing_cert_sha256: digests.to_vec(),
+    }
+}
