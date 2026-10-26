@@ -1,5 +1,12 @@
+mod error;
 #[cfg(any(test, feature = "fixtures"))]
 pub mod fixtures;
+mod password;
+mod site;
+mod target;
+
+pub use error::MobileError;
+pub use target::FillTarget;
 
 uniffi::setup_scaffolding!();
 
