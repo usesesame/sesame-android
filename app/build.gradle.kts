@@ -80,6 +80,7 @@ dependencies {
     implementation(libs.activity.compose)
     implementation(libs.lifecycle.runtime.compose)
     implementation(libs.lifecycle.viewmodel.compose)
+    implementation(libs.autofill)
     implementation("${libs.jna.get()}@aar")
 
     testImplementation(libs.junit)
