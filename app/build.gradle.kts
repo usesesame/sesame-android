@@ -49,6 +49,10 @@ android {
         compose = true
     }
 
+    lint {
+        lintConfig = file("lint.xml")
+    }
+
     sourceSets {
         getByName("main") {
             jniLibs.directories.add("build/generated/rustJniLibs")
