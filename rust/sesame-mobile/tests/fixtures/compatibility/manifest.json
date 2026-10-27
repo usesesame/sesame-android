@@ -1,0 +1,662 @@
+{
+  "corpusSchema": "sesame.compatibility-corpus/1",
+  "digestAlgorithm": "sha256",
+  "generatedAt": "2026-09-02",
+  "method": "Each fixture was written by that release's own sesame-core code: a git worktree at the tag ran tests/generate_fixtures.rs, which drives create_vault, payload population, and complete_recovery_setup_for_session, then records the bytes the release wrote. No fixture was hand-edited or produced by relabelling a newer file.",
+  "publishedVersions": [
+    {
+      "tag": "v0.1.0",
+      "commit": "cd8062eae660a5a1ff04723801e40038d0ea8949",
+      "writerGeneration": "legacy",
+      "publishedAt": "2026-08-18T17:39:37Z",
+      "releaseUrl": "https://github.com/usesesame/sesame-desktop/releases/tag/v0.1.0",
+      "packages": [
+        {
+          "digest": "sha256:85e1adf61290b4771c3f3ad8744e28d61db50939057e1637e7eb22b27e3efa90",
+          "name": "Sesame_0.1.0_x64-setup.exe",
+          "size": 6179098
+        }
+      ]
+    },
+    {
+      "tag": "v0.1.1",
+      "commit": "0bf94b71681a41d8dbb5d4679428f5a69c1a35f7",
+      "writerGeneration": "legacy",
+      "publishedAt": "2026-08-19T08:25:41Z",
+      "releaseUrl": "https://github.com/usesesame/sesame-desktop/releases/tag/v0.1.1",
+      "packages": [
+        {
+          "digest": "sha256:7123941ea6b92e8095c51d31f761101cb9ee31d2176f66741b71bcdd0e9edd52",
+          "name": "Sesame_0.1.1_x64-setup.exe",
+          "size": 6241309
+        }
+      ]
+    },
+    {
+      "tag": "v0.2.0",
+      "commit": "70420cb69d674fb67725f244cd9ca831827b9a87",
+      "writerGeneration": "current",
+      "publishedAt": "2026-08-30T15:35:29Z",
+      "releaseUrl": "https://github.com/usesesame/sesame-desktop/releases/tag/v0.2.0",
+      "packages": [
+        {
+          "digest": "sha256:4517fcdf3bcc16db76a7db4459c75d1ad0a859162dae2b6f32d89f98cdd6107a",
+          "name": "Sesame_0.2.0_x64-setup.exe",
+          "size": 6241236
+        }
+      ]
+    },
+    {
+      "tag": "v0.2.1",
+      "commit": "ad4339a2e07ecb8216da81a5d5cf72a70444e000",
+      "writerGeneration": "current",
+      "publishedAt": "2026-08-31T07:57:42Z",
+      "releaseUrl": "https://github.com/usesesame/sesame-desktop/releases/tag/v0.2.1",
+      "packages": [
+        {
+          "digest": "sha256:4e9cc735f0810e9f7462f6d7c5a9c35135fde77c89c8e11e5231115653a6d2d1",
+          "name": "Sesame_0.2.1_x64-setup.exe",
+          "size": 6242103
+        }
+      ]
+    },
+    {
+      "tag": "v0.2.2",
+      "commit": "39984ed621a5c1fef3d56b94d55f3ee1901a0543",
+      "writerGeneration": "current",
+      "publishedAt": "2026-08-31T12:22:21Z",
+      "releaseUrl": "https://github.com/usesesame/sesame-desktop/releases/tag/v0.2.2",
+      "packages": [
+        {
+          "digest": "sha256:fd91d0ed65f1e1ff346784666bcee3b414a1238419cb490ca6dc7addd3c32a22",
+          "name": "Sesame_0.2.2_x64-setup.exe",
+          "size": 6239692
+        }
+      ]
+    }
+  ],
+  "writerGenerations": [
+    {
+      "id": "legacy",
+      "versions": [
+        "v0.1.0",
+        "v0.1.1"
+      ],
+      "generator": "generator/generate_fixtures_legacy.rs",
+      "note": "sesame-core is byte-identical between v0.1.0 and v0.1.1. Non-login items carry no tags, folderId, favourite, or lastUsedAt fields."
+    },
+    {
+      "id": "current",
+      "versions": [
+        "v0.2.0",
+        "v0.2.1",
+        "v0.2.2"
+      ],
+      "generator": "generator/generate_fixtures_current.rs",
+      "note": "sesame-core is byte-identical from v0.2.0 through v0.2.2 and to the current HEAD writer path."
+    }
+  ],
+  "provenFormats": [
+    {
+      "format": 10,
+      "setupStates": [
+        "complete"
+      ],
+      "fixtures": [
+        "v0.1.0",
+        "v0.1.1",
+        "v0.2.0",
+        "v0.2.1",
+        "v0.2.2"
+      ]
+    }
+  ],
+  "unprovenFormats": [
+    {
+      "formats": [
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9
+      ],
+      "reason": "No historical writer for formats 2 through 9 was recovered. Existing readers accept these formats, but they are outside the compatibility promise until genuine writer fixtures establish their behavior.",
+      "evidence": "All discovered VAULT_FORMAT_VERSION declarations in reachable and unreachable commits in the two local Sesame repositories, and in the additional sesame-desktop source snapshot, declare format 10. Every published tag v0.1.0 through v0.2.2 declares format 10.",
+      "decision": {
+        "status": "excludedFromCompatibilityPromise",
+        "recordedBy": "owner",
+        "date": "2026-09-05",
+        "readersRetained": true,
+        "note": "The compatibility promise covers the five fixture-backed public releases v0.1.0 through v0.2.2, all format 10 with setup complete. Formats 2 through 9 remain available as unproven recovery attempts, without a promise that historical files authenticate or migrate."
+      },
+      "recoveryPath": {
+        "status": "approvedUnprovenRecovery",
+        "steps": [
+          "Preserve the original backup unchanged. Retain existing exact-format readers as unproven recovery attempts; never guess authentication labels or weaken integrity checks. If authentication or decoding fails, preserve the source and recover the original writer using the following steps before promising recovery.",
+          "Recover the original pre-public source revision and lockfile, or original executable and its provenance, from maintainer archives for each format 2 through 9. The public tags and reachable format-constant history do not contain these writers.",
+          "Identify the exact envelope, payload schema, KDF parameters, wrapper construction, authentication labels, and setup states from that writer. Do not infer them by relabelling a format 10 file or trying alternate authentication labels.",
+          "Run the recovered writer in an isolated environment with fictional data for every available record type, folders, trash, history, Unicode, empty optionals, and each supported recovery path. Record the writer digest, fixture digest, fictional credentials, stable identifiers, and expected decoded contents.",
+          "Require those genuine fixtures to authenticate and preserve their expected contents through the compatibility tests before describing that format as proven. If its reader must be retired, keep a separate read-only recovery build or converter and test it against the same fixtures first."
+        ],
+        "limitation": "Formats 2 through 9 are outside the compatibility promise. Their existing readers remain available, but no genuine historical fixture or tested standalone converter establishes recovery. Original-writer recovery and fixture validation are required before adding any of these formats to the compatibility promise."
+      }
+    }
+  ],
+  "fixtures": [
+    {
+      "id": "v0.1.0",
+      "writerTag": "v0.1.0",
+      "writerCommit": "cd8062eae660a5a1ff04723801e40038d0ea8949",
+      "writerGeneration": "legacy",
+      "fileName": "v0.1.0.sesame",
+      "digestSha256": "ed93141d119b912d3aa3fe283f19d300c1526d0eb08728890f1640305cc9f02c",
+      "formatVersion": 10,
+      "setupComplete": true,
+      "kdf": {
+        "algorithm": "argon2id",
+        "iterations": 3,
+        "memoryKib": 65536,
+        "parallelism": 4
+      },
+      "secrets": {
+        "masterPassword": "fictional master password 01",
+        "recoveryKit": "QCSZU-SRJ6G-WP527-YRKXJ-GBS8A"
+      },
+      "vault": {
+        "name": "Fictional Story Vault",
+        "vaultId": "7oMh8xiwvNf1Oa63",
+        "revision": 2
+      },
+      "counts": {
+        "cards": 1,
+        "customRecords": 1,
+        "documents": 1,
+        "entries": 2,
+        "folders": 2,
+        "history": 1,
+        "identities": 1,
+        "secureNotes": 1,
+        "softwareLicenses": 1,
+        "sshKeys": 1,
+        "trash": 1,
+        "wifiNetworks": 1
+      },
+      "stableIds": [
+        "login-alpha",
+        "login-empty",
+        "login-trashed",
+        "identity-alpha",
+        "note-alpha",
+        "card-alpha",
+        "wifi-alpha",
+        "ssh-alpha",
+        "license-alpha",
+        "document-alpha",
+        "custom-alpha",
+        "folder-arcs",
+        "folder-drafts",
+        "history-alpha"
+      ],
+      "payloadShape": {
+        "taggedItems": true,
+        "identityHasFavourite": false,
+        "identityHasTags": false
+      },
+      "expectedMigration": {
+        "fileChanged": false,
+        "payloadChanged": true,
+        "afterOpenCounts": {
+          "cards": 1,
+          "customRecords": 1,
+          "documents": 1,
+          "entries": 2,
+          "folders": 2,
+          "history": 1,
+          "identities": 1,
+          "secureNotes": 1,
+          "softwareLicenses": 1,
+          "sshKeys": 1,
+          "trash": 1,
+          "wifiNetworks": 1
+        },
+        "preservedTimestamps": {
+          "login-alpha": {
+            "createdAt": 1700000000,
+            "updatedAt": 1700000100,
+            "passwordUpdatedAt": 1700000090
+          }
+        },
+        "backfilled": {
+          "login-empty": [
+            "createdAt",
+            "updatedAt",
+            "passwordUpdatedAt",
+            "revision"
+          ]
+        }
+      }
+    },
+    {
+      "id": "v0.1.1",
+      "writerTag": "v0.1.1",
+      "writerCommit": "0bf94b71681a41d8dbb5d4679428f5a69c1a35f7",
+      "writerGeneration": "legacy",
+      "fileName": "v0.1.1.sesame",
+      "digestSha256": "1aa1f7a664d9610217342c82ac453c19ee288cff376f4df8e57c576f8213b8cc",
+      "formatVersion": 10,
+      "setupComplete": true,
+      "kdf": {
+        "algorithm": "argon2id",
+        "iterations": 3,
+        "memoryKib": 65536,
+        "parallelism": 4
+      },
+      "secrets": {
+        "masterPassword": "fictional master password 01",
+        "recoveryKit": "2ZTVK-M4DAU-WL5MF-8EYBP-KDE5N"
+      },
+      "vault": {
+        "name": "Fictional Story Vault",
+        "vaultId": "rHnRERX5ZKtpnJgu",
+        "revision": 2
+      },
+      "counts": {
+        "cards": 1,
+        "customRecords": 1,
+        "documents": 1,
+        "entries": 2,
+        "folders": 2,
+        "history": 1,
+        "identities": 1,
+        "secureNotes": 1,
+        "softwareLicenses": 1,
+        "sshKeys": 1,
+        "trash": 1,
+        "wifiNetworks": 1
+      },
+      "stableIds": [
+        "login-alpha",
+        "login-empty",
+        "login-trashed",
+        "identity-alpha",
+        "note-alpha",
+        "card-alpha",
+        "wifi-alpha",
+        "ssh-alpha",
+        "license-alpha",
+        "document-alpha",
+        "custom-alpha",
+        "folder-arcs",
+        "folder-drafts",
+        "history-alpha"
+      ],
+      "payloadShape": {
+        "taggedItems": true,
+        "identityHasFavourite": false,
+        "identityHasTags": false
+      },
+      "expectedMigration": {
+        "fileChanged": false,
+        "payloadChanged": true,
+        "afterOpenCounts": {
+          "cards": 1,
+          "customRecords": 1,
+          "documents": 1,
+          "entries": 2,
+          "folders": 2,
+          "history": 1,
+          "identities": 1,
+          "secureNotes": 1,
+          "softwareLicenses": 1,
+          "sshKeys": 1,
+          "trash": 1,
+          "wifiNetworks": 1
+        },
+        "preservedTimestamps": {
+          "login-alpha": {
+            "createdAt": 1700000000,
+            "updatedAt": 1700000100,
+            "passwordUpdatedAt": 1700000090
+          }
+        },
+        "backfilled": {
+          "login-empty": [
+            "createdAt",
+            "updatedAt",
+            "passwordUpdatedAt",
+            "revision"
+          ]
+        }
+      }
+    },
+    {
+      "id": "v0.2.0",
+      "writerTag": "v0.2.0",
+      "writerCommit": "70420cb69d674fb67725f244cd9ca831827b9a87",
+      "writerGeneration": "current",
+      "fileName": "v0.2.0.sesame",
+      "digestSha256": "f5482b79c66ac7c0cfc8c18f8f35b94db84197751a3dc58604b53e95183d93f6",
+      "formatVersion": 10,
+      "setupComplete": true,
+      "kdf": {
+        "algorithm": "argon2id",
+        "iterations": 3,
+        "memoryKib": 65536,
+        "parallelism": 4
+      },
+      "secrets": {
+        "masterPassword": "fictional master password 01",
+        "recoveryKit": "HMPCX-52HSA-3Q2BQ-79SME-NGUYF"
+      },
+      "vault": {
+        "name": "Fictional Story Vault",
+        "vaultId": "8Uh9ntYhUf7LVueK",
+        "revision": 3
+      },
+      "counts": {
+        "cards": 1,
+        "customRecords": 1,
+        "documents": 1,
+        "entries": 2,
+        "folders": 2,
+        "history": 1,
+        "identities": 1,
+        "secureNotes": 1,
+        "softwareLicenses": 1,
+        "sshKeys": 1,
+        "trash": 1,
+        "wifiNetworks": 1
+      },
+      "stableIds": [
+        "login-alpha",
+        "login-empty",
+        "login-trashed",
+        "identity-alpha",
+        "note-alpha",
+        "card-alpha",
+        "wifi-alpha",
+        "ssh-alpha",
+        "license-alpha",
+        "document-alpha",
+        "custom-alpha",
+        "folder-arcs",
+        "folder-drafts",
+        "history-alpha"
+      ],
+      "payloadShape": {
+        "taggedItems": true,
+        "identityHasFavourite": true,
+        "identityHasTags": true
+      },
+      "expectedMigration": {
+        "fileChanged": false,
+        "payloadChanged": true,
+        "afterOpenCounts": {
+          "cards": 1,
+          "customRecords": 1,
+          "documents": 1,
+          "entries": 2,
+          "folders": 2,
+          "history": 1,
+          "identities": 1,
+          "secureNotes": 1,
+          "softwareLicenses": 1,
+          "sshKeys": 1,
+          "trash": 1,
+          "wifiNetworks": 1
+        },
+        "preservedTimestamps": {
+          "login-alpha": {
+            "createdAt": 1700000000,
+            "updatedAt": 1700000100,
+            "passwordUpdatedAt": 1700000090
+          }
+        },
+        "backfilled": {
+          "login-empty": [
+            "createdAt",
+            "updatedAt",
+            "passwordUpdatedAt",
+            "revision"
+          ]
+        }
+      }
+    },
+    {
+      "id": "v0.2.1",
+      "writerTag": "v0.2.1",
+      "writerCommit": "ad4339a2e07ecb8216da81a5d5cf72a70444e000",
+      "writerGeneration": "current",
+      "fileName": "v0.2.1.sesame",
+      "digestSha256": "601df899c54c0b188e0933e2c89da0654e375e15aaaeaf45f7756be938d4dadb",
+      "formatVersion": 10,
+      "setupComplete": true,
+      "kdf": {
+        "algorithm": "argon2id",
+        "iterations": 3,
+        "memoryKib": 65536,
+        "parallelism": 4
+      },
+      "secrets": {
+        "masterPassword": "fictional master password 01",
+        "recoveryKit": "SBX94-KGFNA-QUBKT-JW9VP-Q7VLN"
+      },
+      "vault": {
+        "name": "Fictional Story Vault",
+        "vaultId": "qUuRU-EJxuGctomO",
+        "revision": 3
+      },
+      "counts": {
+        "cards": 1,
+        "customRecords": 1,
+        "documents": 1,
+        "entries": 2,
+        "folders": 2,
+        "history": 1,
+        "identities": 1,
+        "secureNotes": 1,
+        "softwareLicenses": 1,
+        "sshKeys": 1,
+        "trash": 1,
+        "wifiNetworks": 1
+      },
+      "stableIds": [
+        "login-alpha",
+        "login-empty",
+        "login-trashed",
+        "identity-alpha",
+        "note-alpha",
+        "card-alpha",
+        "wifi-alpha",
+        "ssh-alpha",
+        "license-alpha",
+        "document-alpha",
+        "custom-alpha",
+        "folder-arcs",
+        "folder-drafts",
+        "history-alpha"
+      ],
+      "payloadShape": {
+        "taggedItems": true,
+        "identityHasFavourite": true,
+        "identityHasTags": true
+      },
+      "expectedMigration": {
+        "fileChanged": false,
+        "payloadChanged": true,
+        "afterOpenCounts": {
+          "cards": 1,
+          "customRecords": 1,
+          "documents": 1,
+          "entries": 2,
+          "folders": 2,
+          "history": 1,
+          "identities": 1,
+          "secureNotes": 1,
+          "softwareLicenses": 1,
+          "sshKeys": 1,
+          "trash": 1,
+          "wifiNetworks": 1
+        },
+        "preservedTimestamps": {
+          "login-alpha": {
+            "createdAt": 1700000000,
+            "updatedAt": 1700000100,
+            "passwordUpdatedAt": 1700000090
+          }
+        },
+        "backfilled": {
+          "login-empty": [
+            "createdAt",
+            "updatedAt",
+            "passwordUpdatedAt",
+            "revision"
+          ]
+        }
+      }
+    },
+    {
+      "id": "v0.2.2",
+      "writerTag": "v0.2.2",
+      "writerCommit": "39984ed621a5c1fef3d56b94d55f3ee1901a0543",
+      "writerGeneration": "current",
+      "fileName": "v0.2.2.sesame",
+      "digestSha256": "f370940f8d475490d1a39ef85c7a1bb7e5e7bbc9ec04f216d75a398ebb26cd32",
+      "formatVersion": 10,
+      "setupComplete": true,
+      "kdf": {
+        "algorithm": "argon2id",
+        "iterations": 3,
+        "memoryKib": 65536,
+        "parallelism": 4
+      },
+      "secrets": {
+        "masterPassword": "fictional master password 01",
+        "recoveryKit": "HVGU9-M4WJ3-WZCLY-XRCJV-KKV5U"
+      },
+      "vault": {
+        "name": "Fictional Story Vault",
+        "vaultId": "-Tpz12uuvOeUjteG",
+        "revision": 3
+      },
+      "counts": {
+        "cards": 1,
+        "customRecords": 1,
+        "documents": 1,
+        "entries": 2,
+        "folders": 2,
+        "history": 1,
+        "identities": 1,
+        "secureNotes": 1,
+        "softwareLicenses": 1,
+        "sshKeys": 1,
+        "trash": 1,
+        "wifiNetworks": 1
+      },
+      "stableIds": [
+        "login-alpha",
+        "login-empty",
+        "login-trashed",
+        "identity-alpha",
+        "note-alpha",
+        "card-alpha",
+        "wifi-alpha",
+        "ssh-alpha",
+        "license-alpha",
+        "document-alpha",
+        "custom-alpha",
+        "folder-arcs",
+        "folder-drafts",
+        "history-alpha"
+      ],
+      "payloadShape": {
+        "taggedItems": true,
+        "identityHasFavourite": true,
+        "identityHasTags": true
+      },
+      "expectedMigration": {
+        "fileChanged": false,
+        "payloadChanged": true,
+        "afterOpenCounts": {
+          "cards": 1,
+          "customRecords": 1,
+          "documents": 1,
+          "entries": 2,
+          "folders": 2,
+          "history": 1,
+          "identities": 1,
+          "secureNotes": 1,
+          "softwareLicenses": 1,
+          "sshKeys": 1,
+          "trash": 1,
+          "wifiNetworks": 1
+        },
+        "preservedTimestamps": {
+          "login-alpha": {
+            "createdAt": 1700000000,
+            "updatedAt": 1700000100,
+            "passwordUpdatedAt": 1700000090
+          }
+        },
+        "backfilled": {
+          "login-empty": [
+            "createdAt",
+            "updatedAt",
+            "passwordUpdatedAt",
+            "revision"
+          ]
+        }
+      }
+    }
+  ],
+  "releaseInventory": {
+    "checkedAt": "2026-09-05",
+    "source": "https://api.github.com/repos/usesesame/sesame-desktop/releases",
+    "scope": "All public releases and installable assets returned by the paginated release API. Package digests are GitHub metadata, not locally verified downloads. Fixtures use tagged source writers, not installed packages."
+  },
+  "writerInventory": {
+    "scope": "Tagged source writers for the five published releases; installed-package execution was not repeated in this review.",
+    "sourcePaths": [
+      "src-tauri/sesame-core/src/lib.rs",
+      "src-tauri/sesame-core/src/api.rs",
+      "src-tauri/sesame-core/src/crypto.rs",
+      "src-tauri/sesame-core/src/storage.rs",
+      "src-tauri/sesame-core/src/types.rs"
+    ],
+    "formatVersion": 10,
+    "envelope": "JSON VaultFile with formatVersion, kdf, keyWrap, optional deviceWrap, recoveryKdf, recoveryWrap, pinWrap, helloWrap, setupComplete, and payload.",
+    "payload": "JSON PersistedVaultPayloadV8 with tagged items, folders, trash, history, vaultName, vaultId, and revision. Record-field differences are recorded in writerGenerations and each fixture payloadShape.",
+    "cipher": "XChaCha20-Poly1305 with 32-byte keys and 24-byte random nonces; base64url without padding for encoded bytes.",
+    "passwordAndRecoveryKdf": {
+      "algorithm": "argon2id",
+      "version": 19,
+      "memoryKib": 65536,
+      "iterations": 3,
+      "parallelism": 4,
+      "saltBytes": 32,
+      "outputBytes": 32
+    },
+    "authenticationLabels": {
+      "passwordWrap": "sesame:wrapped-vault-key:v1",
+      "recoveryWrap": "sesame:recovery-wrapped-vault-key:v1",
+      "pinWrap": "sesame:pin-wrapped-vault-key:v1",
+      "pendingPayload": "sesame:vault-payload:format:10:setup:pending",
+      "completePayload": "sesame:vault-payload:format:10:setup:complete"
+    },
+    "fixtureWrappers": [
+      "masterPassword",
+      "recoveryKit"
+    ],
+    "fixtureSetupStates": [
+      "complete"
+    ],
+    "coverageLimits": [
+      "No pending-setup fixture is committed.",
+      "No PIN, Windows Hello, or legacy device wrapper fixture is committed.",
+      "No installed-package execution or restore/restart round trip is established by the read-only corpus tests."
+    ]
+  }
+}
