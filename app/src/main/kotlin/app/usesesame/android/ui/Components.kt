@@ -11,10 +11,14 @@ import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
@@ -55,15 +59,52 @@ import app.usesesame.android.theme.Spacing
 import app.usesesame.android.vault.LoginSummary
 
 @Composable
+private fun Modifier.screenSurface(): Modifier = this
+    .fillMaxSize()
+    .background(SesameTheme.colors.bg)
+    .safeDrawingPadding()
+
+@Composable
 fun ScreenFrame(content: @Composable ColumnScope.() -> Unit) {
     Column(
         modifier = Modifier
-            .fillMaxSize()
-            .background(SesameTheme.colors.bg)
-            .safeDrawingPadding()
+            .screenSurface()
             .padding(horizontal = Spacing.s4, vertical = Spacing.s5),
         content = content,
     )
+}
+
+@Composable
+fun ScrollingScreenFrame(content: @Composable ColumnScope.() -> Unit) {
+    Column(
+        modifier = Modifier
+            .screenSurface()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = Spacing.s4, vertical = Spacing.s5),
+        content = content,
+    )
+}
+
+@Composable
+fun AnchoredScreenFrame(
+    bottom: @Composable ColumnScope.() -> Unit,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    Column(
+        modifier = Modifier
+            .screenSurface()
+            .padding(horizontal = Spacing.s4, vertical = Spacing.s5),
+    ) {
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState()),
+            content = content,
+        )
+        Spacer(Modifier.height(Spacing.s4))
+        bottom()
+    }
 }
 
 @Composable

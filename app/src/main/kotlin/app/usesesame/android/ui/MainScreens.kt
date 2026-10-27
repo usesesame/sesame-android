@@ -18,6 +18,8 @@ import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.material3.HorizontalDivider
@@ -93,10 +95,12 @@ fun MainFrame(
 }
 
 @Composable
-private fun TabFrame(content: @Composable ColumnScope.() -> Unit) {
+private fun TabFrame(scrolls: Boolean = false, content: @Composable ColumnScope.() -> Unit) {
+    val scroll = rememberScrollState()
     Column(
         modifier = Modifier
             .fillMaxSize()
+            .then(if (scrolls) Modifier.verticalScroll(scroll) else Modifier)
             .padding(start = Spacing.s4, end = Spacing.s4, top = Spacing.s5),
         content = content,
     )
@@ -196,7 +200,7 @@ private fun ListHeading(text: String) {
 
 @Composable
 fun CodesScreen() {
-    TabFrame {
+    TabFrame(scrolls = true) {
         ScreenTitle(Copy.CODES)
         Spacer(Modifier.height(Spacing.s3))
         BodyText(Copy.CODES_LATER)
@@ -209,7 +213,7 @@ fun SettingsScreen(
     onLock: () -> Unit,
     onOpenAutofillSettings: () -> Unit,
 ) {
-    TabFrame {
+    TabFrame(scrolls = true) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             ScreenTitle(Copy.SETTINGS, Modifier.weight(1f))
             TextAction(Copy.LOCK, onLock)

@@ -18,7 +18,7 @@ import app.usesesame.android.vault.LoginSummary
 
 @Composable
 fun ImportIntroScreen(error: String?, onChooseFile: () -> Unit) {
-    ScreenFrame {
+    ScrollingScreenFrame {
         ScreenTitle(Copy.IMPORT_TITLE)
         Spacer(Modifier.height(Spacing.s3))
         BodyText(Copy.IMPORT_BODY)
@@ -44,7 +44,7 @@ fun PasswordScreen(
 ) {
     val focus = remember { FocusRequester() }
     LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
-    ScreenFrame {
+    ScrollingScreenFrame {
         header()
         if (body != null) {
             Spacer(Modifier.height(Spacing.s3))
@@ -124,27 +124,27 @@ fun FillConfirmScreen(
     onCancel: () -> Unit,
 ) {
     val who = login.username.ifEmpty { login.title }
-    ScreenFrame {
+    AnchoredScreenFrame(
+        bottom = {
+            ButtonStack {
+                PrimaryButton(Copy.FILL, onFill, enabled = !busy)
+                SecondaryButton(Copy.CANCEL, onCancel, enabled = !busy)
+            }
+        },
+    ) {
         ScreenTitle(Copy.confirmTitle(who, appLabel))
         Spacer(Modifier.height(Spacing.s3))
         BodyText(Copy.confirmBody(login.title, packageName))
         Spacer(Modifier.height(Spacing.s2))
         ErrorText(error)
-        Spacer(Modifier.weight(1f))
-        ButtonStack {
-            PrimaryButton(Copy.FILL, onFill, enabled = !busy)
-            SecondaryButton(Copy.CANCEL, onCancel, enabled = !busy)
-        }
     }
 }
 
 @Composable
 fun FillRefusedScreen(message: String, onClose: () -> Unit) {
-    ScreenFrame {
+    AnchoredScreenFrame(bottom = { PrimaryButton(Copy.CLOSE, onClose) }) {
         ScreenTitle(Copy.REFUSED_TITLE)
         Spacer(Modifier.height(Spacing.s3))
         BodyText(message)
-        Spacer(Modifier.weight(1f))
-        PrimaryButton(Copy.CLOSE, onClose)
     }
 }
