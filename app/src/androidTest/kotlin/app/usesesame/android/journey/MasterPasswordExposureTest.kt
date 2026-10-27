@@ -40,9 +40,7 @@ private const val WRONG_PASSWORD = "fictional-wrong-value-0"
 private const val UNLOCK_TIMEOUT_MS = 30_000L
 private const val SAVE_UI_LOG_FILTER = "SaveUi:I AutofillSession:V"
 private const val SAVE_UI_MESSAGE = "Showing save dialog"
-private const val DUMP_NEIGHBOURHOOD = 40
-private val SAVE_UI_DUMP_LINE = Regex("save\\s*ui", RegexOption.IGNORE_CASE)
-private val SESAME_DUMP_LINE = Regex("""app\.usesesame\.android(?!\.(test|filltarget)\b)""")
+private val SHOWS_SAVE_UI_TRUE = Regex("""showsSaveUi\s*:\s*true""", RegexOption.IGNORE_CASE)
 private val FOCUS_LINE = Regex("""mCurrentFocus=(\S.*)""")
 
 private class CapturedEvent(
@@ -211,17 +209,10 @@ class MasterPasswordExposureTest {
             "The system showed a save dialog $moment while only Sesame was driven:\n${saveLines.joinToString("\n")}",
             saveLines.isEmpty(),
         )
-        val dump = shell("dumpsys autofill").lines()
-        val saveUiNear = dump.indices.filter { index ->
-            SAVE_UI_DUMP_LINE.containsMatchIn(dump[index]) &&
-                !dump[index].contains("null") &&
-                dump.subList(maxOf(0, index - DUMP_NEIGHBOURHOOD), minOf(dump.size, index + DUMP_NEIGHBOURHOOD))
-                    .any { SESAME_DUMP_LINE.containsMatchIn(it) }
-        }
+        val shown = shell("dumpsys autofill").lines().filter { SHOWS_SAVE_UI_TRUE.containsMatchIn(it) }
         assertTrue(
-            "dumpsys autofill reports a save UI next to $SESAME_PACKAGE $moment:\n" +
-                saveUiNear.joinToString("\n") { dump[it].trim() },
-            saveUiNear.isEmpty(),
+            "dumpsys autofill reports a save UI $moment:\n${shown.joinToString("\n") { it.trim() }}",
+            shown.isEmpty(),
         )
     }
 
