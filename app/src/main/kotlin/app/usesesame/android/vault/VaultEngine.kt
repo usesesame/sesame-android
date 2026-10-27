@@ -12,6 +12,32 @@ data class LoginSummary(
     val site: String,
 )
 
+enum class ItemKind {
+    Login,
+    Identity,
+    SecureNote,
+    Card,
+    WifiNetwork,
+    SshKey,
+    SoftwareLicense,
+    Document,
+    CustomRecord,
+}
+
+data class ItemSummary(
+    val id: String,
+    val kind: ItemKind,
+    val title: String,
+    val subtitle: String,
+    val favourite: Boolean,
+    val lastUsedAt: ULong?,
+)
+
+data class VaultHome(
+    val favourites: List<ItemSummary>,
+    val recent: List<ItemSummary>,
+)
+
 class ReleasedLogin(
     val username: ByteArray,
     val password: ByteArray,
@@ -46,6 +72,9 @@ interface VaultSessionHandle : AutoCloseable {
     fun isLocked(): Boolean
     fun vaultName(): String
     fun logins(): List<LoginSummary>
+    fun items(kind: ItemKind?): List<ItemSummary>
+    fun home(): VaultHome
+    fun search(query: String, kind: ItemKind?, limit: Int): List<ItemSummary>
     fun beginRelease(itemId: String, target: FillTarget): String
     fun redeem(ticket: String, target: FillTarget): ReleasedLogin
     fun cancel(ticket: String)

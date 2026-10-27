@@ -1095,6 +1095,7 @@ dependencies = [
  "rand",
  "sesame-core",
  "sesame-mobile",
+ "unicode-normalization",
  "uniffi",
  "zeroize",
 ]

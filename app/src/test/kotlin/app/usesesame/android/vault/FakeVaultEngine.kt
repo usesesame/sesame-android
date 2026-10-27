@@ -6,6 +6,18 @@ class FakeVaultEngine : VaultEngine {
         LoginSummary("1", "Example mail", "ada@example.test", "mail.example.test"),
         LoginSummary("2", "Example shop", "ada", "shop.example.test"),
     )
+    var items = listOf(
+        ItemSummary("1", ItemKind.Login, "Example mail", "ada@example.test", true, 300UL),
+        ItemSummary("2", ItemKind.Login, "Example shop", "ada", false, 100UL),
+        ItemSummary("3", ItemKind.Identity, "Example identity", "Ada Example", false, null),
+        ItemSummary("4", ItemKind.SecureNote, "Example note", "", false, 200UL),
+        ItemSummary("5", ItemKind.Card, "Example card", "Fictional Visa", true, null),
+        ItemSummary("6", ItemKind.WifiNetwork, "Example router", "ExampleNet", false, null),
+        ItemSummary("7", ItemKind.SshKey, "Example server", "ed25519", false, null),
+        ItemSummary("8", ItemKind.SoftwareLicense, "Example editor", "Example Studio", false, null),
+        ItemSummary("9", ItemKind.Document, "Example permit", "Residence card", false, null),
+        ItemSummary("10", ItemKind.CustomRecord, "Example locker", "", false, null),
+    )
     var onUnlock: (() -> Unit)? = null
     val sessions = mutableListOf<FakeSession>()
     val imports = mutableListOf<ImportCall>()
@@ -28,11 +40,14 @@ class FakeVaultEngine : VaultEngine {
         if (!masterPassword.contentEquals(correctPassword)) {
             throw VaultException(VaultErrorKind.UnlockFailed)
         }
-        return FakeSession(logins).also { sessions.add(it) }
+        return FakeSession(logins, items).also { sessions.add(it) }
     }
 }
 
-class FakeSession(private val logins: List<LoginSummary>) : VaultSessionHandle {
+class FakeSession(
+    private val logins: List<LoginSummary>,
+    private val items: List<ItemSummary> = emptyList(),
+) : VaultSessionHandle {
     var locked = false
     var closed = false
     var lockCalls = 0
@@ -51,6 +66,36 @@ class FakeSession(private val logins: List<LoginSummary>) : VaultSessionHandle {
         check(!locked && !closed)
         return logins
     }
+
+    override fun items(kind: ItemKind?): List<ItemSummary> {
+        check(!locked && !closed)
+        return sortedItems().filter { kind == null || it.kind == kind }
+    }
+
+    override fun home(): VaultHome {
+        check(!locked && !closed)
+        val sorted = sortedItems()
+        val recent = sorted.filter { it.lastUsedAt != null }
+            .sortedByDescending { it.lastUsedAt }
+            .take(10)
+        return VaultHome(sorted.filter { it.favourite }, recent)
+    }
+
+    override fun search(query: String, kind: ItemKind?, limit: Int): List<ItemSummary> {
+        check(!locked && !closed)
+        if (query.length > 256) throw VaultException(VaultErrorKind.InvalidInput)
+        val words = query.lowercase().split(Regex("\\s+")).filter { it.isNotEmpty() }
+        if (words.isEmpty()) return emptyList()
+        return sortedItems()
+            .filter { kind == null || it.kind == kind }
+            .filter { item ->
+                val text = "${item.title} ${item.subtitle}".lowercase()
+                words.all { text.contains(it) }
+            }
+            .take(limit.coerceIn(1, 500))
+    }
+
+    private fun sortedItems() = items.sortedWith(compareBy({ it.title.lowercase() }, { it.id }))
 
     override fun beginRelease(itemId: String, target: FillTarget): String {
         check(!locked && !closed)

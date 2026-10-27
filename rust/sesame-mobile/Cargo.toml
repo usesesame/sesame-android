@@ -17,6 +17,7 @@ sesame-core = { git = "https://github.com/usesesame/sesame-desktop", rev = "401b
 uniffi = "=0.32.2"
 zeroize = "=1.9.1"
 rand = "=0.10.3"
+unicode-normalization = "=0.1.26"
 
 [dev-dependencies]
 sesame-mobile = { path = ".", features = ["fixtures"] }
