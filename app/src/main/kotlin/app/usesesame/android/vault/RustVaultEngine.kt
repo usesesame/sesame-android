@@ -4,6 +4,8 @@ import uniffi.sesame_mobile.InternalException
 import uniffi.sesame_mobile.MobileException
 import uniffi.sesame_mobile.VaultSession
 import uniffi.sesame_mobile.FillTarget as RustFillTarget
+import uniffi.sesame_mobile.ItemKind as RustItemKind
+import uniffi.sesame_mobile.ItemSummary as RustItemSummary
 import uniffi.sesame_mobile.importVault as rustImportVault
 
 class RustVaultEngine : VaultEngine {
@@ -30,6 +32,19 @@ private class RustSession(private val session: VaultSession) : VaultSessionHandl
         session.logins().map { LoginSummary(it.id, it.title, it.username, it.site) }
     }
 
+    override fun items(kind: ItemKind?): List<ItemSummary> = guarded {
+        session.items(kind?.toRust()).map { it.toDomain() }
+    }
+
+    override fun home(): VaultHome = guarded {
+        val home = session.home()
+        VaultHome(home.favourites.map { it.toDomain() }, home.recent.map { it.toDomain() })
+    }
+
+    override fun search(query: String, kind: ItemKind?, limit: Int): List<ItemSummary> = guarded {
+        session.search(query, kind?.toRust(), limit.coerceAtLeast(0).toUInt()).map { it.toDomain() }
+    }
+
     override fun beginRelease(itemId: String, target: FillTarget): String = guarded {
         session.beginRelease(itemId, target.toRust())
     }
@@ -47,6 +62,33 @@ private class RustSession(private val session: VaultSession) : VaultSessionHandl
 }
 
 private fun FillTarget.toRust() = RustFillTarget(packageName, signingCertSha256)
+
+private fun ItemKind.toRust(): RustItemKind = when (this) {
+    ItemKind.Login -> RustItemKind.LOGIN
+    ItemKind.Identity -> RustItemKind.IDENTITY
+    ItemKind.SecureNote -> RustItemKind.SECURE_NOTE
+    ItemKind.Card -> RustItemKind.CARD
+    ItemKind.WifiNetwork -> RustItemKind.WIFI_NETWORK
+    ItemKind.SshKey -> RustItemKind.SSH_KEY
+    ItemKind.SoftwareLicense -> RustItemKind.SOFTWARE_LICENSE
+    ItemKind.Document -> RustItemKind.DOCUMENT
+    ItemKind.CustomRecord -> RustItemKind.CUSTOM_RECORD
+}
+
+private fun RustItemKind.toDomain(): ItemKind = when (this) {
+    RustItemKind.LOGIN -> ItemKind.Login
+    RustItemKind.IDENTITY -> ItemKind.Identity
+    RustItemKind.SECURE_NOTE -> ItemKind.SecureNote
+    RustItemKind.CARD -> ItemKind.Card
+    RustItemKind.WIFI_NETWORK -> ItemKind.WifiNetwork
+    RustItemKind.SSH_KEY -> ItemKind.SshKey
+    RustItemKind.SOFTWARE_LICENSE -> ItemKind.SoftwareLicense
+    RustItemKind.DOCUMENT -> ItemKind.Document
+    RustItemKind.CUSTOM_RECORD -> ItemKind.CustomRecord
+}
+
+private fun RustItemSummary.toDomain() =
+    ItemSummary(id, kind.toDomain(), title, subtitle, favourite, lastUsedAt)
 
 private inline fun <T> guarded(block: () -> T): T = try {
     block()
