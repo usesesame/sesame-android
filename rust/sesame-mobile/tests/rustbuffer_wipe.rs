@@ -10,6 +10,8 @@ fn the_residue_watcher_needs_linux_with_glibc() {
 #[cfg(all(target_os = "linux", target_env = "gnu"))]
 mod residue {
     use std::path::PathBuf;
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::Arc;
 
     use crate::common::{one_test_at_a_time, release_unwiped_copy, watched};
     use sesame_mobile::fixtures::{
@@ -19,6 +21,8 @@ mod residue {
     use sesame_mobile::*;
     use uniffi::{Handle, RustBuffer, RustCallStatus, RustCallStatusCode};
 
+    const DETECTOR_NEEDLE: &[u8] = b"fictional-detector-needle-77";
+    const DETECTOR_ROUNDS: usize = 20_000;
     const WRONG_PASSWORD: &[u8] = b"fictional-wrong-needle-passphrase-51";
     const FILL_PACKAGE: &str = "test.sesame.filltarget";
     const FILL_CERT_DIGEST: &str =
@@ -218,10 +222,36 @@ mod residue {
     #[test]
     fn the_detector_flags_an_unwiped_block() {
         let _serial = one_test_at_a_time();
-        let (_, saw) = watched(&[FIXTURE_PASSWORD.as_bytes()], || {
-            release_unwiped_copy(FIXTURE_PASSWORD.as_bytes())
-        });
+        let (_, saw) = watched(&[DETECTOR_NEEDLE], || release_unwiped_copy(DETECTOR_NEEDLE));
         assert!(saw);
+    }
+
+    #[test]
+    fn the_detector_never_misses_while_other_threads_free_blocks() {
+        let _serial = one_test_at_a_time();
+        let stop = Arc::new(AtomicBool::new(false));
+        let churning: Vec<_> = (0..3)
+            .map(|_| {
+                let stop = Arc::clone(&stop);
+                std::thread::spawn(move || {
+                    while !stop.load(Ordering::Relaxed) {
+                        drop(std::hint::black_box(vec![0_u8; 64]));
+                    }
+                })
+            })
+            .collect();
+        let missed = (0..DETECTOR_ROUNDS)
+            .filter(|_| {
+                let (_, saw) =
+                    watched(&[DETECTOR_NEEDLE], || release_unwiped_copy(DETECTOR_NEEDLE));
+                !saw
+            })
+            .count();
+        stop.store(true, Ordering::Relaxed);
+        for thread in churning {
+            thread.join().expect("churn thread");
+        }
+        assert_eq!(missed, 0, "the detector missed its own unwiped block");
     }
 
     #[test]

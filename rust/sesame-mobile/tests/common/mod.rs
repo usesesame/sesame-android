@@ -22,11 +22,10 @@ fn scan_block_about_to_be_released(pointer: *mut c_void) {
     }
     let size = unsafe { malloc_usable_size(pointer) }.min(MAX_SCANNED_BLOCK);
     let block = unsafe { std::slice::from_raw_parts(pointer.cast::<u8>(), size) };
-    if let Ok(needles) = NEEDLES.try_lock() {
-        for needle in needles.iter() {
-            if block.windows(needle.len()).any(|window| window == needle) {
-                SAW_UNWIPED_NEEDLE.store(true, Ordering::SeqCst);
-            }
+    let needles = NEEDLES.lock().unwrap_or_else(PoisonError::into_inner);
+    for needle in needles.iter() {
+        if block.windows(needle.len()).any(|window| window == needle) {
+            SAW_UNWIPED_NEEDLE.store(true, Ordering::SeqCst);
         }
     }
 }
@@ -76,8 +75,12 @@ pub fn one_test_at_a_time() -> MutexGuard<'static, ()> {
 
 pub fn watched<T>(needles: &[&[u8]], operation: impl FnOnce() -> T) -> (T, bool) {
     SAW_UNWIPED_NEEDLE.store(false, Ordering::SeqCst);
-    *NEEDLES.lock().unwrap_or_else(PoisonError::into_inner) =
-        needles.iter().map(|needle| needle.to_vec()).collect();
+    let replacement: Vec<Vec<u8>> = needles.iter().map(|needle| needle.to_vec()).collect();
+    let previous = {
+        let mut held = NEEDLES.lock().unwrap_or_else(PoisonError::into_inner);
+        std::mem::replace(&mut *held, replacement)
+    };
+    drop(previous);
     WATCHING.store(true, Ordering::SeqCst);
     let result = operation();
     WATCHING.store(false, Ordering::SeqCst);
