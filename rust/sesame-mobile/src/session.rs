@@ -1,5 +1,5 @@
 use std::collections::HashMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
@@ -10,6 +10,7 @@ use zeroize::Zeroizing;
 
 use crate::error::MobileError;
 use crate::password::password_text;
+use crate::search::{Home, ItemKind, ItemSummary, SearchIndex};
 use crate::site::site_of;
 use crate::target::{CanonicalTarget, FillTarget};
 
@@ -42,6 +43,7 @@ struct PendingRelease {
 
 pub(crate) struct SessionCore {
     vault: Option<UnlockedVault>,
+    index: Option<SearchIndex>,
     epoch: u64,
     pending: HashMap<String, PendingRelease>,
 }
@@ -60,19 +62,28 @@ fn login_revision(vault: &UnlockedVault, item_id: &str) -> Option<u32> {
     }
 }
 
+pub(crate) fn open_vault(
+    path: &Path,
+    master_password: &[u8],
+) -> Result<UnlockedVault, MobileError> {
+    let secret = password_text(master_password)?;
+    let bytes = VaultLoader::read_bytes(path).map_err(|_| MobileError::UnlockFailed)?;
+    let opened = VaultLoader::load(&bytes, Credential::MasterPassword(secret))
+        .map_err(|_| MobileError::UnlockFailed)?;
+    drop(bytes);
+    let vault = UnlockedVault::from_opened(path.to_path_buf(), &opened)
+        .map_err(|_| MobileError::UnlockFailed)?;
+    drop(opened);
+    Ok(vault)
+}
+
 impl SessionCore {
     pub(crate) fn open(path: &str, master_password: &[u8]) -> Result<Self, MobileError> {
-        let secret = password_text(master_password)?;
-        let path = PathBuf::from(path);
-        let bytes = VaultLoader::read_bytes(&path).map_err(|_| MobileError::UnlockFailed)?;
-        let opened = VaultLoader::load(&bytes, Credential::MasterPassword(secret))
-            .map_err(|_| MobileError::UnlockFailed)?;
-        drop(bytes);
-        let vault =
-            UnlockedVault::from_opened(path, &opened).map_err(|_| MobileError::UnlockFailed)?;
-        drop(opened);
+        let vault = open_vault(&PathBuf::from(path), master_password)?;
+        let index = SearchIndex::from_vault(&vault)?;
         Ok(Self {
             vault: Some(vault),
+            index: Some(index),
             epoch: FIRST_EPOCH,
             pending: HashMap::new(),
         })
@@ -108,6 +119,27 @@ impl SessionCore {
         }
         logins.sort_by_cached_key(|login| (login.title.to_lowercase(), login.id.clone()));
         Ok(logins)
+    }
+
+    fn index(&self) -> Result<&SearchIndex, MobileError> {
+        self.index.as_ref().ok_or(MobileError::Locked)
+    }
+
+    pub(crate) fn items(&self, kind: Option<ItemKind>) -> Result<Vec<ItemSummary>, MobileError> {
+        Ok(self.index()?.items(kind))
+    }
+
+    pub(crate) fn home(&self) -> Result<Home, MobileError> {
+        Ok(self.index()?.home())
+    }
+
+    pub(crate) fn search(
+        &self,
+        query: &str,
+        kind: Option<ItemKind>,
+        limit: u32,
+    ) -> Result<Vec<ItemSummary>, MobileError> {
+        self.index()?.search(query, kind, limit)
     }
 
     pub(crate) fn begin_release(
@@ -176,6 +208,7 @@ impl SessionCore {
 
     pub(crate) fn lock(&mut self) {
         self.vault = None;
+        self.index = None;
         self.epoch = self.epoch.wrapping_add(1);
         self.pending.clear();
     }
@@ -217,6 +250,23 @@ impl VaultSession {
 
     pub fn logins(&self) -> Result<Vec<LoginSummary>, MobileError> {
         self.with_core(|core| core.logins())
+    }
+
+    pub fn items(&self, kind: Option<ItemKind>) -> Result<Vec<ItemSummary>, MobileError> {
+        self.with_core(|core| core.items(kind))
+    }
+
+    pub fn home(&self) -> Result<Home, MobileError> {
+        self.with_core(|core| core.home())
+    }
+
+    pub fn search(
+        &self,
+        query: String,
+        kind: Option<ItemKind>,
+        limit: u32,
+    ) -> Result<Vec<ItemSummary>, MobileError> {
+        self.with_core(|core| core.search(&query, kind, limit))
     }
 
     pub fn begin_release(

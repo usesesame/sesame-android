@@ -3,9 +3,28 @@ use crate::fixtures::{
     fixture_login_id, fixture_login_password, FIXTURE_FIRST_PASSWORD, FIXTURE_FIRST_URL,
     FIXTURE_FIRST_USERNAME, FIXTURE_PASSWORD, FIXTURE_VAULT_NAME,
 };
-use crate::test_support::{digest, fixture_bytes, target, unlocked_core, write_fixture, TestDir};
+use crate::fixtures::{
+    EXCLUDED_NEEDLES, NEEDLE_CARD_EXPIRY_MONTH, NEEDLE_CARD_EXPIRY_YEAR, NEEDLE_CARD_LEGACY_FIELD,
+    NEEDLE_CARD_NOTES, NEEDLE_CARD_NUMBER, NEEDLE_CARD_SECURITY_CODE, NEEDLE_CUSTOM_FIELD_KIND,
+    NEEDLE_CUSTOM_FIELD_VALUE, NEEDLE_CUSTOM_NOTES, NEEDLE_CUSTOM_SECRET_FIELD_VALUE,
+    NEEDLE_DOCUMENT_ATTACHMENT_NAME, NEEDLE_DOCUMENT_EXPIRY_DATE, NEEDLE_DOCUMENT_ISSUE_DATE,
+    NEEDLE_DOCUMENT_NOTES, NEEDLE_DOCUMENT_NUMBER, NEEDLE_IDENTITY_ADDRESS_LINE1,
+    NEEDLE_IDENTITY_ADDRESS_LINE2, NEEDLE_IDENTITY_LEGACY_FIELD, NEEDLE_IDENTITY_POSTAL_CODE,
+    NEEDLE_IDENTITY_REGION, NEEDLE_LICENSE_KEY, NEEDLE_LICENSE_NOTES, NEEDLE_LICENSE_PURCHASE_DATE,
+    NEEDLE_LOCKED_SECURE_NOTE_CONTENT, NEEDLE_LOGIN_BACKUP_CODE, NEEDLE_LOGIN_EXTRA_URL,
+    NEEDLE_LOGIN_IMPORT_SOURCE, NEEDLE_LOGIN_LEGACY_FIELD, NEEDLE_LOGIN_NOTES,
+    NEEDLE_LOGIN_PASSWORD, NEEDLE_LOGIN_RECOVERY_EMAIL, NEEDLE_LOGIN_RECOVERY_PHONE,
+    NEEDLE_LOGIN_TOTP, NEEDLE_LOGIN_URL_PATH, NEEDLE_SECURE_NOTE_CONTENT,
+    NEEDLE_SECURE_NOTE_LEGACY_FIELD, NEEDLE_SSH_NOTES, NEEDLE_SSH_PASSPHRASE,
+    NEEDLE_SSH_PRIVATE_KEY, NEEDLE_SSH_PUBLIC_KEY, NEEDLE_WIFI_NOTES, NEEDLE_WIFI_PASSWORD,
+    NEEDLE_WIFI_SECURITY_TYPE,
+};
+use crate::test_support::{
+    digest, fixture_bytes, target, unlocked_all_kinds_core, unlocked_core, write_all_kinds,
+    write_fixture, TestDir,
+};
 use sesame_core::storage::{commit_payload_change, payload_with_saved_login};
-use sesame_core::types::{SecureNote, VaultEntry, VaultPayload};
+use sesame_core::types::{LegacyField, SecureNote, VaultEntry, VaultPayload};
 
 fn app() -> FillTarget {
     target("test.example.app", &[digest('a'), digest('b')])
@@ -535,4 +554,403 @@ fn an_unknown_ticket_is_refused() {
 fn every_fixture_password_matches_its_position() {
     assert_eq!(fixture_login_password(1), FIXTURE_FIRST_PASSWORD);
     assert_eq!(fixture_login_password(42), "Fictional-Pass-0042");
+}
+
+fn planted_strings(item: &TaggedItem) -> Vec<String> {
+    let legacy = |fields: &[LegacyField]| -> Vec<String> {
+        fields
+            .iter()
+            .flat_map(|field| [field.label.clone(), field.value.clone()])
+            .collect()
+    };
+    match item {
+        TaggedItem::Login(entry) => {
+            let mut strings = vec![
+                entry.password.clone(),
+                entry.url.clone(),
+                entry.notes.clone().unwrap_or_default(),
+                entry.totp.clone().unwrap_or_default(),
+                entry.recovery_email.clone().unwrap_or_default(),
+                entry.recovery_phone.clone().unwrap_or_default(),
+                entry.import_source.clone().unwrap_or_default(),
+            ];
+            strings.extend(entry.urls.clone());
+            strings.extend(entry.backup_codes.clone());
+            strings.extend(legacy(&entry.legacy_fields));
+            strings
+        }
+        TaggedItem::Identity(identity) => {
+            let mut strings = vec![
+                identity.address_line1.clone(),
+                identity.address_line2.clone(),
+                identity.region.clone(),
+                identity.postal_code.clone(),
+            ];
+            strings.extend(legacy(&identity.legacy_fields));
+            strings
+        }
+        TaggedItem::SecureNote(note) => {
+            let mut strings = vec![note.content.clone()];
+            strings.extend(legacy(&note.legacy_fields));
+            strings
+        }
+        TaggedItem::Card(card) => {
+            let mut strings = vec![
+                card.number.clone(),
+                card.security_code.clone(),
+                card.notes.clone(),
+                card.expiry_month.clone(),
+                card.expiry_year.clone(),
+            ];
+            strings.extend(legacy(&card.legacy_fields));
+            strings
+        }
+        TaggedItem::WifiNetwork(network) => vec![
+            network.password.clone(),
+            network.notes.clone(),
+            network.security_type.clone(),
+        ],
+        TaggedItem::SshKey(key) => vec![
+            key.private_key.clone(),
+            key.public_key.clone(),
+            key.passphrase.clone(),
+            key.notes.clone(),
+        ],
+        TaggedItem::SoftwareLicense(license) => vec![
+            license.license_key.clone(),
+            license.notes.clone(),
+            license.purchase_date.clone(),
+        ],
+        TaggedItem::Document(document) => {
+            let mut strings = vec![
+                document.document_number.clone(),
+                document.notes.clone(),
+                document.issue_date.clone(),
+                document.expiry_date.clone(),
+            ];
+            strings.extend(
+                document
+                    .attachments
+                    .iter()
+                    .map(|attachment| attachment.filename.clone()),
+            );
+            strings
+        }
+        TaggedItem::CustomRecord(record) => {
+            let mut strings = vec![record.notes.clone()];
+            for field in &record.fields {
+                strings.push(field.value.clone());
+                strings.push(field.kind.clone());
+            }
+            strings
+        }
+    }
+}
+
+fn assert_needle_is_planted_once(core: &SessionCore, needle: &str) {
+    let vault = core.vault.as_ref().expect("unlocked vault");
+    let payload = vault.open_payload().expect("payload");
+    let holders = payload
+        .item_views()
+        .iter()
+        .flat_map(planted_strings)
+        .filter(|text| text.contains(needle))
+        .count();
+    assert_eq!(
+        holders, 1,
+        "{needle} must sit in exactly one excluded field"
+    );
+}
+
+fn assert_no_needle_in_summaries(core: &SessionCore) {
+    let mut everything = format!("{:?}", core.items(None).expect("items"));
+    everything.push_str(&format!("{:?}", core.home().expect("home")));
+    everything.push_str(&format!(
+        "{:?}",
+        core.search("harbor travel passport", None, 500)
+            .expect("search")
+    ));
+    for needle in EXCLUDED_NEEDLES {
+        assert!(!everything.contains(needle), "{needle} reached a summary");
+    }
+}
+
+fn assert_needle_is_excluded(needle: &str) {
+    let directory = TestDir::new();
+    let core = unlocked_all_kinds_core(&directory);
+    assert_needle_is_planted_once(&core, needle);
+    let half = &needle[..needle.len() / 2];
+    let mut mistyped = needle.to_string();
+    mistyped.replace_range(needle.len() - 3..needle.len() - 2, "x");
+    let queries = [
+        needle.to_string(),
+        needle.to_uppercase(),
+        half.to_string(),
+        needle[..needle.len() - 1].to_string(),
+        mistyped,
+        format!("harbor {needle}"),
+        format!("{needle} {needle}"),
+    ];
+    for query in queries {
+        for kind in [None, Some(ItemKind::Login), Some(ItemKind::Document)] {
+            let results = core.search(&query, kind, 500).expect("search");
+            assert!(results.is_empty(), "{query} matched {results:?}");
+        }
+    }
+    assert_no_needle_in_summaries(&core);
+}
+
+macro_rules! excluded_field_tests {
+    ($($name:ident => $needle:ident),* $(,)?) => {
+        $(
+            #[test]
+            fn $name() {
+                assert_needle_is_excluded($needle);
+            }
+        )*
+    };
+}
+
+excluded_field_tests! {
+    login_notes_never_matches => NEEDLE_LOGIN_NOTES,
+    login_password_never_matches => NEEDLE_LOGIN_PASSWORD,
+    login_totp_never_matches => NEEDLE_LOGIN_TOTP,
+    login_backup_code_never_matches => NEEDLE_LOGIN_BACKUP_CODE,
+    login_recovery_email_never_matches => NEEDLE_LOGIN_RECOVERY_EMAIL,
+    login_recovery_phone_never_matches => NEEDLE_LOGIN_RECOVERY_PHONE,
+    login_extra_url_never_matches => NEEDLE_LOGIN_EXTRA_URL,
+    login_url_path_never_matches => NEEDLE_LOGIN_URL_PATH,
+    login_import_source_never_matches => NEEDLE_LOGIN_IMPORT_SOURCE,
+    login_legacy_field_never_matches => NEEDLE_LOGIN_LEGACY_FIELD,
+    identity_address_line1_never_matches => NEEDLE_IDENTITY_ADDRESS_LINE1,
+    identity_address_line2_never_matches => NEEDLE_IDENTITY_ADDRESS_LINE2,
+    identity_region_never_matches => NEEDLE_IDENTITY_REGION,
+    identity_postal_code_never_matches => NEEDLE_IDENTITY_POSTAL_CODE,
+    identity_legacy_field_never_matches => NEEDLE_IDENTITY_LEGACY_FIELD,
+    secure_note_content_never_matches => NEEDLE_SECURE_NOTE_CONTENT,
+    locked_secure_note_content_never_matches => NEEDLE_LOCKED_SECURE_NOTE_CONTENT,
+    secure_note_legacy_field_never_matches => NEEDLE_SECURE_NOTE_LEGACY_FIELD,
+    card_number_never_matches => NEEDLE_CARD_NUMBER,
+    card_security_code_never_matches => NEEDLE_CARD_SECURITY_CODE,
+    card_notes_never_matches => NEEDLE_CARD_NOTES,
+    card_expiry_month_never_matches => NEEDLE_CARD_EXPIRY_MONTH,
+    card_expiry_year_never_matches => NEEDLE_CARD_EXPIRY_YEAR,
+    card_legacy_field_never_matches => NEEDLE_CARD_LEGACY_FIELD,
+    wifi_password_never_matches => NEEDLE_WIFI_PASSWORD,
+    wifi_notes_never_matches => NEEDLE_WIFI_NOTES,
+    wifi_security_type_never_matches => NEEDLE_WIFI_SECURITY_TYPE,
+    ssh_private_key_never_matches => NEEDLE_SSH_PRIVATE_KEY,
+    ssh_public_key_never_matches => NEEDLE_SSH_PUBLIC_KEY,
+    ssh_passphrase_never_matches => NEEDLE_SSH_PASSPHRASE,
+    ssh_notes_never_matches => NEEDLE_SSH_NOTES,
+    license_key_never_matches => NEEDLE_LICENSE_KEY,
+    license_notes_never_matches => NEEDLE_LICENSE_NOTES,
+    license_purchase_date_never_matches => NEEDLE_LICENSE_PURCHASE_DATE,
+    document_number_never_matches => NEEDLE_DOCUMENT_NUMBER,
+    document_notes_never_matches => NEEDLE_DOCUMENT_NOTES,
+    document_issue_date_never_matches => NEEDLE_DOCUMENT_ISSUE_DATE,
+    document_expiry_date_never_matches => NEEDLE_DOCUMENT_EXPIRY_DATE,
+    document_attachment_name_never_matches => NEEDLE_DOCUMENT_ATTACHMENT_NAME,
+    custom_field_value_never_matches => NEEDLE_CUSTOM_FIELD_VALUE,
+    custom_secret_field_value_never_matches => NEEDLE_CUSTOM_SECRET_FIELD_VALUE,
+    custom_field_kind_never_matches => NEEDLE_CUSTOM_FIELD_KIND,
+    custom_notes_never_matches => NEEDLE_CUSTOM_NOTES,
+}
+
+fn ids(results: Vec<ItemSummary>) -> Vec<String> {
+    results.into_iter().map(|summary| summary.id).collect()
+}
+
+fn row(id: &str, kind: ItemKind, title: &str) -> (String, ItemKind, String) {
+    (id.to_string(), kind, title.to_string())
+}
+
+fn compact(results: Vec<ItemSummary>) -> Vec<(String, ItemKind, String)> {
+    results
+        .into_iter()
+        .map(|summary| (summary.id, summary.kind, summary.title))
+        .collect()
+}
+
+#[test]
+fn an_unlocked_session_searches_the_allowed_fields_of_every_kind() {
+    let directory = TestDir::new();
+    let core = unlocked_all_kinds_core(&directory);
+    let expect = |query: &str, expected: Vec<(String, ItemKind, String)>| {
+        assert_eq!(
+            compact(core.search(query, None, 500).expect("search")),
+            expected,
+            "{query}"
+        );
+    };
+    expect(
+        "otter",
+        vec![row("kind-login", ItemKind::Login, "Harbor Mail")],
+    );
+    expect(
+        "mail.example.test",
+        vec![row("kind-login", ItemKind::Login, "Harbor Mail")],
+    );
+    expect(
+        "daily",
+        vec![row("kind-login", ItemKind::Login, "Harbor Mail")],
+    );
+    expect(
+        "kaunas",
+        vec![row("kind-identity", ItemKind::Identity, "Passport Profile")],
+    );
+    expect(
+        "lantern",
+        vec![row("kind-wifi", ItemKind::WifiNetwork, "Home Router")],
+    );
+    expect(
+        "ed25519",
+        vec![row("kind-ssh-key", ItemKind::SshKey, "Build Server")],
+    );
+    expect(
+        "brightmarket",
+        vec![row(
+            "kind-license",
+            ItemKind::SoftwareLicense,
+            "Editor Licence",
+        )],
+    );
+    expect(
+        "migration",
+        vec![row("kind-document", ItemKind::Document, "Residence Permit")],
+    );
+    expect(
+        "spare",
+        vec![row(
+            "kind-custom-record",
+            ItemKind::CustomRecord,
+            "Locker Combination",
+        )],
+    );
+    expect(
+        "fennick",
+        vec![
+            row("kind-identity", ItemKind::Identity, "Passport Profile"),
+            row("kind-card", ItemKind::Card, "Travel Card"),
+        ],
+    );
+    expect(
+        "travel",
+        vec![
+            row("kind-card", ItemKind::Card, "Travel Card"),
+            row("kind-login", ItemKind::Login, "Harbor Mail"),
+        ],
+    );
+    expect("inbox", Vec::new());
+    expect("www", Vec::new());
+    expect("secure", Vec::new());
+}
+
+#[test]
+fn the_session_search_skips_a_locked_secure_note_body_and_an_open_one() {
+    let directory = TestDir::new();
+    let core = unlocked_all_kinds_core(&directory);
+    for query in ["garden plans", "cellar inventory"] {
+        assert_eq!(core.search(query, None, 500).expect("search").len(), 1);
+    }
+}
+
+#[test]
+fn the_session_lists_home_from_the_unlocked_vault() {
+    let directory = TestDir::new();
+    let core = unlocked_all_kinds_core(&directory);
+    let home = core.home().expect("home");
+    assert_eq!(
+        compact(home.favourites),
+        vec![row("kind-login", ItemKind::Login, "Harbor Mail")]
+    );
+    assert_eq!(
+        compact(home.recent),
+        vec![
+            row("kind-identity", ItemKind::Identity, "Passport Profile"),
+            row("kind-login", ItemKind::Login, "Harbor Mail"),
+        ]
+    );
+    assert_eq!(core.items(None).expect("items").len(), 10);
+    assert_eq!(
+        core.items(Some(ItemKind::SecureNote)).expect("items").len(),
+        2
+    );
+}
+
+#[test]
+fn lock_drops_the_index_and_refuses_items_home_and_search() {
+    let directory = TestDir::new();
+    let mut core = unlocked_all_kinds_core(&directory);
+    assert!(core.index.is_some());
+    core.lock();
+    assert!(core.index.is_none());
+    assert!(matches!(core.items(None), Err(MobileError::Locked)));
+    assert!(matches!(core.home(), Err(MobileError::Locked)));
+    assert!(matches!(
+        core.search("harbor", None, 10),
+        Err(MobileError::Locked)
+    ));
+}
+
+#[test]
+fn the_exported_session_refuses_items_home_and_search_after_lock() {
+    let directory = TestDir::new();
+    let path = write_all_kinds(&directory);
+    let session = VaultSession::unlock(path, crate::fixtures::FIXTURE_PASSWORD.as_bytes().to_vec())
+        .expect("session");
+    assert_eq!(session.items(None).expect("items").len(), 10);
+    assert!(session.home().is_ok());
+    assert_eq!(
+        session
+            .search("harbor".to_string(), None, 10)
+            .expect("search")
+            .len(),
+        1
+    );
+    session.lock();
+    assert!(matches!(session.items(None), Err(MobileError::Locked)));
+    assert!(matches!(
+        session.items(Some(ItemKind::Login)),
+        Err(MobileError::Locked)
+    ));
+    assert!(matches!(session.home(), Err(MobileError::Locked)));
+    assert!(matches!(
+        session.search("harbor".to_string(), None, 10),
+        Err(MobileError::Locked)
+    ));
+}
+
+#[test]
+fn a_locked_session_reports_locked_before_judging_the_query() {
+    let directory = TestDir::new();
+    let mut core = unlocked_all_kinds_core(&directory);
+    core.lock();
+    assert!(matches!(
+        core.search(&"a".repeat(300), None, 10),
+        Err(MobileError::Locked)
+    ));
+}
+
+#[test]
+fn the_session_rejects_an_oversized_query() {
+    let directory = TestDir::new();
+    let core = unlocked_all_kinds_core(&directory);
+    assert!(matches!(
+        core.search(&"a".repeat(257), None, 10),
+        Err(MobileError::InvalidInput)
+    ));
+    assert!(core.search(&"a".repeat(256), None, 10).is_ok());
+}
+
+#[test]
+fn the_exported_session_clamps_the_limit_and_filters_by_kind() {
+    let directory = TestDir::new();
+    let core = unlocked_all_kinds_core(&directory);
+    assert_eq!(core.search("fennick", None, 0).expect("search").len(), 1);
+    assert_eq!(core.search("fennick", None, 501).expect("search").len(), 2);
+    let cards = core
+        .search("fennick", Some(ItemKind::Card), 500)
+        .expect("search");
+    assert_eq!(ids(cards), vec!["kind-card"]);
 }

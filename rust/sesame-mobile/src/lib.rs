@@ -8,6 +8,7 @@ mod error;
 pub mod fixtures;
 mod import;
 mod password;
+mod search;
 mod session;
 mod site;
 mod target;
@@ -16,6 +17,7 @@ mod test_support;
 
 pub use error::MobileError;
 pub use import::{import_vault, ImportedVault};
+pub use search::{Home, ItemKind, ItemSummary};
 pub use session::{LoginSummary, ReleasedLogin, VaultSession};
 pub use target::FillTarget;
 

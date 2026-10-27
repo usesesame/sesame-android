@@ -3,7 +3,7 @@ use std::sync::OnceLock;
 
 use sesame_core::random_id;
 
-use crate::fixtures::{build_fixture_vault, FIXTURE_PASSWORD};
+use crate::fixtures::{build_all_kinds_vault, build_fixture_vault, FIXTURE_PASSWORD};
 use crate::session::SessionCore;
 use crate::target::FillTarget;
 
@@ -49,10 +49,33 @@ pub(crate) fn fixture_bytes() -> &'static [u8] {
     })
 }
 
-pub(crate) fn write_fixture(directory: &TestDir) -> String {
+pub(crate) fn all_kinds_bytes() -> &'static [u8] {
+    static BYTES: OnceLock<Vec<u8>> = OnceLock::new();
+    BYTES.get_or_init(|| {
+        let directory = TestDir::new();
+        let path = directory.path("all-kinds.sesame");
+        build_all_kinds_vault(&path).expect("all kinds vault");
+        std::fs::read(path).expect("all kinds bytes")
+    })
+}
+
+fn write_bytes(directory: &TestDir, bytes: &[u8]) -> String {
     let path = directory.path("vault.sesame");
-    std::fs::write(&path, fixture_bytes()).expect("fixture file");
+    std::fs::write(&path, bytes).expect("fixture file");
     path.to_string_lossy().into_owned()
+}
+
+pub(crate) fn write_fixture(directory: &TestDir) -> String {
+    write_bytes(directory, fixture_bytes())
+}
+
+pub(crate) fn write_all_kinds(directory: &TestDir) -> String {
+    write_bytes(directory, all_kinds_bytes())
+}
+
+pub(crate) fn unlocked_all_kinds_core(directory: &TestDir) -> SessionCore {
+    let path = write_all_kinds(directory);
+    SessionCore::open(&path, FIXTURE_PASSWORD.as_bytes()).expect("unlocked core")
 }
 
 pub(crate) fn unlocked_core(directory: &TestDir) -> SessionCore {
