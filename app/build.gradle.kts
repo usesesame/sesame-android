@@ -87,5 +87,8 @@ dependencies {
     implementation(libs.autofill)
     implementation("${libs.jna.get()}@aar")
 
+    debugImplementation(libs.compose.ui.tooling)
+    debugImplementation(libs.compose.ui.tooling.preview)
+
     testImplementation(libs.junit)
 }
