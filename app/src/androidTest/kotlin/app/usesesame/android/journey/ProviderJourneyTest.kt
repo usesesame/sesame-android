@@ -16,7 +16,6 @@ import app.usesesame.android.R
 import app.usesesame.android.autofill.SesameAutofillService
 import app.usesesame.android.sesame
 import app.usesesame.android.ui.Copy
-import java.io.File
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -26,8 +25,6 @@ import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 
-private const val MASTER_PASSWORD = "fictional-otter-meadow-42"
-private const val FIXTURE_ASSET = "fictional-3.sesame"
 private const val TARGET_PACKAGE = "app.usesesame.android.filltarget"
 private const val TARGET_LABEL = "Example Login"
 private const val FIRST_USERNAME = "river.otter@example.test"
@@ -36,8 +33,6 @@ private const val USERNAME_HINT = "Username"
 private const val PASSWORD_HINT = "Password"
 private const val AUTOFILL_SETTING = "autofill_service"
 private const val SERVICE_PATTERN = "[A-Za-z0-9_./-]+"
-private const val BACKUP_FOLDER = "journey-vault-backup"
-private const val HAD_VAULT_MARKER = "had-vault"
 private const val UI_TIMEOUT_MS = 5_000L
 private const val UNLOCK_TIMEOUT_MS = 15_000L
 private const val POLL_TIMEOUT_MS = 500L
@@ -49,15 +44,14 @@ class ProviderJourneyTest {
     private val device: UiDevice = UiDevice.getInstance(instrumentation)
     private val context: Context = instrumentation.targetContext
     private val app = context.sesame
-    private val vaultDirectory = File(app.repository.vaultPath).parentFile!!
-    private val backupDirectory = File(context.cacheDir, BACKUP_FOLDER)
+    private val vault = VaultFixture(instrumentation)
     private val serviceName = ComponentName(context, SesameAutofillService::class.java).flattenToShortString()
     private val unlockSuggestion = context.getString(R.string.autofill_unlock)
     private var savedService: String? = null
 
     @Before
     fun setUp() {
-        restoreVault()
+        vault.restore()
         val current = readService()
         assertTrue(
             "The current autofill service value is not one this test can restore safely.",
@@ -69,11 +63,7 @@ class ProviderJourneyTest {
             "Example Login ($TARGET_PACKAGE) is not installed. Install the filltarget debug APK first.",
             installed.contains("package:"),
         )
-        backUpVault()
-        app.sessions.lock()
-        vaultDirectory.listFiles().orEmpty().forEach { it.deleteRecursively() }
-        installFictionalVault()
-        app.sessions.lock()
+        vault.replaceWithFictionalVault()
         shell("settings put secure $AUTOFILL_SETTING $serviceName")
         assertEquals(serviceName, readService())
         shell("am force-stop $TARGET_PACKAGE")
@@ -84,7 +74,7 @@ class ProviderJourneyTest {
         try {
             shell("am force-stop $TARGET_PACKAGE")
             app.sessions.lock()
-            restoreVault()
+            vault.restore()
         } finally {
             restoreService()
         }
@@ -217,31 +207,6 @@ class ProviderJourneyTest {
     private fun clickText(text: String) {
         device.wait(Until.findObject(By.text(text)), UI_TIMEOUT_MS)?.click()
             ?: throw AssertionError("No element with the text \"$text\" on screen.")
-    }
-
-    private fun installFictionalVault() {
-        val stream = instrumentation.context.assets.open(FIXTURE_ASSET)
-        stream.use { app.repository.importFrom(it, MASTER_PASSWORD.toByteArray(Charsets.UTF_8)) }
-    }
-
-    private fun backUpVault() {
-        backupDirectory.deleteRecursively()
-        assertTrue(backupDirectory.mkdirs())
-        val existing = vaultDirectory.listFiles().orEmpty()
-        if (existing.isNotEmpty()) File(backupDirectory, HAD_VAULT_MARKER).writeText("")
-        existing.forEach { it.copyRecursively(File(backupDirectory, it.name), overwrite = true) }
-    }
-
-    private fun restoreVault() {
-        if (!backupDirectory.exists()) return
-        vaultDirectory.listFiles().orEmpty().forEach { it.deleteRecursively() }
-        if (File(backupDirectory, HAD_VAULT_MARKER).exists()) {
-            vaultDirectory.mkdirs()
-            backupDirectory.listFiles().orEmpty()
-                .filter { it.name != HAD_VAULT_MARKER }
-                .forEach { it.copyRecursively(File(vaultDirectory, it.name), overwrite = true) }
-        }
-        backupDirectory.deleteRecursively()
     }
 
     private fun restoreService() {
