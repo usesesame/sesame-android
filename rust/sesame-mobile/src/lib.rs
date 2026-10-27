@@ -13,6 +13,7 @@ mod site;
 mod target;
 #[cfg(test)]
 mod test_support;
+mod zeroing_allocator;
 
 pub use error::MobileError;
 pub use import::{import_vault, ImportedVault};
