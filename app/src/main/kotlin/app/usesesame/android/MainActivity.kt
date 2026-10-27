@@ -12,7 +12,6 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.text.input.clearText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -42,8 +41,8 @@ import app.usesesame.android.ui.SettingsScreen
 import app.usesesame.android.ui.VaultScreen
 import app.usesesame.android.ui.VaultViewModel
 import app.usesesame.android.ui.applySecureWindow
-import app.usesesame.android.ui.encodePassword
-import app.usesesame.android.ui.rememberPasswordState
+import app.usesesame.android.ui.endAutofillSession
+import app.usesesame.android.ui.rememberPasswordInput
 import app.usesesame.android.vault.VaultErrorKind
 import app.usesesame.android.vault.VaultException
 import kotlinx.coroutines.Dispatchers
@@ -61,6 +60,16 @@ class MainActivity : ComponentActivity() {
                 MainRoot()
             }
         }
+    }
+
+    override fun onPause() {
+        endAutofillSession()
+        super.onPause()
+    }
+
+    override fun finish() {
+        endAutofillSession()
+        super.finish()
     }
 }
 
@@ -84,7 +93,7 @@ private fun MainRoot() {
     var destination by rememberSaveable(stateSaver = destinationSaver) { mutableStateOf(Destination.Vault) }
     var error by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
-    val password = rememberPasswordState()
+    val password = rememberPasswordInput()
 
     fun refreshStatus() {
         unlocked = app.sessions.isUnlocked()
@@ -106,7 +115,7 @@ private fun MainRoot() {
         if (uri != null) {
             pickedFile = uri
             error = null
-            password.clearText()
+            password.clear()
         }
     }
 
@@ -119,7 +128,6 @@ private fun MainRoot() {
             } catch (failure: Exception) {
                 error = Copy.errorMessage(errorKind(failure))
             } finally {
-                password.clearText()
                 busy = false
             }
         }
@@ -157,11 +165,11 @@ private fun MainRoot() {
             busy = busy,
             onAction = {
                 val uri = pickedFile
-                if (uri != null && password.text.isNotEmpty() && !busy) {
+                if (uri != null && !password.isEmpty && !busy) {
                     busy = true
                     error = null
-                    val forImport = encodePassword(password.text)
-                    val forUnlock = encodePassword(password.text)
+                    val forImport = password.consume()
+                    val forUnlock = forImport.copyOf()
                     scope.launch {
                         try {
                             withContext(Dispatchers.Default) {
@@ -173,7 +181,6 @@ private fun MainRoot() {
                         } catch (failure: Exception) {
                             forUnlock.fill(0)
                             error = Copy.errorMessage(errorKind(failure))
-                            password.clearText()
                             busy = false
                         }
                     }
@@ -191,10 +198,10 @@ private fun MainRoot() {
             error = error,
             busy = busy,
             onAction = {
-                if (password.text.isNotEmpty() && !busy) {
+                if (!password.isEmpty && !busy) {
                     busy = true
                     error = null
-                    unlock(encodePassword(password.text))
+                    unlock(password.consume())
                 }
             },
             secondaryLabel = null,

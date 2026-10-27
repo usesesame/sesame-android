@@ -60,7 +60,7 @@ fun PreviewGallery(screen: PreviewScreen, dark: Boolean = false, fontScale: Floa
     val density = LocalDensity.current
     CompositionLocalProvider(LocalDensity provides Density(density.density, fontScale)) {
         SesameTheme(dark = dark) {
-            val password = remember { TextFieldState("fictional") }
+            val password = remember { PasswordInput("fictional") }
             val filter = remember { TextFieldState() }
             val search = remember { TextFieldState("river") }
             val noResults = remember { TextFieldState("zzz") }
