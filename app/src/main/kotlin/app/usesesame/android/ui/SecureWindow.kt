@@ -2,10 +2,13 @@ package app.usesesame.android.ui
 
 import android.app.Activity
 import android.os.Build
+import android.view.View
 import android.view.WindowManager
 
 fun Activity.applySecureWindow(hideOverlays: Boolean) {
     window.setFlags(WindowManager.LayoutParams.FLAG_SECURE, WindowManager.LayoutParams.FLAG_SECURE)
+    window.decorView.importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS
+    window.decorView.importantForContentCapture = View.IMPORTANT_FOR_CONTENT_CAPTURE_NO_EXCLUDE_DESCENDANTS
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
         setRecentsScreenshotEnabled(false)
     }

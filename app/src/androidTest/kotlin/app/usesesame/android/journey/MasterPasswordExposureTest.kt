@@ -15,6 +15,7 @@ import androidx.test.uiautomator.By
 import androidx.test.uiautomator.UiDevice
 import androidx.test.uiautomator.Until
 import app.usesesame.android.MainActivity
+import app.usesesame.android.autofill.FillActivity
 import app.usesesame.android.sesame
 import app.usesesame.android.ui.Copy
 import java.util.concurrent.CopyOnWriteArrayList
@@ -27,11 +28,15 @@ import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 
+private const val SESAME_PACKAGE = "app.usesesame.android"
 private const val FIELD_CLASS = "android.widget.EditText"
 private const val UI_TIMEOUT_MS = 10_000L
 private const val POLL_INTERVAL_MS = 100L
 private const val LEAK_WINDOW = 8
 private const val FIELD_LEAK_WINDOW = 4
+private const val SETTLE_MS = 2_000L
+private val SESAME_AUTOFILL_LINE = Regex("""app\.usesesame\.android(?!\.(test|filltarget)\b)""")
+private val FOCUS_LINE = Regex("""mCurrentFocus=(\S.*)""")
 
 private class CapturedEvent(
     val type: Int,
@@ -70,7 +75,7 @@ class MasterPasswordExposureTest {
 
     @Test
     fun accessibilityNodeShowsOnlyMaskedText() {
-        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+        launchMain().use { scenario ->
             awaitField()
             focusField()
             shell("input text $MASTER_PASSWORD")
@@ -87,7 +92,7 @@ class MasterPasswordExposureTest {
 
     @Test
     fun accessibilityEventsNeverCarryThePassword() {
-        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+        launchMain().use { scenario ->
             awaitField()
             focusField()
             val events = CopyOnWriteArrayList<CapturedEvent>()
@@ -121,7 +126,7 @@ class MasterPasswordExposureTest {
 
     @Test
     fun recreatingTheActivityEmptiesTheField() {
-        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+        launchMain().use { scenario ->
             awaitField()
             focusField()
             shell("input text $MASTER_PASSWORD")
@@ -133,6 +138,106 @@ class MasterPasswordExposureTest {
             assertTrue("The recreated field still has text.", node.text.isNullOrEmpty())
             assertEquals("The recreated field still has text.", 0, typedLength(scenario))
         }
+    }
+
+    @Test
+    fun autofillAndContentCaptureAreOffForMainActivity() {
+        launchMain().use { scenario ->
+            awaitField()
+            assertWindowHardened(scenario)
+        }
+    }
+
+    @Test
+    fun autofillAndContentCaptureAreOffForFillActivity() {
+        ActivityScenario.launch(FillActivity::class.java).use { scenario ->
+            awaitSesameFocus()
+            assertWindowHardened(scenario)
+        }
+    }
+
+    @Test
+    fun noAutofillSessionStartsForTheTypedPassword() {
+        val before = sesameAutofillLines()
+        launchMain().use { scenario ->
+            awaitField()
+            focusField()
+            shell("input text $MASTER_PASSWORD")
+            awaitTyped(scenario, MASTER_PASSWORD.length)
+            device.waitForIdle()
+            assertNoNewSesameAutofillLines(before, "while the password was typed")
+
+            scenario.recreate()
+            awaitField()
+            device.waitForIdle()
+            assertNoNewSesameAutofillLines(before, "after the activity was recreated")
+        }
+        SystemClock.sleep(SETTLE_MS)
+        assertNoNewSesameAutofillLines(before, "after the activity finished")
+    }
+
+    private fun <A : android.app.Activity> assertWindowHardened(scenario: ActivityScenario<A>) {
+        var autofill = -1
+        var capture = -1
+        var fieldAutofill: Boolean? = null
+        var fieldCapture: Boolean? = null
+        scenario.onActivity { activity ->
+            val decor = activity.window.decorView
+            autofill = decor.importantForAutofill
+            capture = decor.importantForContentCapture
+            findEditText(decor)?.let {
+                fieldAutofill = it.isImportantForAutofill
+                fieldCapture = it.isImportantForContentCapture
+            }
+        }
+        assertEquals(View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS, autofill)
+        assertEquals(View.IMPORTANT_FOR_CONTENT_CAPTURE_NO_EXCLUDE_DESCENDANTS, capture)
+        fieldAutofill?.let { assertFalse("The text field is still offered to autofill.", it) }
+        fieldCapture?.let { assertFalse("The text field is still offered to content capture.", it) }
+    }
+
+    private fun sesameAutofillLines(): Set<String> =
+        shell("dumpsys autofill").lineSequence()
+            .map { it.trim() }
+            .filter { SESAME_AUTOFILL_LINE.containsMatchIn(it) }
+            .toSet()
+
+    private fun assertNoNewSesameAutofillLines(before: Set<String>, when_: String) {
+        val added = sesameAutofillLines() - before
+        assertTrue(
+            "The system autofill service dump gained lines about $SESAME_PACKAGE $when_:\n${added.joinToString("\n")}",
+            added.isEmpty(),
+        )
+    }
+
+    private fun launchMain(): ActivityScenario<MainActivity> {
+        val scenario = ActivityScenario.launch(MainActivity::class.java)
+        try {
+            awaitSesameFocus()
+        } catch (failure: Throwable) {
+            scenario.close()
+            throw failure
+        }
+        return scenario
+    }
+
+    private fun focusedWindow(): String? {
+        val values = shell("dumpsys window").lineSequence()
+            .mapNotNull { FOCUS_LINE.find(it.trim())?.groupValues?.get(1) }
+            .toList()
+        if (values.isEmpty()) return null
+        return values.firstOrNull { it != "null" } ?: "null"
+    }
+
+    private fun awaitSesameFocus() {
+        val deadline = SystemClock.uptimeMillis() + UI_TIMEOUT_MS
+        var focused = focusedWindow()
+        while (SystemClock.uptimeMillis() < deadline) {
+            if (focused == null || focused.contains("$SESAME_PACKAGE/")) return
+            SystemClock.sleep(POLL_INTERVAL_MS)
+            focused = focusedWindow()
+        }
+        throw AssertionError("Sesame's window does not have focus. The focused window is: $focused")
     }
 
     private fun assertNoLeak(what: String, strings: List<String>, window: Int) {
@@ -158,7 +263,9 @@ class MasterPasswordExposureTest {
             if (node != null) return node
             SystemClock.sleep(POLL_INTERVAL_MS)
         }
-        throw AssertionError("Sesame shows no master password field. Is the vault locked and present?")
+        throw AssertionError(
+            "Sesame shows no master password field. Is the vault locked and present? Focused window: ${focusedWindow()}",
+        )
     }
 
     private fun typedLength(scenario: ActivityScenario<MainActivity>): Int {
