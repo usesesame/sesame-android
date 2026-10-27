@@ -16,6 +16,24 @@ interface PasswordText : CharSequence {
     fun wipe()
 }
 
+class LivePasswordText(
+    private val current: () -> CharSequence,
+    private val wipeCurrent: (CharSequence) -> Unit,
+) : PasswordText {
+    override val length: Int get() = current().length
+
+    override fun get(index: Int): Char = current()[index]
+
+    override fun subSequence(startIndex: Int, endIndex: Int): CharSequence =
+        current().subSequence(startIndex, endIndex)
+
+    override fun toString(): String = current().toString()
+
+    override fun wipe() {
+        wipeCurrent(current())
+    }
+}
+
 class PasswordInput(internal val initialText: CharSequence = "") {
     private var attached: PasswordText? = null
 

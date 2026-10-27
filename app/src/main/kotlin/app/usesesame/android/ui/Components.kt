@@ -321,7 +321,7 @@ fun PasswordField(
                                 false
                             }
                         }
-                        val passwordText = EditablePasswordText(text)
+                        val passwordText = LivePasswordText({ text }, ::wipeEditable)
                         tag = passwordText
                         input.attach(passwordText)
                         post {
@@ -354,13 +354,12 @@ fun PasswordField(
     }
 }
 
-private class EditablePasswordText(private val editable: Editable) : PasswordText, CharSequence by editable {
-    override fun wipe() {
-        val length = editable.length
-        if (length == 0) return
-        editable.replace(0, length, String(CharArray(length)))
-        editable.clear()
-    }
+private fun wipeEditable(text: CharSequence) {
+    if (text !is Editable) return
+    val length = text.length
+    if (length == 0) return
+    text.replace(0, length, String(CharArray(length)))
+    text.clear()
 }
 
 @Composable

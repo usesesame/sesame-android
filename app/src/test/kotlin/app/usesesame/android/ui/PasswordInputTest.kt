@@ -72,6 +72,30 @@ class PasswordInputTest {
     }
 
     @Test
+    fun consumeReadsTheLatestTextAfterTheFieldReplacesIt() {
+        var current = StringBuilder("first")
+        val wiped = mutableListOf<StringBuilder>()
+        val input = PasswordInput()
+        input.attach(LivePasswordText({ current }, { wiped += it as StringBuilder }))
+        current = StringBuilder("second")
+        assertFalse(input.isEmpty)
+        assertArrayEquals("second".toByteArray(), input.consume())
+        assertEquals(1, wiped.size)
+        assertTrue(wiped.single() === current)
+    }
+
+    @Test
+    fun clearWipesTheLatestTextAfterTheFieldReplacesIt() {
+        var current = StringBuilder("first")
+        val wiped = mutableListOf<StringBuilder>()
+        val input = PasswordInput()
+        input.attach(LivePasswordText({ current }, { wiped += it as StringBuilder }))
+        current = StringBuilder("second")
+        input.clear()
+        assertTrue(wiped.single() === current)
+    }
+
+    @Test
     fun detachingAnOlderTextLeavesTheNewerOneAttached() {
         val input = PasswordInput()
         val older = FakePasswordText("older")
