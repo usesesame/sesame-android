@@ -11,3 +11,33 @@ fun encodePassword(text: CharSequence): ByteArray {
     if (encoded.hasArray()) encoded.array().fill(0)
     return bytes
 }
+
+interface PasswordText : CharSequence {
+    fun wipe()
+}
+
+class PasswordInput(internal val initialText: CharSequence = "") {
+    private var attached: PasswordText? = null
+
+    val isEmpty: Boolean get() = (attached?.length ?: 0) == 0
+
+    internal fun attach(text: PasswordText) {
+        attached = text
+    }
+
+    internal fun detach(text: PasswordText) {
+        text.wipe()
+        if (attached === text) attached = null
+    }
+
+    fun consume(): ByteArray {
+        val current = attached ?: return ByteArray(0)
+        val bytes = encodePassword(current)
+        current.wipe()
+        return bytes
+    }
+
+    fun clear() {
+        attached?.wipe()
+    }
+}

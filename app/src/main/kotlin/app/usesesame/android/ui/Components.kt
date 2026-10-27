@@ -1,5 +1,14 @@
 package app.usesesame.android.ui
 
+import android.graphics.drawable.GradientDrawable
+import android.text.Editable
+import android.text.InputType
+import android.util.TypedValue
+import android.view.Gravity
+import android.view.View
+import android.view.inputmethod.EditorInfo
+import android.view.inputmethod.InputMethodManager
+import android.widget.EditText
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -25,37 +34,41 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.foundation.text.BasicSecureTextField
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.Button
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
-import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.unit.dp
+import androidx.core.content.res.ResourcesCompat
+import app.usesesame.android.R
 import app.usesesame.android.theme.ControlSize
 import app.usesesame.android.theme.Radii
 import app.usesesame.android.theme.SesameTheme
 import app.usesesame.android.theme.Spacing
+import app.usesesame.android.theme.Weights
 import app.usesesame.android.vault.LoginSummary
 
 @Composable
@@ -249,7 +262,11 @@ private fun FieldFrame(
 }
 
 @Composable
-internal fun FieldBox(focused: Boolean, inner: @Composable () -> Unit) {
+internal fun FieldBox(
+    focused: Boolean,
+    contentPadding: PaddingValues = PaddingValues(horizontal = Spacing.s3),
+    inner: @Composable () -> Unit,
+) {
     val colors = SesameTheme.colors
     Box(
         modifier = Modifier
@@ -261,39 +278,88 @@ internal fun FieldBox(focused: Boolean, inner: @Composable () -> Unit) {
                 color = if (focused) colors.focusRing else colors.borderInput,
                 shape = RoundedCornerShape(Radii.md),
             )
-            .padding(horizontal = Spacing.s3),
+            .padding(contentPadding),
         contentAlignment = Alignment.CenterStart,
     ) { inner() }
 }
 
 @Composable
 fun PasswordField(
-    state: TextFieldState,
+    input: PasswordInput,
     label: String,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
     onSubmit: () -> Unit = {},
-    focusRequester: FocusRequester? = null,
 ) {
     var focused by remember { mutableStateOf(false) }
-    FieldFrame(label, modifier) { semanticsModifier ->
-        BasicSecureTextField(
-            state = state,
-            enabled = enabled,
-            textStyle = MaterialTheme.typography.bodyMedium.copy(color = SesameTheme.colors.text),
-            cursorBrush = SolidColor(SesameTheme.colors.text),
-            keyboardOptions = KeyboardOptions(
-                keyboardType = KeyboardType.Password,
-                imeAction = ImeAction.Done,
-                autoCorrectEnabled = false,
-            ),
-            onKeyboardAction = { onSubmit() },
-            decorator = { inner -> FieldBox(focused, inner) },
-            modifier = semanticsModifier
-                .fillMaxWidth()
-                .let { if (focusRequester != null) it.focusRequester(focusRequester) else it }
-                .onFocusChanged { focused = it.isFocused },
-        )
+    val submit by rememberUpdatedState(onSubmit)
+    val colors = SesameTheme.colors
+    val style = MaterialTheme.typography.bodyMedium
+    val density = LocalDensity.current
+    FieldFrame(label, modifier) { _ ->
+        FieldBox(focused, PaddingValues(0.dp)) {
+            AndroidView(
+                factory = { context ->
+                    EditText(context).apply {
+                        inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
+                        imeOptions = EditorInfo.IME_ACTION_DONE
+                        isSaveEnabled = false
+                        freezesText = false
+                        importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO
+                        background = null
+                        includeFontPadding = false
+                        gravity = Gravity.CENTER_VERTICAL or Gravity.START
+                        typeface = ResourcesCompat.getFont(context, R.font.schibsted_grotesk)
+                        fontVariationSettings = "'wght' ${style.fontWeight?.weight ?: Weights.REGULAR}"
+                        if (input.initialText.isNotEmpty()) setText(input.initialText)
+                        setOnFocusChangeListener { _, hasFocus -> focused = hasFocus }
+                        setOnEditorActionListener { _, actionId, _ ->
+                            if (actionId == EditorInfo.IME_ACTION_DONE) {
+                                submit()
+                                true
+                            } else {
+                                false
+                            }
+                        }
+                        val passwordText = EditablePasswordText(text)
+                        tag = passwordText
+                        input.attach(passwordText)
+                        post {
+                            requestFocus()
+                            context.getSystemService(InputMethodManager::class.java)?.showSoftInput(this, 0)
+                        }
+                    }
+                },
+                update = { view ->
+                    with(density) {
+                        view.setTextSize(TypedValue.COMPLEX_UNIT_PX, style.fontSize.toPx())
+                        view.lineHeight = style.lineHeight.roundToPx()
+                        view.minHeight = ControlSize.lg.roundToPx()
+                        view.setPadding(Spacing.s3.roundToPx(), 0, Spacing.s3.roundToPx(), 0)
+                        view.textCursorDrawable = GradientDrawable().apply {
+                            setColor(colors.text.toArgb())
+                            setSize(2.dp.roundToPx(), -1)
+                        }
+                    }
+                    view.isEnabled = enabled
+                    view.contentDescription = label
+                    view.setTextColor(colors.text.toArgb())
+                    view.setHintTextColor(colors.textFaint.toArgb())
+                    view.highlightColor = colors.accent.copy(alpha = 0.4f).toArgb()
+                },
+                onRelease = { view -> (view.tag as? PasswordText)?.let(input::detach) },
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
+    }
+}
+
+private class EditablePasswordText(private val editable: Editable) : PasswordText, CharSequence by editable {
+    override fun wipe() {
+        val length = editable.length
+        if (length == 0) return
+        editable.replace(0, length, String(CharArray(length)))
+        editable.clear()
     }
 }
 
@@ -311,7 +377,7 @@ fun FilterField(
             textStyle = MaterialTheme.typography.bodyMedium.copy(color = SesameTheme.colors.text),
             cursorBrush = SolidColor(SesameTheme.colors.text),
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search, autoCorrectEnabled = false),
-            decorator = { inner -> FieldBox(focused, inner) },
+            decorator = { inner -> FieldBox(focused, inner = inner) },
             modifier = semanticsModifier
                 .fillMaxWidth()
                 .onFocusChanged { focused = it.isFocused },
@@ -364,7 +430,11 @@ fun ButtonStack(content: @Composable ColumnScope.() -> Unit) {
 }
 
 @Composable
-fun rememberPasswordState(): TextFieldState = remember { TextFieldState() }
+fun rememberPasswordInput(): PasswordInput {
+    val input = remember { PasswordInput() }
+    DisposableEffect(input) { onDispose { input.clear() } }
+    return input
+}
 
 @Composable
 fun rememberFilterState(): TextFieldState = remember { TextFieldState() }

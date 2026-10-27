@@ -70,15 +70,16 @@ class MasterPasswordExposureTest {
 
     @Test
     fun accessibilityNodeShowsOnlyMaskedText() {
-        ActivityScenario.launch(MainActivity::class.java).use {
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             awaitField()
             focusField()
             shell("input text $MASTER_PASSWORD")
-            val node = awaitFieldText(MASTER_PASSWORD.length)
+            awaitTyped(scenario, MASTER_PASSWORD.length)
+            val node = awaitField()
 
             assertTrue("The field must report itself as a password.", node.isPassword)
             assertEquals(Copy.MASTER_PASSWORD, node.contentDescription?.toString())
-            val text = node.text.toString()
+            val text = node.text?.toString().orEmpty()
             assertFalse("The node text is the typed password.", text == MASTER_PASSWORD)
             assertNoLeak("The node text", listOf(text), FIELD_LEAK_WINDOW)
         }
@@ -86,7 +87,7 @@ class MasterPasswordExposureTest {
 
     @Test
     fun accessibilityEventsNeverCarryThePassword() {
-        ActivityScenario.launch(MainActivity::class.java).use {
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             awaitField()
             focusField()
             val events = CopyOnWriteArrayList<CapturedEvent>()
@@ -100,7 +101,7 @@ class MasterPasswordExposureTest {
                 )
             }
             shell("input text $MASTER_PASSWORD")
-            awaitFieldText(MASTER_PASSWORD.length)
+            awaitTyped(scenario, MASTER_PASSWORD.length)
             device.waitForIdle()
             automation.setOnAccessibilityEventListener(null)
 
@@ -124,19 +125,13 @@ class MasterPasswordExposureTest {
             awaitField()
             focusField()
             shell("input text $MASTER_PASSWORD")
-            awaitFieldText(MASTER_PASSWORD.length)
+            awaitTyped(scenario, MASTER_PASSWORD.length)
 
             scenario.recreate()
 
             val node = awaitField()
             assertTrue("The recreated field still has text.", node.text.isNullOrEmpty())
-            var viewLength = -1
-            scenario.onActivity { activity ->
-                val field = findEditText(activity.window.decorView)
-                assertNotNull("The recreated activity has no text field.", field)
-                viewLength = field!!.text.length
-            }
-            assertEquals("The recreated field still has text.", 0, viewLength)
+            assertEquals("The recreated field still has text.", 0, typedLength(scenario))
         }
     }
 
@@ -166,15 +161,23 @@ class MasterPasswordExposureTest {
         throw AssertionError("Sesame shows no master password field. Is the vault locked and present?")
     }
 
-    private fun awaitFieldText(length: Int): AccessibilityNodeInfo {
-        val deadline = SystemClock.uptimeMillis() + UI_TIMEOUT_MS
-        var node = awaitField()
-        while (SystemClock.uptimeMillis() < deadline) {
-            if ((node.text?.length ?: 0) >= length) return node
-            SystemClock.sleep(POLL_INTERVAL_MS)
-            node = awaitField()
+    private fun typedLength(scenario: ActivityScenario<MainActivity>): Int {
+        var length = -1
+        scenario.onActivity { activity ->
+            val field = findEditText(activity.window.decorView)
+            assertNotNull("Sesame shows no text field.", field)
+            length = field!!.text.length
         }
-        throw AssertionError("The field never reported $length typed characters.")
+        return length
+    }
+
+    private fun awaitTyped(scenario: ActivityScenario<MainActivity>, length: Int) {
+        val deadline = SystemClock.uptimeMillis() + UI_TIMEOUT_MS
+        while (SystemClock.uptimeMillis() < deadline) {
+            if (typedLength(scenario) >= length) return
+            SystemClock.sleep(POLL_INTERVAL_MS)
+        }
+        throw AssertionError("The field never received $length typed characters.")
     }
 
     private fun findField(node: AccessibilityNodeInfo): AccessibilityNodeInfo? {

@@ -8,10 +8,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.focus.FocusRequester
 import app.usesesame.android.theme.SesameTheme
 import app.usesesame.android.theme.Spacing
 import app.usesesame.android.vault.LoginSummary
@@ -34,7 +31,7 @@ fun PasswordScreen(
     title: String,
     body: String?,
     actionLabel: String,
-    password: TextFieldState,
+    password: PasswordInput,
     error: String?,
     busy: Boolean,
     onAction: () -> Unit,
@@ -42,8 +39,6 @@ fun PasswordScreen(
     onSecondary: () -> Unit,
     header: @Composable () -> Unit = { ScreenTitle(title) },
 ) {
-    val focus = remember { FocusRequester() }
-    LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
     ScrollingScreenFrame {
         header()
         if (body != null) {
@@ -52,11 +47,10 @@ fun PasswordScreen(
         }
         Spacer(Modifier.height(Spacing.s5))
         PasswordField(
-            state = password,
+            input = password,
             label = Copy.MASTER_PASSWORD,
             enabled = !busy,
             onSubmit = { if (!busy) onAction() },
-            focusRequester = focus,
         )
         Spacer(Modifier.height(Spacing.s2))
         ErrorText(error)

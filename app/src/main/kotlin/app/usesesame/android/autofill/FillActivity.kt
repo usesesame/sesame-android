@@ -16,7 +16,6 @@ import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.compose.foundation.text.input.clearText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -37,9 +36,8 @@ import app.usesesame.android.ui.FillRefusedScreen
 import app.usesesame.android.ui.PasswordScreen
 import app.usesesame.android.ui.ScreenFrame
 import app.usesesame.android.ui.applySecureWindow
-import app.usesesame.android.ui.encodePassword
 import app.usesesame.android.ui.rememberFilterState
-import app.usesesame.android.ui.rememberPasswordState
+import app.usesesame.android.ui.rememberPasswordInput
 import app.usesesame.android.vault.LoginSummary
 import app.usesesame.android.vault.ReleasedLogin
 import app.usesesame.android.vault.VaultErrorKind
@@ -154,7 +152,7 @@ class FillActivity : ComponentActivity() {
         var selected by remember { mutableStateOf<LoginSummary?>(null) }
         var error by remember { mutableStateOf<String?>(null) }
         var busy by remember { mutableStateOf(false) }
-        val password = rememberPasswordState()
+        val password = rememberPasswordInput()
         val filter = rememberFilterState()
 
         DisposableEffect(app) {
@@ -188,10 +186,10 @@ class FillActivity : ComponentActivity() {
                 error = error,
                 busy = busy,
                 onAction = {
-                    if (password.text.isNotEmpty() && !busy) {
+                    if (!password.isEmpty && !busy) {
                         busy = true
                         error = null
-                        val bytes = encodePassword(password.text)
+                        val bytes = password.consume()
                         scope.launch {
                             try {
                                 withContext(Dispatchers.Default) {
@@ -202,7 +200,6 @@ class FillActivity : ComponentActivity() {
                                 val kind = (failure as? VaultException)?.kind ?: VaultErrorKind.Internal
                                 error = Copy.errorMessage(kind)
                             } finally {
-                                password.clearText()
                                 busy = false
                             }
                         }
