@@ -89,8 +89,9 @@ object UnlockResponse {
 
     @SuppressLint("RestrictedApi")
     private fun inlinePresentation(context: Context, request: FillRequest): InlinePresentation? {
-        val spec = request.inlineSuggestionsRequest?.inlinePresentationSpecs?.firstOrNull()
-            ?: return null
+        val inlineRequest = request.inlineSuggestionsRequest ?: return null
+        if (!allowsInlineSuggestions(inlineRequest.maxSuggestionCount)) return null
+        val spec = inlineRequest.inlinePresentationSpecs.firstOrNull() ?: return null
         if (!UiVersions.getVersions(spec.style).contains(UiVersions.INLINE_UI_VERSION_1)) return null
         val attribution = PendingIntent.getActivity(
             context,
@@ -107,3 +108,5 @@ object UnlockResponse {
         return InlinePresentation(slice, spec, false)
     }
 }
+
+fun allowsInlineSuggestions(maxSuggestionCount: Int): Boolean = maxSuggestionCount >= 1
