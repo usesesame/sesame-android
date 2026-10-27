@@ -9,6 +9,8 @@ import androidx.compose.ui.unit.Density
 import app.usesesame.android.autofill.FillRefusal
 import app.usesesame.android.autofill.RefusalReason
 import app.usesesame.android.theme.SesameTheme
+import app.usesesame.android.vault.ItemKind
+import app.usesesame.android.vault.ItemSummary
 import app.usesesame.android.vault.LoginSummary
 import app.usesesame.android.vault.VaultErrorKind
 
@@ -17,6 +19,12 @@ enum class PreviewScreen {
     ImportPassword,
     Unlock,
     Vault,
+    VaultAll,
+    VaultSearch,
+    VaultKind,
+    VaultNoResults,
+    Codes,
+    Settings,
     FillUnlock,
     FillPick,
     FillConfirm,
@@ -29,6 +37,24 @@ private val previewLogins = listOf(
     LoginSummary("3", "Example Shop", "otter.river@example.test", "shop.example.test"),
 )
 
+private val previewItems = listOf(
+    ItemSummary("1", ItemKind.Login, "Example mail", "river.otter@example.test", true, 900UL),
+    ItemSummary("2", ItemKind.Login, "Example shop", "otter.river", false, 800UL),
+    ItemSummary("3", ItemKind.Card, "Example card", "Fictional Visa", true, null),
+    ItemSummary("4", ItemKind.SecureNote, "Example note", "", false, 700UL),
+    ItemSummary("5", ItemKind.Identity, "Example identity", "River Otter", false, null),
+    ItemSummary("6", ItemKind.WifiNetwork, "Example router", "ExampleNet", false, null),
+    ItemSummary("7", ItemKind.SshKey, "Example server", "ed25519", false, 600UL),
+    ItemSummary("8", ItemKind.SoftwareLicense, "Example editor", "Example Studio", false, null),
+    ItemSummary("9", ItemKind.Document, "Example permit", "Residence card", false, null),
+    ItemSummary("10", ItemKind.CustomRecord, "Example locker", "", false, null),
+)
+
+private val previewHome = VaultContent.Home(
+    favourites = previewItems.filter { it.favourite },
+    recent = previewItems.filter { it.lastUsedAt != null }.sortedByDescending { it.lastUsedAt },
+)
+
 @Composable
 fun PreviewGallery(screen: PreviewScreen, dark: Boolean = false, fontScale: Float = 1f) {
     val density = LocalDensity.current
@@ -36,6 +62,9 @@ fun PreviewGallery(screen: PreviewScreen, dark: Boolean = false, fontScale: Floa
         SesameTheme(dark = dark) {
             val password = remember { TextFieldState("fictional") }
             val filter = remember { TextFieldState() }
+            val search = remember { TextFieldState("river") }
+            val noResults = remember { TextFieldState("zzz") }
+            val empty = remember { TextFieldState() }
             when (screen) {
                 PreviewScreen.ImportIntro -> ImportIntroScreen(null) {}
                 PreviewScreen.ImportPassword -> PasswordScreen(
@@ -60,7 +89,39 @@ fun PreviewGallery(screen: PreviewScreen, dark: Boolean = false, fontScale: Floa
                     secondaryLabel = null,
                     onSecondary = {},
                 )
-                PreviewScreen.Vault -> VaultScreen("Example vault", previewLogins, false, {}, {})
+                PreviewScreen.Vault -> PreviewFrame(Destination.Vault) {
+                    VaultScreen("Example vault", empty, null, previewHome, {}, {})
+                }
+                PreviewScreen.VaultAll -> PreviewFrame(Destination.Vault) {
+                    VaultScreen("Example vault", empty, null, VaultContent.Items(previewItems, false), {}, {})
+                }
+                PreviewScreen.VaultSearch -> PreviewFrame(Destination.Vault) {
+                    VaultScreen(
+                        "Example vault",
+                        search,
+                        null,
+                        VaultContent.Items(previewItems.filter { "${it.title} ${it.subtitle}".contains("river", ignoreCase = true) }, true),
+                        {},
+                        {},
+                    )
+                }
+                PreviewScreen.VaultKind -> PreviewFrame(Destination.Vault) {
+                    VaultScreen(
+                        "Example vault",
+                        empty,
+                        ItemKind.Login,
+                        VaultContent.Items(previewItems.filter { it.kind == ItemKind.Login }, false),
+                        {},
+                        {},
+                    )
+                }
+                PreviewScreen.VaultNoResults -> PreviewFrame(Destination.Vault) {
+                    VaultScreen("Example vault", noResults, ItemKind.Card, VaultContent.Items(emptyList(), true), {}, {})
+                }
+                PreviewScreen.Codes -> PreviewFrame(Destination.Codes) { CodesScreen() }
+                PreviewScreen.Settings -> PreviewFrame(Destination.Settings) {
+                    SettingsScreen(autofillSelected = false, onLock = {}, onOpenAutofillSettings = {})
+                }
                 PreviewScreen.FillUnlock -> PasswordScreen(
                     title = Copy.fillTitle("Example Login"),
                     body = null,
@@ -98,4 +159,9 @@ fun PreviewGallery(screen: PreviewScreen, dark: Boolean = false, fontScale: Floa
             }
         }
     }
+}
+
+@Composable
+private fun PreviewFrame(destination: Destination, content: @Composable () -> Unit) {
+    MainFrame(destination = destination, onSelect = {}, content = content)
 }

@@ -77,6 +77,114 @@ fun VaultLarge() {
 
 @Preview
 @Composable
+fun VaultAllLight() {
+    PreviewGallery(PreviewScreen.VaultAll, dark = false, fontScale = 1f)
+}
+
+@Preview
+@Composable
+fun VaultAllDark() {
+    PreviewGallery(PreviewScreen.VaultAll, dark = true, fontScale = 1f)
+}
+
+@Preview
+@Composable
+fun VaultAllLarge() {
+    PreviewGallery(PreviewScreen.VaultAll, dark = false, fontScale = 2f)
+}
+
+@Preview
+@Composable
+fun VaultSearchLight() {
+    PreviewGallery(PreviewScreen.VaultSearch, dark = false, fontScale = 1f)
+}
+
+@Preview
+@Composable
+fun VaultSearchDark() {
+    PreviewGallery(PreviewScreen.VaultSearch, dark = true, fontScale = 1f)
+}
+
+@Preview
+@Composable
+fun VaultSearchLarge() {
+    PreviewGallery(PreviewScreen.VaultSearch, dark = false, fontScale = 2f)
+}
+
+@Preview
+@Composable
+fun VaultKindLight() {
+    PreviewGallery(PreviewScreen.VaultKind, dark = false, fontScale = 1f)
+}
+
+@Preview
+@Composable
+fun VaultKindDark() {
+    PreviewGallery(PreviewScreen.VaultKind, dark = true, fontScale = 1f)
+}
+
+@Preview
+@Composable
+fun VaultKindLarge() {
+    PreviewGallery(PreviewScreen.VaultKind, dark = false, fontScale = 2f)
+}
+
+@Preview
+@Composable
+fun VaultNoResultsLight() {
+    PreviewGallery(PreviewScreen.VaultNoResults, dark = false, fontScale = 1f)
+}
+
+@Preview
+@Composable
+fun VaultNoResultsDark() {
+    PreviewGallery(PreviewScreen.VaultNoResults, dark = true, fontScale = 1f)
+}
+
+@Preview
+@Composable
+fun VaultNoResultsLarge() {
+    PreviewGallery(PreviewScreen.VaultNoResults, dark = false, fontScale = 2f)
+}
+
+@Preview
+@Composable
+fun CodesLight() {
+    PreviewGallery(PreviewScreen.Codes, dark = false, fontScale = 1f)
+}
+
+@Preview
+@Composable
+fun CodesDark() {
+    PreviewGallery(PreviewScreen.Codes, dark = true, fontScale = 1f)
+}
+
+@Preview
+@Composable
+fun CodesLarge() {
+    PreviewGallery(PreviewScreen.Codes, dark = false, fontScale = 2f)
+}
+
+@Preview
+@Composable
+fun SettingsLight() {
+    PreviewGallery(PreviewScreen.Settings, dark = false, fontScale = 1f)
+}
+
+@Preview
+@Composable
+fun SettingsDark() {
+    PreviewGallery(PreviewScreen.Settings, dark = true, fontScale = 1f)
+}
+
+@Preview
+@Composable
+fun SettingsLarge() {
+    PreviewGallery(PreviewScreen.Settings, dark = false, fontScale = 2f)
+}
+
+@Preview
+@Composable
 fun FillUnlockLight() {
     PreviewGallery(PreviewScreen.FillUnlock, dark = false, fontScale = 1f)
 }

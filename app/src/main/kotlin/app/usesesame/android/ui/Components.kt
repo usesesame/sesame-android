@@ -208,7 +208,7 @@ private fun FieldFrame(
 }
 
 @Composable
-private fun FieldBox(focused: Boolean, inner: @Composable () -> Unit) {
+internal fun FieldBox(focused: Boolean, inner: @Composable () -> Unit) {
     val colors = SesameTheme.colors
     Box(
         modifier = Modifier

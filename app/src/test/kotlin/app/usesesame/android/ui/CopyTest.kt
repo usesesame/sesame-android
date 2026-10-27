@@ -2,6 +2,7 @@ package app.usesesame.android.ui
 
 import app.usesesame.android.autofill.FillRefusal
 import app.usesesame.android.autofill.RefusalReason
+import app.usesesame.android.vault.ItemKind
 import app.usesesame.android.vault.VaultErrorKind
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
@@ -32,10 +33,22 @@ class CopyTest {
     }
 
     @Test
-    fun loginCountUsesTheSingularForOne() {
-        assertEquals("1 login", Copy.loginCount(1))
-        assertEquals("0 logins", Copy.loginCount(0))
-        assertEquals("1000 logins", Copy.loginCount(1000))
+    fun everyKindHasALabelAndAFilterLabel() {
+        ItemKind.entries.forEach {
+            assertTrue(Copy.kindLabel(it).isNotEmpty())
+            assertTrue(Copy.kindFilterLabel(it).isNotEmpty())
+        }
+        assertEquals("All", Copy.kindFilterLabel(null))
+        assertEquals(ItemKind.entries.toSet(), kindFilterOrder.toSet())
+        assertEquals(ItemKind.entries.size, kindFilterOrder.size)
+    }
+
+    @Test
+    fun placeholderSentencesEndInAFullStopAndHaveNoDashes() {
+        listOf(Copy.CODES_LATER, Copy.SETTINGS_LATER, Copy.NO_RESULTS, Copy.NO_ITEMS, Copy.NO_ITEMS_OF_KIND).forEach {
+            assertTrue(it.endsWith("."))
+            assertFalse(it.contains("\u2014") || it.contains("\u2013"))
+        }
     }
 
     @Test

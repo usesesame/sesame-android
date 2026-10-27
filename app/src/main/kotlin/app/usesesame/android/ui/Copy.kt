@@ -2,6 +2,7 @@ package app.usesesame.android.ui
 
 import app.usesesame.android.autofill.FillRefusal
 import app.usesesame.android.autofill.RefusalReason
+import app.usesesame.android.vault.ItemKind
 import app.usesesame.android.vault.VaultErrorKind
 
 object Copy {
@@ -17,8 +18,21 @@ object Copy {
     const val UNLOCK = "Unlock"
     const val MASTER_PASSWORD = "Master password"
     const val LOCK = "Lock"
-    const val LOGINS = "Logins"
-    const val NO_LOGINS = "This vault has no logins."
+    const val VAULT = "Vault"
+    const val CODES = "Codes"
+    const val SETTINGS = "Settings"
+    const val CODES_LATER = "Verification codes come in a later version of Sesame."
+    const val SETTINGS_LATER = "More settings come in a later version of Sesame."
+    const val SEARCH = "Search this vault"
+    const val FAVOURITES = "Favourites"
+    const val RECENT = "Recent"
+    const val ALL_ITEMS = "All items"
+    const val FAVOURITE = "Favourite"
+    const val KIND_FILTER = "Filter by kind"
+    const val KIND_ALL = "All"
+    const val NO_RESULTS = "No items match that search."
+    const val NO_ITEMS = "This vault has no items."
+    const val NO_ITEMS_OF_KIND = "This vault has no items of this kind."
     const val NO_MATCHES = "No logins match."
     const val FILTER = "Filter logins"
     const val AUTOFILL = "Autofill"
@@ -38,7 +52,30 @@ object Copy {
     fun confirmBody(loginTitle: String, packageName: String) =
         "Sesame will send the username and password from $loginTitle to $packageName."
 
-    fun loginCount(count: Int) = if (count == 1) "1 login" else "$count logins"
+    fun kindLabel(kind: ItemKind): String = when (kind) {
+        ItemKind.Login -> "Login"
+        ItemKind.Card -> "Card"
+        ItemKind.SecureNote -> "Note"
+        ItemKind.Identity -> "Identity"
+        ItemKind.WifiNetwork -> "Wi-Fi network"
+        ItemKind.SshKey -> "SSH key"
+        ItemKind.SoftwareLicense -> "Licence"
+        ItemKind.Document -> "Document"
+        ItemKind.CustomRecord -> "Custom record"
+    }
+
+    fun kindFilterLabel(kind: ItemKind?): String = when (kind) {
+        null -> KIND_ALL
+        ItemKind.Login -> "Logins"
+        ItemKind.Card -> "Cards"
+        ItemKind.SecureNote -> "Notes"
+        ItemKind.Identity -> "Identities"
+        ItemKind.WifiNetwork -> "Wi-Fi networks"
+        ItemKind.SshKey -> "SSH keys"
+        ItemKind.SoftwareLicense -> "Licences"
+        ItemKind.Document -> "Documents"
+        ItemKind.CustomRecord -> "Custom records"
+    }
 
     fun errorMessage(kind: VaultErrorKind): String = when (kind) {
         VaultErrorKind.UnlockFailed -> "Sesame could not unlock the vault with that password."

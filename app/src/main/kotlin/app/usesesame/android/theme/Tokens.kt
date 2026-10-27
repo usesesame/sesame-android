@@ -19,6 +19,7 @@ object Radii {
     val sm = 4.dp
     val md = 8.dp
     val lg = 12.dp
+    val pill = 999.dp
 }
 
 object ControlSize {
@@ -63,6 +64,7 @@ class SesameColors(
     val dangerTint: Color,
     val onDanger: Color,
     val ok: Color,
+    val chipBg: Color,
 )
 
 val LightColors = SesameColors(
@@ -86,6 +88,7 @@ val LightColors = SesameColors(
     dangerTint = Color(0xFFFFE6E0),
     onDanger = Color(0xFFFFFDF6),
     ok = Color(0xFF4F7757),
+    chipBg = Color(0xFFEDF4E9),
 )
 
 val DarkColors = SesameColors(
@@ -109,4 +112,5 @@ val DarkColors = SesameColors(
     dangerTint = Color(0xFF3A221D),
     onDanger = Color(0xFF241917),
     ok = Color(0xFF9CC9A4),
+    chipBg = Color(0xFF232C22),
 )

@@ -55,6 +55,8 @@ class FakeSession(
     val redeemed = mutableListOf<Pair<String, FillTarget>>()
     val cancelled = mutableListOf<String>()
     var redeemFailure: VaultException? = null
+    val searchCalls = mutableListOf<Triple<String, ItemKind?, Int>>()
+    var homeCalls = 0
     var onBegin: (() -> Unit)? = null
     var onRedeem: (() -> Unit)? = null
     private var counter = 0
@@ -74,6 +76,7 @@ class FakeSession(
 
     override fun home(): VaultHome {
         check(!locked && !closed)
+        homeCalls += 1
         val sorted = sortedItems()
         val recent = sorted.filter { it.lastUsedAt != null }
             .sortedByDescending { it.lastUsedAt }
@@ -83,6 +86,7 @@ class FakeSession(
 
     override fun search(query: String, kind: ItemKind?, limit: Int): List<ItemSummary> {
         check(!locked && !closed)
+        searchCalls.add(Triple(query, kind, limit))
         if (query.length > 256) throw VaultException(VaultErrorKind.InvalidInput)
         val words = query.lowercase().split(Regex("\\s+")).filter { it.isNotEmpty() }
         if (words.isEmpty()) return emptyList()

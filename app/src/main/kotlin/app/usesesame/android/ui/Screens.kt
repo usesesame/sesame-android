@@ -1,7 +1,6 @@
 package app.usesesame.android.ui
 
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -11,7 +10,6 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import app.usesesame.android.theme.SesameTheme
@@ -66,40 +64,6 @@ fun PasswordScreen(
         ButtonStack {
             PrimaryButton(actionLabel, onAction, enabled = !busy)
             if (secondaryLabel != null) TextAction(secondaryLabel, onSecondary, Modifier.fillMaxWidth(), enabled = !busy)
-        }
-    }
-}
-
-@Composable
-fun VaultScreen(
-    vaultName: String,
-    logins: List<LoginSummary>,
-    autofillSelected: Boolean,
-    onLock: () -> Unit,
-    onOpenAutofillSettings: () -> Unit,
-) {
-    ScreenFrame {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            ScreenTitle(vaultName, Modifier.weight(1f))
-            TextAction(Copy.LOCK, onLock)
-        }
-        Spacer(Modifier.height(Spacing.s4))
-        SectionLabel(Copy.AUTOFILL)
-        Spacer(Modifier.height(Spacing.s1))
-        BodyText(if (autofillSelected) Copy.AUTOFILL_SELECTED else Copy.AUTOFILL_NOT_SELECTED)
-        Spacer(Modifier.height(Spacing.s3))
-        SecondaryButton(Copy.AUTOFILL_SETTINGS, onOpenAutofillSettings)
-        Spacer(Modifier.height(Spacing.s5))
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            SectionLabel(Copy.LOGINS, Modifier.weight(1f))
-            MetaText(Copy.loginCount(logins.size))
-        }
-        Spacer(Modifier.height(Spacing.s2))
-        HorizontalDivider(color = SesameTheme.colors.borderSoft)
-        if (logins.isEmpty()) {
-            MetaText(Copy.NO_LOGINS, Modifier.padding(vertical = Spacing.s4))
-        } else {
-            LoginList(logins, onPick = null, modifier = Modifier.weight(1f))
         }
     }
 }

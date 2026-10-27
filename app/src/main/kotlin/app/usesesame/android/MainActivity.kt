@@ -11,6 +11,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.text.input.clearText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -19,23 +20,34 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.Saver
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
+import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
 import app.usesesame.android.theme.SesameTheme
+import app.usesesame.android.session.HandlerSearchScheduler
+import app.usesesame.android.ui.CodesScreen
 import app.usesesame.android.ui.Copy
+import app.usesesame.android.ui.Destination
 import app.usesesame.android.ui.ImportIntroScreen
+import app.usesesame.android.ui.MainFrame
 import app.usesesame.android.ui.PasswordScreen
-import app.usesesame.android.ui.ScreenFrame
+import app.usesesame.android.ui.SettingsScreen
 import app.usesesame.android.ui.VaultScreen
+import app.usesesame.android.ui.VaultViewModel
 import app.usesesame.android.ui.applySecureWindow
 import app.usesesame.android.ui.encodePassword
 import app.usesesame.android.ui.rememberPasswordState
-import app.usesesame.android.vault.LoginSummary
 import app.usesesame.android.vault.VaultErrorKind
 import app.usesesame.android.vault.VaultException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -52,7 +64,10 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-private class VaultView(val name: String, val logins: List<LoginSummary>)
+private val destinationSaver = Saver<Destination, String>(
+    save = { it.name },
+    restore = { Destination.valueOf(it) },
+)
 
 private fun errorKind(error: Throwable): VaultErrorKind =
     (error as? VaultException)?.kind ?: VaultErrorKind.Internal
@@ -66,7 +81,7 @@ private fun MainRoot() {
     var unlocked by remember { mutableStateOf(app.sessions.isUnlocked()) }
     var autofillSelected by remember { mutableStateOf(false) }
     var pickedFile by remember { mutableStateOf<Uri?>(null) }
-    var view by remember { mutableStateOf<VaultView?>(null) }
+    var destination by rememberSaveable(stateSaver = destinationSaver) { mutableStateOf(Destination.Vault) }
     var error by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
     val password = rememberPasswordState()
@@ -81,23 +96,11 @@ private fun MainRoot() {
     DisposableEffect(app) {
         val remove = app.sessions.addLockListener {
             unlocked = false
-            view = null
+            destination = Destination.Vault
         }
         onDispose { remove() }
     }
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { refreshStatus() }
-
-    LaunchedEffect(unlocked) {
-        if (unlocked && view == null) {
-            view = try {
-                withContext(Dispatchers.Default) {
-                    app.sessions.withSession { VaultView(it.vaultName(), it.logins()) }
-                }
-            } catch (_: VaultException) {
-                null
-            }
-        }
-    }
 
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
@@ -122,11 +125,10 @@ private fun MainRoot() {
         }
     }
 
-    val current = view
     when {
-        unlocked && current != null -> VaultScreen(
-            vaultName = current.name,
-            logins = current.logins,
+        unlocked -> UnlockedRoot(
+            destination = destination,
+            onSelect = { destination = it },
             autofillSelected = autofillSelected,
             onLock = { app.sessions.lock() },
             onOpenAutofillSettings = {
@@ -140,8 +142,6 @@ private fun MainRoot() {
                 }
             },
         )
-
-        unlocked -> ScreenFrame {}
 
         !hasVault && pickedFile == null -> ImportIntroScreen(
             error = error,
@@ -201,4 +201,48 @@ private fun MainRoot() {
             onSecondary = {},
         )
     }
+}
+
+@Composable
+private fun UnlockedRoot(
+    destination: Destination,
+    onSelect: (Destination) -> Unit,
+    autofillSelected: Boolean,
+    onLock: () -> Unit,
+    onOpenAutofillSettings: () -> Unit,
+) {
+    val sessions = LocalContext.current.sesame.sessions
+    val vault: VaultViewModel = viewModel(
+        factory = viewModelFactory {
+            initializer { VaultViewModel(sessions, HandlerSearchScheduler()) }
+        },
+    )
+    MainFrame(destination = destination, onSelect = onSelect) {
+        when (destination) {
+            Destination.Vault -> VaultTab(vault)
+            Destination.Codes -> CodesScreen()
+            Destination.Settings -> SettingsScreen(autofillSelected, onLock, onOpenAutofillSettings)
+        }
+    }
+}
+
+@Composable
+private fun VaultTab(vault: VaultViewModel) {
+    LaunchedEffect(vault) { vault.open() }
+    LaunchedEffect(vault) {
+        snapshotFlow { vault.query.text.toString() }
+            .drop(1)
+            .collect { vault.queryEdited() }
+    }
+    BackHandler(enabled = vault.query.text.isNotEmpty() || vault.kind != null || vault.browsingAll) {
+        vault.back()
+    }
+    VaultScreen(
+        vaultName = vault.vaultName,
+        query = vault.query,
+        kind = vault.kind,
+        content = vault.content,
+        onSelectKind = vault::selectKind,
+        onOpenAllItems = vault::openAllItems,
+    )
 }
