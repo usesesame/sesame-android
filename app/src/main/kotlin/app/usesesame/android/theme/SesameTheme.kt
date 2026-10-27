@@ -10,17 +10,49 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontVariation
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.sp
+import app.usesesame.android.R
 
 private val LocalSesameColors = staticCompositionLocalOf { LightColors }
 
+private fun variableFamily(
+    resId: Int,
+    weights: List<Int>,
+    vararg extraAxes: FontVariation.Setting,
+) = FontFamily(
+    weights.map { weight ->
+        Font(
+            resId = resId,
+            weight = FontWeight(weight),
+            variationSettings = FontVariation.Settings(
+                FontVariation.weight(weight),
+                *extraAxes,
+            ),
+        )
+    },
+)
+
 object SesameFonts {
-    val ui: FontFamily = FontFamily.SansSerif
-    val display: FontFamily = FontFamily.SansSerif
-    val code: FontFamily = FontFamily.Monospace
+    val ui: FontFamily = variableFamily(
+        R.font.schibsted_grotesk,
+        listOf(Weights.REGULAR, Weights.MEDIUM, Weights.BOLD),
+    )
+    val display: FontFamily = variableFamily(
+        R.font.fraunces,
+        listOf(Weights.REGULAR),
+        FontVariation.Setting("opsz", TypeSize.title.value),
+        FontVariation.Setting("SOFT", 60f),
+        FontVariation.Setting("WONK", 0f),
+    )
+    val code: FontFamily = variableFamily(
+        R.font.spline_sans_mono,
+        listOf(Weights.REGULAR, Weights.MEDIUM, Weights.BOLD),
+    )
 }
 
 object SesameTheme {
@@ -43,10 +75,10 @@ private fun style(
 )
 
 val SesameTypography = Typography(
-    displaySmall = style(TypeSize.display, 36.sp, Weights.MEDIUM, SesameFonts.display),
-    headlineMedium = style(TypeSize.display, 36.sp, Weights.MEDIUM, SesameFonts.display),
-    headlineSmall = style(TypeSize.title, 30.sp, Weights.MEDIUM, SesameFonts.display),
-    titleLarge = style(TypeSize.title, 30.sp, Weights.MEDIUM, SesameFonts.display),
+    displaySmall = style(TypeSize.display, 36.sp, Weights.REGULAR, SesameFonts.display),
+    headlineMedium = style(TypeSize.display, 36.sp, Weights.REGULAR, SesameFonts.display),
+    headlineSmall = style(TypeSize.title, 30.sp, Weights.REGULAR, SesameFonts.display),
+    titleLarge = style(TypeSize.title, 30.sp, Weights.REGULAR, SesameFonts.display),
     titleMedium = style(TypeSize.heading, 24.sp, Weights.MEDIUM),
     titleSmall = style(TypeSize.body, 22.sp, Weights.MEDIUM),
     bodyLarge = style(TypeSize.body, 22.sp, Weights.REGULAR),
