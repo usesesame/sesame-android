@@ -324,6 +324,7 @@ fun PasswordField(
                         val passwordText = LivePasswordText({ text }, ::wipeEditable)
                         tag = passwordText
                         input.attach(passwordText)
+                        input.afterWipe = { context.endAutofillSession() }
                         post {
                             requestFocus()
                             context.getSystemService(InputMethodManager::class.java)?.showSoftInput(this, 0)

@@ -41,6 +41,7 @@ import app.usesesame.android.ui.SettingsScreen
 import app.usesesame.android.ui.VaultScreen
 import app.usesesame.android.ui.VaultViewModel
 import app.usesesame.android.ui.applySecureWindow
+import app.usesesame.android.ui.endAutofillSession
 import app.usesesame.android.ui.rememberPasswordInput
 import app.usesesame.android.vault.VaultErrorKind
 import app.usesesame.android.vault.VaultException
@@ -59,6 +60,16 @@ class MainActivity : ComponentActivity() {
                 MainRoot()
             }
         }
+    }
+
+    override fun onPause() {
+        endAutofillSession()
+        super.onPause()
+    }
+
+    override fun finish() {
+        endAutofillSession()
+        super.finish()
     }
 }
 

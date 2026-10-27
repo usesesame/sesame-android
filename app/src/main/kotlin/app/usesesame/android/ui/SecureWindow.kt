@@ -1,9 +1,11 @@
 package app.usesesame.android.ui
 
 import android.app.Activity
+import android.content.Context
 import android.os.Build
 import android.view.View
 import android.view.WindowManager
+import android.view.autofill.AutofillManager
 
 fun Activity.applySecureWindow(hideOverlays: Boolean) {
     window.setFlags(WindowManager.LayoutParams.FLAG_SECURE, WindowManager.LayoutParams.FLAG_SECURE)
@@ -15,4 +17,8 @@ fun Activity.applySecureWindow(hideOverlays: Boolean) {
     if (hideOverlays && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
         window.setHideOverlayWindows(true)
     }
+}
+
+fun Context.endAutofillSession() {
+    getSystemService(AutofillManager::class.java)?.cancel()
 }

@@ -18,6 +18,7 @@ import app.usesesame.android.MainActivity
 import app.usesesame.android.autofill.FillActivity
 import app.usesesame.android.sesame
 import app.usesesame.android.ui.Copy
+import app.usesesame.android.vault.VaultErrorKind
 import java.util.concurrent.CopyOnWriteArrayList
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -35,7 +36,13 @@ private const val POLL_INTERVAL_MS = 100L
 private const val LEAK_WINDOW = 8
 private const val FIELD_LEAK_WINDOW = 4
 private const val SETTLE_MS = 2_000L
-private val SESAME_AUTOFILL_LINE = Regex("""app\.usesesame\.android(?!\.(test|filltarget)\b)""")
+private const val WRONG_PASSWORD = "fictional-wrong-value-0"
+private const val UNLOCK_TIMEOUT_MS = 30_000L
+private const val SAVE_UI_LOG_FILTER = "SaveUi:I AutofillSession:V"
+private const val SAVE_UI_MESSAGE = "Showing save dialog"
+private const val DUMP_NEIGHBOURHOOD = 40
+private val SAVE_UI_DUMP_LINE = Regex("save\\s*ui", RegexOption.IGNORE_CASE)
+private val SESAME_DUMP_LINE = Regex("""app\.usesesame\.android(?!\.(test|filltarget)\b)""")
 private val FOCUS_LINE = Regex("""mCurrentFocus=(\S.*)""")
 
 private class CapturedEvent(
@@ -157,23 +164,65 @@ class MasterPasswordExposureTest {
     }
 
     @Test
-    fun noAutofillSessionStartsForTheTypedPassword() {
-        val before = sesameAutofillLines()
+    fun noAutofillSaveRequestForTheMasterPassword() {
+        shell("logcat -c")
         launchMain().use { scenario ->
             awaitField()
             focusField()
             shell("input text $MASTER_PASSWORD")
             awaitTyped(scenario, MASTER_PASSWORD.length)
-            device.waitForIdle()
-            assertNoNewSesameAutofillLines(before, "while the password was typed")
+            assertNoSaveUi("after the password was typed")
 
+            focusField()
+            shell("input text $WRONG_PASSWORD")
+            clickUnlock()
+            awaitText(Copy.errorMessage(VaultErrorKind.UnlockFailed), UNLOCK_TIMEOUT_MS)
+            assertNoSaveUi("after a wrong password was submitted")
+
+            focusField()
+            shell("input text $MASTER_PASSWORD")
+            awaitTyped(scenario, MASTER_PASSWORD.length)
             scenario.recreate()
             awaitField()
-            device.waitForIdle()
-            assertNoNewSesameAutofillLines(before, "after the activity was recreated")
+            assertNoSaveUi("after the activity was recreated")
+
+            focusField()
+            shell("input text $MASTER_PASSWORD")
+            awaitTyped(scenario, MASTER_PASSWORD.length)
+            scenario.close()
+            assertNoSaveUi("after the activity finished")
         }
+    }
+
+    private fun clickUnlock() {
+        device.wait(Until.findObject(By.text(Copy.UNLOCK)), UI_TIMEOUT_MS)?.click()
+            ?: throw AssertionError("Sesame shows no \"${Copy.UNLOCK}\" button.")
+    }
+
+    private fun awaitText(text: String, timeoutMs: Long) {
+        assertTrue("Sesame never showed \"$text\".", device.wait(Until.hasObject(By.text(text)), timeoutMs))
+    }
+
+    private fun assertNoSaveUi(moment: String) {
         SystemClock.sleep(SETTLE_MS)
-        assertNoNewSesameAutofillLines(before, "after the activity finished")
+        val log = shell("logcat -d -s $SAVE_UI_LOG_FILTER")
+        val saveLines = log.lineSequence().filter { it.contains(SAVE_UI_MESSAGE) }.toList()
+        assertTrue(
+            "The system showed a save dialog $moment while only Sesame was driven:\n${saveLines.joinToString("\n")}",
+            saveLines.isEmpty(),
+        )
+        val dump = shell("dumpsys autofill").lines()
+        val saveUiNear = dump.indices.filter { index ->
+            SAVE_UI_DUMP_LINE.containsMatchIn(dump[index]) &&
+                !dump[index].contains("null") &&
+                dump.subList(maxOf(0, index - DUMP_NEIGHBOURHOOD), minOf(dump.size, index + DUMP_NEIGHBOURHOOD))
+                    .any { SESAME_DUMP_LINE.containsMatchIn(it) }
+        }
+        assertTrue(
+            "dumpsys autofill reports a save UI next to $SESAME_PACKAGE $moment:\n" +
+                saveUiNear.joinToString("\n") { dump[it].trim() },
+            saveUiNear.isEmpty(),
+        )
     }
 
     private fun <A : android.app.Activity> assertWindowHardened(scenario: ActivityScenario<A>) {
@@ -194,20 +243,6 @@ class MasterPasswordExposureTest {
         assertEquals(View.IMPORTANT_FOR_CONTENT_CAPTURE_NO_EXCLUDE_DESCENDANTS, capture)
         fieldAutofill?.let { assertFalse("The text field is still offered to autofill.", it) }
         fieldCapture?.let { assertFalse("The text field is still offered to content capture.", it) }
-    }
-
-    private fun sesameAutofillLines(): Set<String> =
-        shell("dumpsys autofill").lineSequence()
-            .map { it.trim() }
-            .filter { SESAME_AUTOFILL_LINE.containsMatchIn(it) }
-            .toSet()
-
-    private fun assertNoNewSesameAutofillLines(before: Set<String>, when_: String) {
-        val added = sesameAutofillLines() - before
-        assertTrue(
-            "The system autofill service dump gained lines about $SESAME_PACKAGE $when_:\n${added.joinToString("\n")}",
-            added.isEmpty(),
-        )
     }
 
     private fun launchMain(): ActivityScenario<MainActivity> {

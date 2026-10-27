@@ -36,6 +36,7 @@ import app.usesesame.android.ui.FillRefusedScreen
 import app.usesesame.android.ui.PasswordScreen
 import app.usesesame.android.ui.ScreenFrame
 import app.usesesame.android.ui.applySecureWindow
+import app.usesesame.android.ui.endAutofillSession
 import app.usesesame.android.ui.rememberFilterState
 import app.usesesame.android.ui.rememberPasswordInput
 import app.usesesame.android.vault.LoginSummary
@@ -91,6 +92,16 @@ class FillActivity : ComponentActivity() {
         }
         findViewById<View>(android.R.id.content).filterTouchesWhenObscured = true
         window.decorView.filterTouchesWhenObscured = true
+    }
+
+    override fun onPause() {
+        endAutofillSession()
+        super.onPause()
+    }
+
+    override fun finish() {
+        endAutofillSession()
+        super.finish()
     }
 
     override fun onStop() {

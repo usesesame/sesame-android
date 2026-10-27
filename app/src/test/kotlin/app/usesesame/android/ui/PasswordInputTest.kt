@@ -96,6 +96,19 @@ class PasswordInputTest {
     }
 
     @Test
+    fun afterWipeRunsAfterConsumeClearAndDetach() {
+        val input = PasswordInput()
+        val text = FakePasswordText("fictional")
+        val order = mutableListOf<String>()
+        input.afterWipe = { order += "after:${text.wipes}" }
+        input.attach(text)
+        input.consume()
+        input.clear()
+        input.detach(text)
+        assertEquals(listOf("after:1", "after:2", "after:3"), order)
+    }
+
+    @Test
     fun detachingAnOlderTextLeavesTheNewerOneAttached() {
         val input = PasswordInput()
         val older = FakePasswordText("older")

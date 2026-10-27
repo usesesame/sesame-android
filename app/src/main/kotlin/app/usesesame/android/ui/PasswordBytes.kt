@@ -36,6 +36,7 @@ class LivePasswordText(
 
 class PasswordInput(internal val initialText: CharSequence = "") {
     private var attached: PasswordText? = null
+    internal var afterWipe: (() -> Unit)? = null
 
     val isEmpty: Boolean get() = (attached?.length ?: 0) == 0
 
@@ -45,6 +46,7 @@ class PasswordInput(internal val initialText: CharSequence = "") {
 
     internal fun detach(text: PasswordText) {
         text.wipe()
+        afterWipe?.invoke()
         if (attached === text) attached = null
     }
 
@@ -52,10 +54,12 @@ class PasswordInput(internal val initialText: CharSequence = "") {
         val current = attached ?: return ByteArray(0)
         val bytes = encodePassword(current)
         current.wipe()
+        afterWipe?.invoke()
         return bytes
     }
 
     fun clear() {
         attached?.wipe()
+        afterWipe?.invoke()
     }
 }
