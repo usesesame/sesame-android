@@ -34,8 +34,7 @@ fn main() {
     timings.sort_by(f64::total_cmp);
     let median = (timings[RUNS / 2 - 1] + timings[RUNS / 2]) / 2.0;
     println!(
-        "zeroing-allocator={} logins={LOGINS} runs={RUNS} median_ms={median:.1} min_ms={:.1} max_ms={:.1}",
-        cfg!(feature = "zeroing-allocator"),
+        "logins={LOGINS} runs={RUNS} median_ms={median:.1} min_ms={:.1} max_ms={:.1}",
         timings[0],
         timings[RUNS - 1],
     );

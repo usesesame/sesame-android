@@ -13,7 +13,7 @@ impl<Inner> ZeroingAllocator<Inner> {
     }
 }
 
-fn wipe_block(pointer: *mut u8, size: usize) {
+unsafe fn wipe_block(pointer: *mut u8, size: usize) {
     let block = unsafe { std::slice::from_raw_parts_mut(pointer, size) };
     block.zeroize();
 }
@@ -28,8 +28,10 @@ unsafe impl<Inner: GlobalAlloc> GlobalAlloc for ZeroingAllocator<Inner> {
     }
 
     unsafe fn dealloc(&self, pointer: *mut u8, layout: Layout) {
-        wipe_block(pointer, layout.size());
-        unsafe { self.inner.dealloc(pointer, layout) }
+        unsafe {
+            wipe_block(pointer, layout.size());
+            self.inner.dealloc(pointer, layout)
+        }
     }
 
     unsafe fn realloc(&self, pointer: *mut u8, layout: Layout, new_size: usize) -> *mut u8 {
@@ -48,7 +50,6 @@ unsafe impl<Inner: GlobalAlloc> GlobalAlloc for ZeroingAllocator<Inner> {
     }
 }
 
-#[cfg(feature = "zeroing-allocator")]
 #[global_allocator]
 static PROCESS_ALLOCATOR: ZeroingAllocator = ZeroingAllocator::new(System);
 
