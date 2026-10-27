@@ -1,0 +1,284 @@
+use std::path::PathBuf;
+
+use sesame_mobile::fixtures::{
+    build_fixture_vault, fixture_login_id, FIXTURE_FIRST_PASSWORD, FIXTURE_FIRST_USERNAME,
+    FIXTURE_PASSWORD,
+};
+use sesame_mobile::*;
+mod common;
+
+use common::{one_test_at_a_time, release_unwiped_copy, watched};
+use uniffi::{Handle, RustBuffer, RustCallStatus, RustCallStatusCode};
+
+const WRONG_PASSWORD: &[u8] = b"fictional-wrong-needle-passphrase-51";
+const FILL_PACKAGE: &str = "test.sesame.filltarget";
+const FILL_CERT_DIGEST: &str = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+
+unsafe extern "C" {
+    fn uniffi_sesame_mobile_fn_constructor_vaultsession_unlock(
+        path: RustBuffer,
+        master_password: RustBuffer,
+        status: &mut RustCallStatus,
+    ) -> Handle;
+    fn uniffi_sesame_mobile_fn_func_import_vault(
+        source: RustBuffer,
+        master_password: RustBuffer,
+        destination: RustBuffer,
+        status: &mut RustCallStatus,
+    ) -> RustBuffer;
+    fn uniffi_sesame_mobile_fn_method_vaultsession_begin_release(
+        handle: Handle,
+        item_id: RustBuffer,
+        target: RustBuffer,
+        status: &mut RustCallStatus,
+    ) -> RustBuffer;
+    fn uniffi_sesame_mobile_fn_method_vaultsession_redeem(
+        handle: Handle,
+        ticket: RustBuffer,
+        target: RustBuffer,
+        status: &mut RustCallStatus,
+    ) -> RustBuffer;
+    fn uniffi_sesame_mobile_fn_clone_vaultsession(
+        handle: Handle,
+        status: &mut RustCallStatus,
+    ) -> Handle;
+    fn uniffi_sesame_mobile_fn_free_vaultsession(handle: Handle, status: &mut RustCallStatus);
+}
+
+struct Directory(PathBuf);
+
+impl Directory {
+    fn new() -> Self {
+        let path = std::env::temp_dir().join(format!(
+            "sesame-mobile-rustbuffer-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map_or(0, |elapsed| elapsed.as_nanos())
+        ));
+        std::fs::create_dir_all(&path).expect("test directory");
+        Self(path)
+    }
+
+    fn path_text(&self, name: &str) -> String {
+        self.0.join(name).to_string_lossy().into_owned()
+    }
+}
+
+impl Drop for Directory {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+fn lowered(bytes: &[u8]) -> RustBuffer {
+    let mut status = RustCallStatus::default();
+    let buffer = ffi_sesame_mobile_rustbuffer_alloc(bytes.len() as u64, &mut status);
+    assert_eq!(status.code, RustCallStatusCode::Success);
+    assert_eq!(buffer.len(), bytes.len());
+    unsafe {
+        std::ptr::copy_nonoverlapping(
+            bytes.as_ptr(),
+            buffer.data_pointer().cast_mut(),
+            bytes.len(),
+        );
+    }
+    buffer
+}
+
+fn lowered_string(text: &str) -> RustBuffer {
+    lowered(text.as_bytes())
+}
+
+fn lowered_byte_array(bytes: &[u8]) -> RustBuffer {
+    let mut encoded = (bytes.len() as i32).to_be_bytes().to_vec();
+    encoded.extend_from_slice(bytes);
+    lowered(&encoded)
+}
+
+fn lowered_fill_target() -> RustBuffer {
+    let mut encoded = Vec::new();
+    encoded.extend_from_slice(&(FILL_PACKAGE.len() as i32).to_be_bytes());
+    encoded.extend_from_slice(FILL_PACKAGE.as_bytes());
+    encoded.extend_from_slice(&1_i32.to_be_bytes());
+    encoded.extend_from_slice(&(FILL_CERT_DIGEST.len() as i32).to_be_bytes());
+    encoded.extend_from_slice(FILL_CERT_DIGEST.as_bytes());
+    lowered(&encoded)
+}
+
+fn contents_and_free(buffer: RustBuffer) -> Vec<u8> {
+    let contents =
+        unsafe { std::slice::from_raw_parts(buffer.data_pointer(), buffer.len()) }.to_vec();
+    let mut status = RustCallStatus::default();
+    unsafe { ffi_sesame_mobile_rustbuffer_free(buffer, &mut status) };
+    assert_eq!(status.code, RustCallStatusCode::Success);
+    contents
+}
+
+fn unlock_lowered(path: &str, lowered_password: RustBuffer) -> Result<Handle, ()> {
+    let mut status = RustCallStatus::default();
+    let handle = unsafe {
+        uniffi_sesame_mobile_fn_constructor_vaultsession_unlock(
+            lowered_string(path),
+            lowered_password,
+            &mut status,
+        )
+    };
+    finish(status, handle)
+}
+
+fn unlock_through_ffi(path: &str, password: &[u8]) -> Result<Handle, ()> {
+    unlock_lowered(path, lowered_byte_array(password))
+}
+
+fn finish<T>(status: RustCallStatus, value: T) -> Result<T, ()> {
+    if status.code == RustCallStatusCode::Success {
+        Ok(value)
+    } else {
+        contents_and_free(std::mem::ManuallyDrop::into_inner(status.error_buf));
+        Err(())
+    }
+}
+
+fn import_through_ffi(source: &[u8], password: &[u8], destination: &str) -> Result<(), ()> {
+    let mut status = RustCallStatus::default();
+    let result = unsafe {
+        uniffi_sesame_mobile_fn_func_import_vault(
+            lowered_byte_array(source),
+            lowered_byte_array(password),
+            lowered_string(destination),
+            &mut status,
+        )
+    };
+    let lifted = finish(status, result)?;
+    contents_and_free(lifted);
+    Ok(())
+}
+
+fn begin_release_through_ffi(handle: &Handle, item_id: &str) -> String {
+    let mut status = RustCallStatus::default();
+    let ticket = unsafe {
+        uniffi_sesame_mobile_fn_method_vaultsession_begin_release(
+            cloned(handle),
+            lowered_string(item_id),
+            lowered_fill_target(),
+            &mut status,
+        )
+    };
+    let ticket = finish(status, ticket).expect("begin release");
+    String::from_utf8(contents_and_free(ticket)).expect("ticket text")
+}
+
+fn redeem_through_ffi(handle: &Handle, ticket: &str) -> Vec<u8> {
+    let mut status = RustCallStatus::default();
+    let released = unsafe {
+        uniffi_sesame_mobile_fn_method_vaultsession_redeem(
+            cloned(handle),
+            lowered_string(ticket),
+            lowered_fill_target(),
+            &mut status,
+        )
+    };
+    let released = finish(status, released).expect("redeem");
+    contents_and_free(released)
+}
+
+fn released_login_fields(encoded: &[u8]) -> (Vec<u8>, Vec<u8>) {
+    let username_length = i32::from_be_bytes(encoded[..4].try_into().expect("length")) as usize;
+    let username = encoded[4..4 + username_length].to_vec();
+    let rest = &encoded[4 + username_length..];
+    let password_length = i32::from_be_bytes(rest[..4].try_into().expect("length")) as usize;
+    (username, rest[4..4 + password_length].to_vec())
+}
+
+fn cloned(handle: &Handle) -> Handle {
+    let mut status = RustCallStatus::default();
+    let copy = unsafe { uniffi_sesame_mobile_fn_clone_vaultsession(handle.clone(), &mut status) };
+    assert_eq!(status.code, RustCallStatusCode::Success);
+    copy
+}
+
+fn free_session(handle: Handle) {
+    let mut status = RustCallStatus::default();
+    unsafe { uniffi_sesame_mobile_fn_free_vaultsession(handle, &mut status) };
+    assert_eq!(status.code, RustCallStatusCode::Success);
+}
+
+#[test]
+fn the_detector_flags_an_unwiped_block() {
+    let _serial = one_test_at_a_time();
+    let (_, saw) = watched(&[FIXTURE_PASSWORD.as_bytes()], || {
+        release_unwiped_copy(FIXTURE_PASSWORD.as_bytes())
+    });
+    assert!(saw);
+}
+
+#[test]
+fn unlock_through_the_rustbuffer_path_leaves_no_password_in_freed_blocks() {
+    let _serial = one_test_at_a_time();
+    let directory = Directory::new();
+    let vault_path = directory.path_text("vault.sesame");
+    build_fixture_vault(std::path::Path::new(&vault_path), 2).expect("fixture vault");
+
+    let lowered_password = lowered_byte_array(FIXTURE_PASSWORD.as_bytes());
+    let (result, saw) = watched(&[FIXTURE_PASSWORD.as_bytes()], || {
+        unlock_lowered(&vault_path, lowered_password)
+    });
+    let handle = result.expect("unlock succeeds");
+    free_session(handle);
+    assert!(
+        !saw,
+        "unlock through the RustBuffer path left the password in a freed block"
+    );
+
+    let lowered_wrong = lowered_byte_array(WRONG_PASSWORD);
+    let (result, saw) = watched(&[WRONG_PASSWORD], || {
+        unlock_lowered(&vault_path, lowered_wrong)
+    });
+    assert!(result.is_err());
+    assert!(
+        !saw,
+        "a failed unlock through the RustBuffer path left the password in a freed block"
+    );
+}
+
+#[test]
+fn import_through_the_rustbuffer_path_leaves_no_password_in_freed_blocks() {
+    let _serial = one_test_at_a_time();
+    let directory = Directory::new();
+    let vault_path = directory.path_text("vault.sesame");
+    build_fixture_vault(std::path::Path::new(&vault_path), 2).expect("fixture vault");
+    let vault_bytes = std::fs::read(&vault_path).expect("fixture bytes");
+    let import_path = directory.path_text("imported.sesame");
+
+    let (result, saw) = watched(&[FIXTURE_PASSWORD.as_bytes()], || {
+        import_through_ffi(&vault_bytes, FIXTURE_PASSWORD.as_bytes(), &import_path)
+    });
+    assert!(result.is_ok());
+    assert!(
+        !saw,
+        "import through the RustBuffer path left the password in a freed block"
+    );
+}
+
+#[test]
+fn redeem_through_the_rustbuffer_path_leaves_no_released_password_in_freed_blocks() {
+    let _serial = one_test_at_a_time();
+    let directory = Directory::new();
+    let vault_path = directory.path_text("vault.sesame");
+    build_fixture_vault(std::path::Path::new(&vault_path), 2).expect("fixture vault");
+    let handle = unlock_through_ffi(&vault_path, FIXTURE_PASSWORD.as_bytes()).expect("unlock");
+    let ticket = begin_release_through_ffi(&handle, &fixture_login_id(1));
+
+    let (encoded, saw) = watched(&[FIXTURE_FIRST_PASSWORD.as_bytes()], || {
+        redeem_through_ffi(&handle, &ticket)
+    });
+    let (username, password) = released_login_fields(&encoded);
+    assert_eq!(username, FIXTURE_FIRST_USERNAME.as_bytes());
+    assert_eq!(password, FIXTURE_FIRST_PASSWORD.as_bytes());
+    free_session(handle);
+    assert!(
+        !saw,
+        "redeem through the RustBuffer path left the released password in a freed block"
+    );
+}
