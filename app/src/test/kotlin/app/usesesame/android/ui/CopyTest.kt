@@ -45,7 +45,7 @@ class CopyTest {
 
     @Test
     fun placeholderSentencesEndInAFullStopAndHaveNoDashes() {
-        listOf(Copy.CODES_LATER, Copy.SETTINGS_LATER, Copy.NO_RESULTS, Copy.NO_ITEMS, Copy.NO_ITEMS_OF_KIND).forEach {
+        listOf(Copy.NO_CODES, Copy.SETTINGS_LATER, Copy.NO_RESULTS, Copy.NO_ITEMS, Copy.NO_ITEMS_OF_KIND).forEach {
             assertTrue(it.endsWith("."))
             assertFalse(it.contains("\u2014") || it.contains("\u2013"))
         }
@@ -55,5 +55,38 @@ class CopyTest {
     fun passwordEncodingIsUtf8() {
         assertArrayEquals("päss€".toByteArray(Charsets.UTF_8), encodePassword("päss€"))
         assertEquals(0, encodePassword("").size)
+    }
+
+    @Test
+    fun everyFieldKeyHasAPlainLabel() {
+        listOf(
+            "username", "email", "password", "url", "urls", "recoveryEmail", "recoveryPhone",
+            "recoveryNotApplicable", "backupCodes", "fullName", "phone", "addressLine1",
+            "addressLine2", "city", "region", "postalCode", "country", "content", "cardholderName",
+            "number", "expiry", "securityCode", "brand", "ssid", "securityType", "keyType",
+            "publicKey", "privateKey", "passphrase", "productName", "licenseKey", "purchasedFrom",
+            "purchaseDate", "documentType", "documentNumber", "issuingAuthority", "issueDate",
+            "expiryDate", "attachmentCount", "notes",
+        ).forEach {
+            val label = Copy.fieldLabel(it)
+            assertTrue(it, label.isNotEmpty() && label != it && label[0].isUpperCase())
+        }
+    }
+
+    @Test
+    fun userLabelsWinAndBlankOnesGetAPlainName() {
+        assertEquals("Spare code", Copy.customFieldLabel("Spare code", "field:1"))
+        assertEquals("Field 2", Copy.customFieldLabel("", "field:1"))
+        assertEquals("Old PIN", Copy.legacyFieldLabel("Old PIN"))
+        assertEquals("Imported field", Copy.legacyFieldLabel(" "))
+    }
+
+    @Test
+    fun theCopyNoticeNamesTheFieldAndTheClearTime() {
+        assertEquals(
+            "Copied Password. Sesame clears it from the clipboard after 45 seconds.",
+            Copy.copied("Password"),
+        )
+        assertEquals(45_000L, CLIPBOARD_CLEAR_MS)
     }
 }

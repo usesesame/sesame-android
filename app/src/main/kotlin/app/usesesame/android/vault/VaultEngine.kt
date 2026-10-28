@@ -38,6 +38,46 @@ data class VaultHome(
     val recent: List<ItemSummary>,
 )
 
+data class ItemField(
+    val key: String,
+    val label: String,
+    val value: String,
+)
+
+data class SecretSlot(
+    val key: String,
+    val label: String,
+    val filled: Boolean,
+)
+
+data class ItemDetail(
+    val id: String,
+    val kind: ItemKind,
+    val revision: UInt,
+    val title: String,
+    val favourite: Boolean,
+    val folderId: String?,
+    val folderName: String?,
+    val tags: List<String>,
+    val createdAt: ULong,
+    val updatedAt: ULong,
+    val fields: List<ItemField>,
+    val secrets: List<SecretSlot>,
+    val hasTotp: Boolean,
+)
+
+data class CodeSummary(
+    val id: String,
+    val title: String,
+    val subtitle: String,
+)
+
+data class CurrentCode(
+    val code: String,
+    val secondsLeft: Int,
+    val period: Int,
+)
+
 class ReleasedLogin(
     val username: ByteArray,
     val password: ByteArray,
@@ -62,6 +102,13 @@ enum class VaultErrorKind {
     ReleaseRefused,
     TooManyPendingReleases,
     TooLarge,
+    PresenceRequired,
+    PresenceCooldown,
+    PasswordIncorrect,
+    WrongKind,
+    UnknownSlot,
+    EmptySlot,
+    CodeUnavailable,
     Internal,
 }
 
@@ -75,6 +122,11 @@ interface VaultSessionHandle : AutoCloseable {
     fun items(kind: ItemKind?): List<ItemSummary>
     fun home(): VaultHome
     fun search(query: String, kind: ItemKind?, limit: Int): List<ItemSummary>
+    fun itemDetail(id: String): ItemDetail
+    fun grantPresence(masterPassword: ByteArray)
+    fun revealField(id: String, kind: ItemKind, key: String): ByteArray
+    fun codes(): List<CodeSummary>
+    fun currentCode(id: String): CurrentCode
     fun beginRelease(itemId: String, target: FillTarget): String
     fun redeem(ticket: String, target: FillTarget): ReleasedLogin
     fun cancel(ticket: String)

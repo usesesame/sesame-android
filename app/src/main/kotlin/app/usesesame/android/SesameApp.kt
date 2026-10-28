@@ -9,6 +9,7 @@ import android.os.SystemClock
 import androidx.core.content.ContextCompat
 import app.usesesame.android.session.HandlerIdleScheduler
 import app.usesesame.android.session.SessionHolder
+import app.usesesame.android.ui.SensitiveClipboard
 import app.usesesame.android.vault.VaultRepository
 import app.usesesame.android.vault.createVaultEngine
 import java.io.File
@@ -18,12 +19,15 @@ class SesameApp : Application() {
         private set
     lateinit var repository: VaultRepository
         private set
+    lateinit var clipboard: SensitiveClipboard
+        private set
 
     override fun onCreate() {
         super.onCreate()
         val engine = createVaultEngine()
         sessions = SessionHolder(engine, SystemClock::elapsedRealtime, HandlerIdleScheduler())
         repository = VaultRepository(File(filesDir, "vault"), engine)
+        clipboard = SensitiveClipboard(this)
         val screenOff = object : BroadcastReceiver() {
             override fun onReceive(context: Context, intent: Intent) {
                 sessions.lock()
