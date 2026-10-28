@@ -90,7 +90,7 @@ private fun RustItemKind.toDomain(): ItemKind = when (this) {
 private fun RustItemSummary.toDomain() =
     ItemSummary(id, kind.toDomain(), title, subtitle, favourite, lastUsedAt)
 
-private inline fun <T> guarded(block: () -> T): T = try {
+internal inline fun <T> guarded(block: () -> T): T = try {
     block()
 } catch (error: MobileException) {
     throw VaultException(error.toKind(), error)
