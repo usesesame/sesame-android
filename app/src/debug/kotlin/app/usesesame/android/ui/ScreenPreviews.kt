@@ -185,6 +185,42 @@ fun SettingsLarge() {
 
 @Preview
 @Composable
+fun GeneratorLight() {
+    PreviewGallery(PreviewScreen.Generator, dark = false, fontScale = 1f)
+}
+
+@Preview
+@Composable
+fun GeneratorDark() {
+    PreviewGallery(PreviewScreen.Generator, dark = true, fontScale = 1f)
+}
+
+@Preview
+@Composable
+fun GeneratorLarge() {
+    PreviewGallery(PreviewScreen.Generator, dark = false, fontScale = 2f)
+}
+
+@Preview
+@Composable
+fun GeneratorPassphraseLight() {
+    PreviewGallery(PreviewScreen.GeneratorPassphrase, dark = false, fontScale = 1f)
+}
+
+@Preview
+@Composable
+fun GeneratorPassphraseDark() {
+    PreviewGallery(PreviewScreen.GeneratorPassphrase, dark = true, fontScale = 1f)
+}
+
+@Preview
+@Composable
+fun GeneratorPassphraseLarge() {
+    PreviewGallery(PreviewScreen.GeneratorPassphrase, dark = false, fontScale = 2f)
+}
+
+@Preview
+@Composable
 fun FillUnlockLight() {
     PreviewGallery(PreviewScreen.FillUnlock, dark = false, fontScale = 1f)
 }

@@ -6,6 +6,7 @@
 mod error;
 #[cfg(any(test, feature = "fixtures"))]
 pub mod fixtures;
+mod generator;
 mod import;
 mod password;
 mod search;
@@ -17,6 +18,10 @@ mod test_support;
 mod zeroing_allocator;
 
 pub use error::MobileError;
+pub use generator::{
+    generate_passphrase, generate_password, passphrase_entropy_bits, password_entropy_bits,
+    PassphraseOptions, PasswordOptions,
+};
 pub use import::{import_vault, ImportedVault};
 pub use search::{Home, ItemKind, ItemSummary};
 pub use session::{LoginSummary, ReleasedLogin, VaultSession};
