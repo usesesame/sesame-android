@@ -119,9 +119,13 @@ fun VaultScreen(
     onSelectKind: (ItemKind?) -> Unit,
     onOpenAllItems: () -> Unit,
     onOpenItem: (ItemSummary) -> Unit = {},
+    onOpenGenerator: () -> Unit = {},
 ) {
     TabFrame {
-        ScreenTitle(vaultName)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            ScreenTitle(vaultName, Modifier.weight(1f))
+            TextAction(Copy.GENERATOR, onOpenGenerator)
+        }
         Spacer(Modifier.height(Spacing.s4))
         SearchField(query, Copy.SEARCH, MAX_QUERY_LENGTH)
         Spacer(Modifier.height(Spacing.s1))

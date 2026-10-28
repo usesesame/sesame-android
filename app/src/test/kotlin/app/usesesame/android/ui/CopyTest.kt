@@ -2,6 +2,7 @@ package app.usesesame.android.ui
 
 import app.usesesame.android.autofill.FillRefusal
 import app.usesesame.android.autofill.RefusalReason
+import app.usesesame.android.clipboard.CLIPBOARD_CLEAR_MS
 import app.usesesame.android.vault.ItemKind
 import app.usesesame.android.vault.VaultErrorKind
 import org.junit.Assert.assertArrayEquals
@@ -84,9 +85,9 @@ class CopyTest {
     @Test
     fun theCopyNoticeNamesTheFieldAndTheClearTime() {
         assertEquals(
-            "Copied Password. Sesame clears it from the clipboard after 45 seconds.",
+            "Copied Password. Sesame clears it from the clipboard after 30 seconds.",
             Copy.copied("Password"),
         )
-        assertEquals(45_000L, CLIPBOARD_CLEAR_MS)
+        assertEquals(30_000L, CLIPBOARD_CLEAR_MS)
     }
 }

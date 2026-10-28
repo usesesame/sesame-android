@@ -4,6 +4,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.ViewModel
+import app.usesesame.android.clipboard.SensitiveClipboard
 import app.usesesame.android.session.SearchScheduler
 import app.usesesame.android.session.SessionHolder
 import app.usesesame.android.vault.CodeSummary
@@ -29,7 +30,7 @@ sealed interface CodesContent {
 class CodesViewModel(
     private val sessions: SessionHolder,
     private val scheduler: SearchScheduler,
-    private val clipboard: SecretClipboard,
+    private val clipboard: SensitiveClipboard,
 ) : ViewModel() {
     var content by mutableStateOf<CodesContent>(CodesContent.Loading)
         private set
@@ -59,12 +60,7 @@ class CodesViewModel(
 
     fun copy(row: CodeRow) {
         val current = row.current ?: return
-        val bytes = current.code.toByteArray(Charsets.UTF_8)
-        try {
-            clipboard.copy(bytes)
-        } finally {
-            bytes.fill(0)
-        }
+        clipboard.copy(current.code)
         notice = Copy.copied(Copy.VERIFICATION_CODE)
     }
 

@@ -1,5 +1,7 @@
 package app.usesesame.android.ui
 
+import app.usesesame.android.clipboard.ClipboardPort
+import app.usesesame.android.clipboard.SensitiveClipboard
 import app.usesesame.android.session.IDLE_TIMEOUT_MS
 import app.usesesame.android.session.ManualScheduler
 import app.usesesame.android.session.NoIdleScheduler
@@ -15,20 +17,23 @@ import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 
-private class CopiedCodes : SecretClipboard {
+private class CopiedPort : ClipboardPort {
     val copied = mutableListOf<String>()
-    val arrays = mutableListOf<ByteArray>()
 
-    override fun copy(bytes: ByteArray) {
-        copied.add(String(bytes, Charsets.UTF_8))
-        arrays.add(bytes)
+    override fun put(text: String, token: String) {
+        copied.add(text)
     }
+
+    override fun holds(token: String) = false
+
+    override fun clear() = Unit
 }
 
 class CodesViewModelTest {
     private val engine = FakeVaultEngine()
     private val scheduler = ManualScheduler()
-    private val clipboard = CopiedCodes()
+    private val port = CopiedPort()
+    private val clipboard = SensitiveClipboard(port, NoIdleScheduler(), { "token" })
     private var now = 1_000L
     private val sessions = SessionHolder(engine, { now }, NoIdleScheduler())
     private lateinit var model: CodesViewModel
@@ -138,12 +143,11 @@ class CodesViewModelTest {
     }
 
     @Test
-    fun copyingACodeUsesTheClipboardAndWipesTheBytes() {
+    fun copyingACodeUsesTheClipboard() {
         model.onShown()
         scheduler.settle()
         model.copy(rows()[1])
-        assertEquals(listOf("222222"), clipboard.copied)
-        assertTrue(clipboard.arrays.single().all { it == 0.toByte() })
+        assertEquals(listOf("222222"), port.copied)
         assertEquals(Copy.copied(Copy.VERIFICATION_CODE), model.notice)
     }
 

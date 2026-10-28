@@ -36,6 +36,8 @@ import app.usesesame.android.ui.CodesScreen
 import app.usesesame.android.ui.CodesViewModel
 import app.usesesame.android.ui.Copy
 import app.usesesame.android.ui.Destination
+import app.usesesame.android.ui.GeneratorScreen
+import app.usesesame.android.ui.GeneratorViewModel
 import app.usesesame.android.ui.ImportIntroScreen
 import app.usesesame.android.ui.ItemDetailRoute
 import app.usesesame.android.ui.MainFrame
@@ -95,6 +97,7 @@ private fun MainRoot() {
     var autofillSelected by remember { mutableStateOf(false) }
     var pickedFile by remember { mutableStateOf<Uri?>(null) }
     var destination by rememberSaveable(stateSaver = destinationSaver) { mutableStateOf(Destination.Vault) }
+    var generatorOpen by rememberSaveable { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
     val password = rememberPasswordInput()
@@ -110,6 +113,7 @@ private fun MainRoot() {
         val remove = app.sessions.addLockListener {
             unlocked = false
             destination = Destination.Vault
+            generatorOpen = false
         }
         onDispose { remove() }
     }
@@ -140,7 +144,12 @@ private fun MainRoot() {
     when {
         unlocked -> UnlockedRoot(
             destination = destination,
-            onSelect = { destination = it },
+            onSelect = {
+                generatorOpen = false
+                destination = it
+            },
+            generatorOpen = generatorOpen,
+            onSetGeneratorOpen = { generatorOpen = it },
             autofillSelected = autofillSelected,
             onLock = { app.sessions.lock() },
             onOpenAutofillSettings = {
@@ -218,6 +227,8 @@ private fun MainRoot() {
 private fun UnlockedRoot(
     destination: Destination,
     onSelect: (Destination) -> Unit,
+    generatorOpen: Boolean,
+    onSetGeneratorOpen: (Boolean) -> Unit,
     autofillSelected: Boolean,
     onLock: () -> Unit,
     onOpenAutofillSettings: () -> Unit,
@@ -227,6 +238,11 @@ private fun UnlockedRoot(
     val vault: VaultViewModel = viewModel(
         factory = viewModelFactory {
             initializer { VaultViewModel(sessions, HandlerSearchScheduler()) }
+        },
+    )
+    val generator: GeneratorViewModel = viewModel(
+        factory = viewModelFactory {
+            initializer { GeneratorViewModel(app.generator, sessions, app.clipboard) }
         },
     )
     val codes: CodesViewModel = viewModel(
@@ -249,7 +265,11 @@ private fun UnlockedRoot(
     }
     MainFrame(destination = destination, onSelect = onSelect) {
         when (destination) {
-            Destination.Vault -> VaultTab(vault) { openItem = it }
+            Destination.Vault -> if (generatorOpen) {
+                GeneratorTab(generator) { onSetGeneratorOpen(false) }
+            } else {
+                VaultTab(vault, onOpenItem = { openItem = it }, onOpenGenerator = { onSetGeneratorOpen(true) })
+            }
             Destination.Codes -> CodesTab(codes)
             Destination.Settings -> SettingsScreen(autofillSelected, onLock, onOpenAutofillSettings)
         }
@@ -266,7 +286,32 @@ private fun CodesTab(codes: CodesViewModel) {
 }
 
 @Composable
-private fun VaultTab(vault: VaultViewModel, onOpenItem: (ItemSummary) -> Unit) {
+private fun GeneratorTab(generator: GeneratorViewModel, onClose: () -> Unit) {
+    LaunchedEffect(generator) { generator.open() }
+    BackHandler(onBack = onClose)
+    GeneratorScreen(
+        mode = generator.mode,
+        onSelectMode = generator::selectMode,
+        password = generator.passwordOptions,
+        onPassword = generator::updatePassword,
+        passphrase = generator.passphraseOptions,
+        onPassphrase = generator::updatePassphrase,
+        value = generator.value,
+        entropyBits = generator.entropyBits,
+        copied = generator.copied,
+        failed = generator.failed,
+        onRegenerate = generator::regenerate,
+        onCopy = generator::copy,
+        onClose = onClose,
+    )
+}
+
+@Composable
+private fun VaultTab(
+    vault: VaultViewModel,
+    onOpenItem: (ItemSummary) -> Unit,
+    onOpenGenerator: () -> Unit,
+) {
     LaunchedEffect(vault) { vault.open() }
     LaunchedEffect(vault) {
         snapshotFlow { vault.query.text.toString() }
@@ -284,5 +329,6 @@ private fun VaultTab(vault: VaultViewModel, onOpenItem: (ItemSummary) -> Unit) {
         onSelectKind = vault::selectKind,
         onOpenAllItems = vault::openAllItems,
         onOpenItem = onOpenItem,
+        onOpenGenerator = onOpenGenerator,
     )
 }

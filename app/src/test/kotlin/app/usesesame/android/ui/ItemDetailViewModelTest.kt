@@ -1,5 +1,7 @@
 package app.usesesame.android.ui
 
+import app.usesesame.android.clipboard.ClipboardPort
+import app.usesesame.android.clipboard.SensitiveClipboard
 import app.usesesame.android.session.IDLE_TIMEOUT_MS
 import app.usesesame.android.session.ManualScheduler
 import app.usesesame.android.session.NoIdleScheduler
@@ -21,14 +23,16 @@ import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 
-private class RecordingClipboard : SecretClipboard {
+private class RecordingPort : ClipboardPort {
     val copied = mutableListOf<String>()
-    val arrays = mutableListOf<ByteArray>()
 
-    override fun copy(bytes: ByteArray) {
-        copied.add(String(bytes, Charsets.UTF_8))
-        arrays.add(bytes)
+    override fun put(text: String, token: String) {
+        copied.add(text)
     }
+
+    override fun holds(token: String) = false
+
+    override fun clear() = Unit
 }
 
 private const val LOGIN_ID = "login-1"
@@ -37,7 +41,8 @@ private const val PASSWORD = "fictional-pass-4711"
 class ItemDetailViewModelTest {
     private val engine = FakeVaultEngine()
     private val scheduler = ManualScheduler()
-    private val clipboard = RecordingClipboard()
+    private val port = RecordingPort()
+    private val clipboard = SensitiveClipboard(port, NoIdleScheduler(), { "token" })
     private var now = 1_000L
     private val sessions = SessionHolder(engine, { now }, NoIdleScheduler())
     private lateinit var model: ItemDetailViewModel
@@ -296,8 +301,8 @@ class ItemDetailViewModelTest {
         session().presenceGranted = true
         model.copy("password", "Password")
         scheduler.settle()
-        assertEquals(listOf(PASSWORD), clipboard.copied)
-        assertTrue(clipboard.arrays.single().all { it == 0.toByte() })
+        assertEquals(listOf(PASSWORD), port.copied)
+        assertTrue(session().revealedArrays.single().all { it == 0.toByte() })
         assertTrue(model.revealed.isEmpty())
         assertEquals(Copy.copied("Password"), model.notice)
     }
@@ -307,10 +312,10 @@ class ItemDetailViewModelTest {
         open()
         model.copy("password", "Password")
         scheduler.settle()
-        assertTrue(clipboard.copied.isEmpty())
+        assertTrue(port.copied.isEmpty())
         assertNotNull(model.prompt)
         grant()
-        assertEquals(listOf(PASSWORD), clipboard.copied)
+        assertEquals(listOf(PASSWORD), port.copied)
         assertTrue(model.revealed.isEmpty())
         assertNull(model.prompt)
     }
@@ -319,8 +324,7 @@ class ItemDetailViewModelTest {
     fun copyingAPlainFieldNeedsNoGrant() {
         open()
         model.copyText("Username", "ada@example.test")
-        assertEquals(listOf("ada@example.test"), clipboard.copied)
-        assertTrue(clipboard.arrays.single().all { it == 0.toByte() })
+        assertEquals(listOf("ada@example.test"), port.copied)
         assertTrue(session().revealCalls.isEmpty())
     }
 
@@ -402,7 +406,7 @@ class ItemDetailViewModelTest {
         model.onShown()
         scheduler.settle()
         model.copyCode()
-        assertEquals(listOf("123456"), clipboard.copied)
+        assertEquals(listOf("123456"), port.copied)
     }
 
     @Test

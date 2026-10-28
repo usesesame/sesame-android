@@ -5,6 +5,7 @@ import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.ViewModel
+import app.usesesame.android.clipboard.SensitiveClipboard
 import app.usesesame.android.session.SearchScheduler
 import app.usesesame.android.session.SessionHolder
 import app.usesesame.android.vault.CurrentCode
@@ -47,7 +48,7 @@ private class PendingSecret(val key: String, val label: String, val use: SecretU
 class ItemDetailViewModel(
     private val sessions: SessionHolder,
     private val scheduler: SearchScheduler,
-    private val clipboard: SecretClipboard,
+    private val clipboard: SensitiveClipboard,
     private val itemId: String,
     private val kind: ItemKind,
 ) : ViewModel() {
@@ -111,12 +112,7 @@ class ItemDetailViewModel(
     fun copy(key: String, label: String) = fetch(PendingSecret(key, label, SecretUse.Copy))
 
     fun copyText(label: String, text: String) {
-        val bytes = text.toByteArray(Charsets.UTF_8)
-        try {
-            clipboard.copy(bytes)
-        } finally {
-            bytes.fill(0)
-        }
+        clipboard.copy(text)
         notice = Copy.copied(label)
     }
 
@@ -207,7 +203,7 @@ class ItemDetailViewModel(
             }
             SecretUse.Copy -> {
                 try {
-                    clipboard.copy(bytes)
+                    clipboard.copy(String(bytes, Charsets.UTF_8))
                 } finally {
                     bytes.fill(0)
                 }

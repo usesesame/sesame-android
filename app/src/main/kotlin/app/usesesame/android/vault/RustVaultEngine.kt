@@ -126,7 +126,7 @@ private fun RustItemDetail.toDomain() = ItemDetail(
     hasTotp = hasTotp,
 )
 
-private inline fun <T> guarded(block: () -> T): T = try {
+internal inline fun <T> guarded(block: () -> T): T = try {
     block()
 } catch (error: MobileException) {
     throw VaultException(error.toKind(), error)

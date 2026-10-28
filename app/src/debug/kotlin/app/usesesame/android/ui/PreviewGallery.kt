@@ -8,6 +8,8 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Density
 import app.usesesame.android.autofill.FillRefusal
 import app.usesesame.android.autofill.RefusalReason
+import app.usesesame.android.generator.PassphraseOptions
+import app.usesesame.android.generator.PasswordOptions
 import app.usesesame.android.theme.SesameTheme
 import app.usesesame.android.vault.CurrentCode
 import app.usesesame.android.vault.ItemDetail
@@ -34,6 +36,8 @@ enum class PreviewScreen {
     DetailCustomRecord,
     GrantPrompt,
     Settings,
+    Generator,
+    GeneratorPassphrase,
     FillUnlock,
     FillPick,
     FillConfirm,
@@ -269,6 +273,40 @@ fun PreviewGallery(screen: PreviewScreen, dark: Boolean = false, fontScale: Floa
                 )
                 PreviewScreen.Settings -> PreviewFrame(Destination.Settings) {
                     SettingsScreen(autofillSelected = false, onLock = {}, onOpenAutofillSettings = {})
+                }
+                PreviewScreen.Generator -> PreviewFrame(Destination.Vault) {
+                    GeneratorScreen(
+                        mode = GeneratorMode.Password,
+                        onSelectMode = {},
+                        password = PasswordOptions(),
+                        onPassword = {},
+                        passphrase = PassphraseOptions(),
+                        onPassphrase = {},
+                        value = "k7Vq-Pm4#xTr9Ww2eHc6",
+                        entropyBits = 126,
+                        copied = true,
+                        failed = false,
+                        onRegenerate = {},
+                        onCopy = {},
+                        onClose = {},
+                    )
+                }
+                PreviewScreen.GeneratorPassphrase -> PreviewFrame(Destination.Vault) {
+                    GeneratorScreen(
+                        mode = GeneratorMode.Passphrase,
+                        onSelectMode = {},
+                        password = PasswordOptions(),
+                        onPassword = {},
+                        passphrase = PassphraseOptions(),
+                        onPassphrase = {},
+                        value = "Cactus-Lantern-Meadow7-Orbit-Quill-Harbor",
+                        entropyBits = 83,
+                        copied = false,
+                        failed = false,
+                        onRegenerate = {},
+                        onCopy = {},
+                        onClose = {},
+                    )
                 }
                 PreviewScreen.FillUnlock -> PasswordScreen(
                     title = Copy.fillTitle("Example Login"),
