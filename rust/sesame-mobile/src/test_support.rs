@@ -1,9 +1,12 @@
 use std::path::PathBuf;
 use std::sync::OnceLock;
+use std::time::Instant;
 
 use sesame_core::random_id;
 
-use crate::fixtures::{build_all_kinds_vault, build_fixture_vault, FIXTURE_PASSWORD};
+use crate::fixtures::{
+    build_all_kinds_vault, build_details_vault, build_fixture_vault, FIXTURE_PASSWORD,
+};
 use crate::session::SessionCore;
 use crate::target::FillTarget;
 
@@ -92,4 +95,23 @@ pub(crate) fn target(package: &str, digests: &[String]) -> FillTarget {
         package_name: package.to_string(),
         signing_cert_sha256: digests.to_vec(),
     }
+}
+
+pub(crate) fn details_bytes() -> &'static [u8] {
+    static BYTES: OnceLock<Vec<u8>> = OnceLock::new();
+    BYTES.get_or_init(|| {
+        let directory = TestDir::new();
+        let path = directory.path("details.sesame");
+        build_details_vault(&path).expect("details vault");
+        std::fs::read(path).expect("details bytes")
+    })
+}
+
+pub(crate) fn write_details(directory: &TestDir) -> String {
+    write_bytes(directory, details_bytes())
+}
+
+pub(crate) fn unlocked_details_core(directory: &TestDir, now: Instant) -> SessionCore {
+    let path = write_details(directory);
+    SessionCore::open_at(now, &path, FIXTURE_PASSWORD.as_bytes()).expect("unlocked core")
 }
