@@ -1,6 +1,22 @@
 use std::fmt;
 
-#[derive(Debug, uniffi::Error)]
+use sesame_core::storage::MAX_ITEM_TAG_LENGTH;
+use sesame_core::VAULT_SIZE_LIMIT_MESSAGE;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, uniffi::Enum)]
+pub enum ValidationReason {
+    Required,
+    TooLong,
+    TooMany,
+    Invalid,
+    Unknown,
+    Duplicate,
+    FolderMissing,
+    KindMismatch,
+    VaultFull,
+}
+
+#[derive(Debug, PartialEq, Eq, uniffi::Error)]
 pub enum MobileError {
     InvalidInput,
     UnlockFailed,
@@ -10,6 +26,21 @@ pub enum MobileError {
     ReleaseRefused,
     TooManyPendingReleases,
     Internal,
+    RevisionConflict,
+    IdTaken,
+    Validation {
+        reason: ValidationReason,
+        key: String,
+    },
+}
+
+impl MobileError {
+    pub(crate) fn invalid(reason: ValidationReason, field: &str) -> Self {
+        Self::Validation {
+            reason,
+            key: field.to_string(),
+        }
+    }
 }
 
 impl fmt::Display for MobileError {
@@ -23,8 +54,200 @@ impl fmt::Display for MobileError {
             Self::ReleaseRefused => "The login was not released.",
             Self::TooManyPendingReleases => "Too many requests are waiting.",
             Self::Internal => "Sesame hit an internal problem.",
+            Self::RevisionConflict => "The item changed since it was opened.",
+            Self::IdTaken => "An item with that id already exists.",
+            Self::Validation { .. } => "The item did not pass validation.",
         })
     }
 }
 
 impl std::error::Error for MobileError {}
+
+struct CoreMessage {
+    text: &'static str,
+    outcome: Outcome,
+}
+
+#[derive(Clone, Copy)]
+enum Outcome {
+    NotFound,
+    IdTaken,
+    Invalid(ValidationReason, &'static str),
+}
+
+const KNOWN_CORE_MESSAGES: &[CoreMessage] = &[
+    CoreMessage {
+        text: "Give this login a name so you can find it again.",
+        outcome: Outcome::Invalid(ValidationReason::Required, "title"),
+    },
+    CoreMessage {
+        text: "That login name is too long.",
+        outcome: Outcome::Invalid(ValidationReason::TooLong, "title"),
+    },
+    CoreMessage {
+        text: "One of the sign-in fields is too long for Sesame to save safely.",
+        outcome: Outcome::Invalid(ValidationReason::TooLong, "fields"),
+    },
+    CoreMessage {
+        text: "Keep notes under 20,000 characters.",
+        outcome: Outcome::Invalid(ValidationReason::TooLong, "notes"),
+    },
+    CoreMessage {
+        text: "That folder identifier is invalid.",
+        outcome: Outcome::Invalid(ValidationReason::Invalid, "folderId"),
+    },
+    CoreMessage {
+        text: "There are too many backup codes, or one is too long.",
+        outcome: Outcome::Invalid(ValidationReason::TooLong, "backupCodes"),
+    },
+    CoreMessage {
+        text: "The 2FA secret is not valid. Paste a base32 secret or an otpauth:// link.",
+        outcome: Outcome::Invalid(ValidationReason::Invalid, "totp"),
+    },
+    CoreMessage {
+        text: "Enter a valid http or https website address.",
+        outcome: Outcome::Invalid(ValidationReason::Invalid, "url"),
+    },
+    CoreMessage {
+        text: "Each website address must use http or https.",
+        outcome: Outcome::Invalid(ValidationReason::Invalid, "urls"),
+    },
+    CoreMessage {
+        text: "The tag field in this import is larger than Sesame can import safely.",
+        outcome: Outcome::Invalid(ValidationReason::TooLong, "tags"),
+    },
+    CoreMessage {
+        text: "Keep folder names under 100 characters.",
+        outcome: Outcome::Invalid(ValidationReason::TooLong, "name"),
+    },
+    CoreMessage {
+        text: "Give this folder a name.",
+        outcome: Outcome::Invalid(ValidationReason::Required, "name"),
+    },
+    CoreMessage {
+        text: "A folder with that name already exists.",
+        outcome: Outcome::Invalid(ValidationReason::Duplicate, "name"),
+    },
+    CoreMessage {
+        text: "That folder no longer exists.",
+        outcome: Outcome::Invalid(ValidationReason::FolderMissing, "folderId"),
+    },
+    CoreMessage {
+        text: "Enter a tag to add.",
+        outcome: Outcome::Invalid(ValidationReason::Required, "tag"),
+    },
+    CoreMessage {
+        text: "That saved item no longer exists.",
+        outcome: Outcome::NotFound,
+    },
+    CoreMessage {
+        text: "That saved login no longer exists.",
+        outcome: Outcome::NotFound,
+    },
+    CoreMessage {
+        text: "One of the selected items no longer exists.",
+        outcome: Outcome::NotFound,
+    },
+    CoreMessage {
+        text: "That deleted item is no longer in trash.",
+        outcome: Outcome::NotFound,
+    },
+    CoreMessage {
+        text: "That version is no longer available.",
+        outcome: Outcome::NotFound,
+    },
+    CoreMessage {
+        text: "Restore the item from trash first, then choose a version to restore.",
+        outcome: Outcome::NotFound,
+    },
+    CoreMessage {
+        text: "The saved item's kind changed, so that version cannot be restored safely.",
+        outcome: Outcome::Invalid(ValidationReason::KindMismatch, "kind"),
+    },
+    CoreMessage {
+        text: "A saved item with that id already exists.",
+        outcome: Outcome::IdTaken,
+    },
+    CoreMessage {
+        text: "A saved item with that id already exists. Restore refused rather than \
+                overwriting it; remove or rename the newer item first.",
+        outcome: Outcome::IdTaken,
+    },
+    CoreMessage {
+        text: VAULT_SIZE_LIMIT_MESSAGE,
+        outcome: Outcome::Invalid(ValidationReason::VaultFull, "vault"),
+    },
+];
+
+pub(crate) fn known_core_error(message: &str) -> Option<MobileError> {
+    if message == format!("Keep tags under {MAX_ITEM_TAG_LENGTH} characters.") {
+        return Some(MobileError::invalid(ValidationReason::TooLong, "tag"));
+    }
+    let known = KNOWN_CORE_MESSAGES
+        .iter()
+        .find(|known| known.text == message)?;
+    Some(match known.outcome {
+        Outcome::NotFound => MobileError::ItemNotFound,
+        Outcome::IdTaken => MobileError::IdTaken,
+        Outcome::Invalid(reason, field) => MobileError::invalid(reason, field),
+    })
+}
+
+pub(crate) fn builder_error(message: String) -> MobileError {
+    known_core_error(&message).unwrap_or(MobileError::Internal)
+}
+
+pub(crate) fn commit_error(message: String) -> MobileError {
+    known_core_error(&message).unwrap_or(MobileError::StorageFailed)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn unknown_core_messages_become_internal_or_storage_failures() {
+        assert_eq!(
+            builder_error("a message nobody mapped".to_string()),
+            MobileError::Internal
+        );
+        assert_eq!(
+            commit_error("a message nobody mapped".to_string()),
+            MobileError::StorageFailed
+        );
+    }
+
+    #[test]
+    fn the_size_limit_and_tag_length_messages_have_typed_errors() {
+        assert_eq!(
+            commit_error(VAULT_SIZE_LIMIT_MESSAGE.to_string()),
+            MobileError::invalid(ValidationReason::VaultFull, "vault")
+        );
+        assert_eq!(
+            builder_error(format!("Keep tags under {MAX_ITEM_TAG_LENGTH} characters.")),
+            MobileError::invalid(ValidationReason::TooLong, "tag")
+        );
+    }
+
+    #[test]
+    fn every_known_message_is_listed_once() {
+        for (position, known) in KNOWN_CORE_MESSAGES.iter().enumerate() {
+            assert!(
+                KNOWN_CORE_MESSAGES[..position]
+                    .iter()
+                    .all(|earlier| earlier.text != known.text),
+                "{}",
+                known.text
+            );
+        }
+    }
+
+    #[test]
+    fn a_validation_error_carries_a_code_and_a_field_name_only() {
+        let error = MobileError::invalid(ValidationReason::TooLong, "title");
+        assert_eq!(
+            format!("{error:?}"),
+            "Validation { reason: TooLong, key: \"title\" }"
+        );
+    }
+}
