@@ -342,6 +342,112 @@ pub fn add_all_kinds(payload: &mut VaultPayload) {
     payload.custom_records.push(record);
 }
 
+pub const NEEDLE_LOGIN_TOTP_SEED: &str = "needleseedloginsecretabc";
+pub const NEEDLE_SECOND_TOTP_SEED: &str = "needleseedsecondlogindef";
+pub const NEEDLE_UNUSABLE_TOTP_SEED: &str = "needleseedunusable!";
+pub const NEEDLE_SECOND_BACKUP_CODE: &str = "needleloginbackupcodetwo";
+pub const NEEDLE_ATTACHMENT_BYTES: &str = "needleattachmentbytes";
+pub const NEEDLE_TRASHED_PASSWORD: &str = "needletrashedpassword";
+
+pub const DETAIL_PLAIN_LOGIN_ID: &str = "detail-plain-login";
+pub const DETAIL_SECOND_TOTP_LOGIN_ID: &str = "detail-second-totp-login";
+pub const DETAIL_UNUSABLE_TOTP_LOGIN_ID: &str = "detail-unusable-totp-login";
+pub const DETAIL_GAP_CARD_ID: &str = "detail-gap-card";
+pub const DETAIL_TRASHED_LOGIN_ID: &str = "detail-trashed-login";
+
+pub const SLOT_NEEDLES: [&str; 20] = [
+    NEEDLE_LOGIN_PASSWORD,
+    NEEDLE_LOGIN_BACKUP_CODE,
+    NEEDLE_SECOND_BACKUP_CODE,
+    NEEDLE_LOGIN_LEGACY_FIELD,
+    NEEDLE_LOGIN_TOTP_SEED,
+    NEEDLE_SECOND_TOTP_SEED,
+    NEEDLE_UNUSABLE_TOTP_SEED,
+    NEEDLE_IDENTITY_LEGACY_FIELD,
+    NEEDLE_SECURE_NOTE_LEGACY_FIELD,
+    NEEDLE_LOCKED_SECURE_NOTE_CONTENT,
+    NEEDLE_CARD_NUMBER,
+    NEEDLE_CARD_SECURITY_CODE,
+    NEEDLE_CARD_LEGACY_FIELD,
+    NEEDLE_WIFI_PASSWORD,
+    NEEDLE_SSH_PRIVATE_KEY,
+    NEEDLE_SSH_PASSPHRASE,
+    NEEDLE_LICENSE_KEY,
+    NEEDLE_DOCUMENT_NUMBER,
+    NEEDLE_CUSTOM_SECRET_FIELD_VALUE,
+    NEEDLE_ATTACHMENT_BYTES,
+];
+
+pub fn add_detail_extras(payload: &mut VaultPayload) {
+    add_all_kinds(payload);
+
+    if let Some(login) = payload
+        .entries
+        .iter_mut()
+        .find(|entry| entry.id == ALL_KINDS_LOGIN_ID)
+    {
+        login.totp = Some(NEEDLE_LOGIN_TOTP_SEED.to_string());
+        login
+            .backup_codes
+            .push(NEEDLE_SECOND_BACKUP_CODE.to_string());
+    }
+    if let Some(attachment) = payload
+        .documents
+        .iter_mut()
+        .find(|document| document.id == ALL_KINDS_DOCUMENT_ID)
+        .and_then(|document| document.attachments.first_mut())
+    {
+        attachment.data = NEEDLE_ATTACHMENT_BYTES.as_bytes().to_vec();
+        attachment.size = attachment.data.len() as u64;
+    }
+
+    let mut plain = VaultEntry::default();
+    plain.id = DETAIL_PLAIN_LOGIN_ID.to_string();
+    plain.revision = 1;
+    plain.title = "Plain Forum".to_string();
+    plain.username = "plain.otter".to_string();
+    plain.url = "https://forum.example.test".to_string();
+    payload.entries.push(plain);
+
+    let mut second = VaultEntry::default();
+    second.id = DETAIL_SECOND_TOTP_LOGIN_ID.to_string();
+    second.revision = 1;
+    second.title = "Anchor Bank".to_string();
+    second.username = "anchor.otter".to_string();
+    second.url = "https://bank.example.test".to_string();
+    second.password = "Fictional-Pass-Bank".to_string();
+    second.totp = Some(NEEDLE_SECOND_TOTP_SEED.to_string());
+    payload.entries.push(second);
+
+    let mut unusable = VaultEntry::default();
+    unusable.id = DETAIL_UNUSABLE_TOTP_LOGIN_ID.to_string();
+    unusable.revision = 1;
+    unusable.title = "Broken Seed".to_string();
+    unusable.username = "broken.otter".to_string();
+    unusable.password = "Fictional-Pass-Broken".to_string();
+    unusable.totp = Some(NEEDLE_UNUSABLE_TOTP_SEED.to_string());
+    payload.entries.push(unusable);
+
+    let mut gap = Card::default();
+    gap.id = DETAIL_GAP_CARD_ID.to_string();
+    gap.revision = 1;
+    gap.title = "Gap Card".to_string();
+    gap.number = "4000000000000002".to_string();
+    payload.cards.push(gap);
+
+    let mut trashed = VaultEntry::default();
+    trashed.id = DETAIL_TRASHED_LOGIN_ID.to_string();
+    trashed.revision = 1;
+    trashed.title = "Deleted Login".to_string();
+    trashed.username = "deleted.otter".to_string();
+    trashed.password = NEEDLE_TRASHED_PASSWORD.to_string();
+    sesame_core::trash::trash_item(payload, sesame_core::types::TaggedItem::Login(trashed));
+}
+
+pub fn build_details_vault(path: &Path) -> Result<(), String> {
+    build_vault(path, add_detail_extras)
+}
+
 const MIXED_FIRST_WORDS: [&str; 24] = [
     "Harbor",
     "Lantern",

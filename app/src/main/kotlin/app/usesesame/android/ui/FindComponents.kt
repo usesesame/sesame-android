@@ -138,15 +138,15 @@ fun KindFilterRow(
             .selectableGroup()
             .semantics { contentDescription = Copy.KIND_FILTER },
     ) {
-        KindChip(Copy.kindFilterLabel(null), selected == null) { onSelect(null) }
+        ChoiceChip(Copy.kindFilterLabel(null), selected == null) { onSelect(null) }
         kindFilterOrder.forEach { kind ->
-            KindChip(Copy.kindFilterLabel(kind), selected == kind) { onSelect(kind) }
+            ChoiceChip(Copy.kindFilterLabel(kind), selected == kind) { onSelect(kind) }
         }
     }
 }
 
 @Composable
-private fun KindChip(label: String, selected: Boolean, onClick: () -> Unit) {
+internal fun ChoiceChip(label: String, selected: Boolean, onClick: () -> Unit) {
     val colors = SesameTheme.colors
     val shape = RoundedCornerShape(Radii.pill)
     Box(

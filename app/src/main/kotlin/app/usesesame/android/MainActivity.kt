@@ -26,15 +26,20 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
+import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import app.usesesame.android.theme.SesameTheme
 import app.usesesame.android.session.HandlerSearchScheduler
 import app.usesesame.android.ui.CodesScreen
+import app.usesesame.android.ui.CodesViewModel
 import app.usesesame.android.ui.Copy
 import app.usesesame.android.ui.Destination
+import app.usesesame.android.ui.GeneratorScreen
+import app.usesesame.android.ui.GeneratorViewModel
 import app.usesesame.android.ui.ImportIntroScreen
+import app.usesesame.android.ui.ItemDetailRoute
 import app.usesesame.android.ui.MainFrame
 import app.usesesame.android.ui.PasswordScreen
 import app.usesesame.android.ui.SettingsScreen
@@ -43,6 +48,7 @@ import app.usesesame.android.ui.VaultViewModel
 import app.usesesame.android.ui.applySecureWindow
 import app.usesesame.android.ui.endAutofillSession
 import app.usesesame.android.ui.rememberPasswordInput
+import app.usesesame.android.vault.ItemSummary
 import app.usesesame.android.vault.VaultErrorKind
 import app.usesesame.android.vault.VaultException
 import kotlinx.coroutines.Dispatchers
@@ -91,6 +97,7 @@ private fun MainRoot() {
     var autofillSelected by remember { mutableStateOf(false) }
     var pickedFile by remember { mutableStateOf<Uri?>(null) }
     var destination by rememberSaveable(stateSaver = destinationSaver) { mutableStateOf(Destination.Vault) }
+    var generatorOpen by rememberSaveable { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
     val password = rememberPasswordInput()
@@ -106,6 +113,7 @@ private fun MainRoot() {
         val remove = app.sessions.addLockListener {
             unlocked = false
             destination = Destination.Vault
+            generatorOpen = false
         }
         onDispose { remove() }
     }
@@ -136,7 +144,12 @@ private fun MainRoot() {
     when {
         unlocked -> UnlockedRoot(
             destination = destination,
-            onSelect = { destination = it },
+            onSelect = {
+                generatorOpen = false
+                destination = it
+            },
+            generatorOpen = generatorOpen,
+            onSetGeneratorOpen = { generatorOpen = it },
             autofillSelected = autofillSelected,
             onLock = { app.sessions.lock() },
             onOpenAutofillSettings = {
@@ -214,27 +227,91 @@ private fun MainRoot() {
 private fun UnlockedRoot(
     destination: Destination,
     onSelect: (Destination) -> Unit,
+    generatorOpen: Boolean,
+    onSetGeneratorOpen: (Boolean) -> Unit,
     autofillSelected: Boolean,
     onLock: () -> Unit,
     onOpenAutofillSettings: () -> Unit,
 ) {
-    val sessions = LocalContext.current.sesame.sessions
+    val app = LocalContext.current.sesame
+    val sessions = app.sessions
     val vault: VaultViewModel = viewModel(
         factory = viewModelFactory {
             initializer { VaultViewModel(sessions, HandlerSearchScheduler()) }
         },
     )
+    val generator: GeneratorViewModel = viewModel(
+        factory = viewModelFactory {
+            initializer { GeneratorViewModel(app.generator, sessions, app.clipboard) }
+        },
+    )
+    val codes: CodesViewModel = viewModel(
+        factory = viewModelFactory {
+            initializer { CodesViewModel(sessions, HandlerSearchScheduler(), app.clipboard) }
+        },
+    )
+    var openItem by remember { mutableStateOf<ItemSummary?>(null) }
+    val opened = openItem
+    if (opened != null) {
+        ItemDetailRoute(
+            item = opened,
+            onBack = { openItem = null },
+            onSelect = {
+                openItem = null
+                onSelect(it)
+            },
+        )
+        return
+    }
     MainFrame(destination = destination, onSelect = onSelect) {
         when (destination) {
-            Destination.Vault -> VaultTab(vault)
-            Destination.Codes -> CodesScreen()
+            Destination.Vault -> if (generatorOpen) {
+                GeneratorTab(generator) { onSetGeneratorOpen(false) }
+            } else {
+                VaultTab(vault, onOpenItem = { openItem = it }, onOpenGenerator = { onSetGeneratorOpen(true) })
+            }
+            Destination.Codes -> CodesTab(codes)
             Destination.Settings -> SettingsScreen(autofillSelected, onLock, onOpenAutofillSettings)
         }
     }
 }
 
 @Composable
-private fun VaultTab(vault: VaultViewModel) {
+private fun CodesTab(codes: CodesViewModel) {
+    LifecycleStartEffect(codes) {
+        codes.onShown()
+        onStopOrDispose { codes.onLeft() }
+    }
+    CodesScreen(content = codes.content, notice = codes.notice, onCopy = codes::copy)
+}
+
+@Composable
+private fun GeneratorTab(generator: GeneratorViewModel, onClose: () -> Unit) {
+    LaunchedEffect(generator) { generator.open() }
+    BackHandler(onBack = onClose)
+    GeneratorScreen(
+        mode = generator.mode,
+        onSelectMode = generator::selectMode,
+        password = generator.passwordOptions,
+        onPassword = generator::updatePassword,
+        passphrase = generator.passphraseOptions,
+        onPassphrase = generator::updatePassphrase,
+        value = generator.value,
+        entropyBits = generator.entropyBits,
+        copied = generator.copied,
+        failed = generator.failed,
+        onRegenerate = generator::regenerate,
+        onCopy = generator::copy,
+        onClose = onClose,
+    )
+}
+
+@Composable
+private fun VaultTab(
+    vault: VaultViewModel,
+    onOpenItem: (ItemSummary) -> Unit,
+    onOpenGenerator: () -> Unit,
+) {
     LaunchedEffect(vault) { vault.open() }
     LaunchedEffect(vault) {
         snapshotFlow { vault.query.text.toString() }
@@ -251,5 +328,7 @@ private fun VaultTab(vault: VaultViewModel) {
         content = vault.content,
         onSelectKind = vault::selectKind,
         onOpenAllItems = vault::openAllItems,
+        onOpenItem = onOpenItem,
+        onOpenGenerator = onOpenGenerator,
     )
 }

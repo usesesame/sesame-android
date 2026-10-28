@@ -34,6 +34,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import app.usesesame.android.R
 import app.usesesame.android.theme.SesameTheme
@@ -95,7 +99,7 @@ fun MainFrame(
 }
 
 @Composable
-private fun TabFrame(scrolls: Boolean = false, content: @Composable ColumnScope.() -> Unit) {
+internal fun TabFrame(scrolls: Boolean = false, content: @Composable ColumnScope.() -> Unit) {
     val scroll = rememberScrollState()
     Column(
         modifier = Modifier
@@ -115,9 +119,13 @@ fun VaultScreen(
     onSelectKind: (ItemKind?) -> Unit,
     onOpenAllItems: () -> Unit,
     onOpenItem: (ItemSummary) -> Unit = {},
+    onOpenGenerator: () -> Unit = {},
 ) {
     TabFrame {
-        ScreenTitle(vaultName)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            ScreenTitle(vaultName, Modifier.weight(1f))
+            TextAction(Copy.GENERATOR, onOpenGenerator)
+        }
         Spacer(Modifier.height(Spacing.s4))
         SearchField(query, Copy.SEARCH, MAX_QUERY_LENGTH)
         Spacer(Modifier.height(Spacing.s1))
@@ -199,11 +207,57 @@ private fun ListHeading(text: String) {
 }
 
 @Composable
-fun CodesScreen() {
+fun CodesScreen(
+    content: CodesContent,
+    notice: String?,
+    onCopy: (CodeRow) -> Unit,
+) {
     TabFrame(scrolls = true) {
         ScreenTitle(Copy.CODES)
         Spacer(Modifier.height(Spacing.s3))
-        BodyText(Copy.CODES_LATER)
+        when (content) {
+            CodesContent.Loading -> Unit
+            is CodesContent.Failed -> ErrorText(Copy.errorMessage(content.kind))
+            is CodesContent.Loaded -> {
+                notice?.let {
+                    MetaText(
+                        it,
+                        Modifier
+                            .padding(bottom = Spacing.s2)
+                            .semantics { liveRegion = LiveRegionMode.Polite },
+                    )
+                }
+                if (content.rows.isEmpty()) BodyText(Copy.NO_CODES)
+                content.rows.forEach { row -> CodeListRow(row, onCopy) }
+            }
+        }
+        Spacer(Modifier.height(Spacing.s5))
+    }
+}
+
+@Composable
+private fun CodeListRow(row: CodeRow, onCopy: (CodeRow) -> Unit) {
+    Column(modifier = Modifier.fillMaxWidth()) {
+        Column(modifier = Modifier.padding(top = Spacing.s3)) {
+            Text(
+                text = row.title,
+                style = MaterialTheme.typography.titleSmall,
+                color = SesameTheme.colors.text,
+            )
+            if (row.subtitle.isNotEmpty()) MetaText(row.subtitle, Modifier.padding(top = 2.dp))
+            val current = row.current
+            if (current == null) {
+                MetaText(Copy.CODE_UNAVAILABLE, Modifier.padding(vertical = Spacing.s2))
+            } else {
+                CodeValue(current, Modifier.padding(top = Spacing.s2))
+                TextAction(
+                    Copy.COPY,
+                    { onCopy(row) },
+                    Modifier.semantics { contentDescription = Copy.copyAction(row.title) },
+                )
+            }
+        }
+        HorizontalDivider(color = SesameTheme.colors.borderSoft)
     }
 }
 

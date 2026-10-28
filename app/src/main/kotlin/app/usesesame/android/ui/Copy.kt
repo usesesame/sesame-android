@@ -2,6 +2,8 @@ package app.usesesame.android.ui
 
 import app.usesesame.android.autofill.FillRefusal
 import app.usesesame.android.autofill.RefusalReason
+import app.usesesame.android.generator.Separator
+import app.usesesame.android.generator.Strength
 import app.usesesame.android.vault.ItemKind
 import app.usesesame.android.vault.VaultErrorKind
 
@@ -21,7 +23,24 @@ object Copy {
     const val VAULT = "Vault"
     const val CODES = "Codes"
     const val SETTINGS = "Settings"
-    const val CODES_LATER = "Verification codes come in a later version of Sesame."
+    const val NO_CODES = "No login in this vault has a verification code."
+    const val BACK = "Back"
+    const val REVEAL = "Reveal"
+    const val HIDE = "Hide"
+    const val COPY = "Copy"
+    const val VERIFICATION_CODE = "Verification code"
+    const val DETAILS = "Details"
+    const val NOTES = "Notes"
+    const val LEGACY_DATA = "Legacy data"
+    const val COLLECTION = "Collection"
+    const val LOADING = "Loading"
+    const val PRESENCE_TITLE = "Confirm it is you"
+    const val PRESENCE_CONFIRM = "Continue"
+    const val SECRET_HIDDEN = "Hidden"
+    const val SECRET_STORED = "Secret value stored"
+    const val NOT_APPLICABLE = "Not applicable"
+    const val ITEM_GONE = "That item is no longer in the vault."
+    const val CODE_UNAVAILABLE = "Sesame cannot make a code from the saved seed."
     const val SETTINGS_LATER = "More settings come in a later version of Sesame."
     const val SEARCH = "Search this vault"
     const val FAVOURITES = "Favourites"
@@ -44,6 +63,115 @@ object Copy {
     const val CLOSE = "Close"
     const val FILL = "Fill"
     const val REFUSED_TITLE = "Sesame can't fill here"
+    const val GENERATOR = "Generator"
+    const val GENERATOR_MODE = "Kind of secret"
+    const val GENERATOR_PASSWORD = "Password"
+    const val GENERATOR_PASSPHRASE = "Passphrase"
+    const val GENERATOR_COPY = "Copy"
+    const val GENERATOR_AGAIN = "Generate again"
+    const val GENERATOR_LENGTH = "Length"
+    const val GENERATOR_CHARACTERS = "Characters"
+    const val GENERATOR_LOWERCASE = "Lowercase"
+    const val GENERATOR_UPPERCASE = "Uppercase"
+    const val GENERATOR_NUMBERS = "Numbers"
+    const val GENERATOR_SYMBOLS = "Symbols"
+    const val GENERATOR_AMBIGUOUS = "Avoid similar characters"
+    const val GENERATOR_AMBIGUOUS_HINT = "Leaves out I, l, 1, O, 0 and o."
+    const val GENERATOR_WORDS = "Words"
+    const val GENERATOR_SEPARATOR = "Separator"
+    const val GENERATOR_CAPITALISE = "Capitalise each word"
+    const val GENERATOR_NUMBER = "Add a number"
+    const val GENERATOR_NUMBER_HINT = "Adds one digit to a random word."
+    const val GENERATOR_FAILED = "Sesame could not generate a value. Try again."
+    const val GENERATOR_VALUE = "Generated value"
+
+    fun generatorCopied(seconds: Int) =
+        "Copied. It clears from the clipboard after $seconds seconds if nothing else was copied."
+
+    fun generatorStrength(strength: Strength): String = when (strength) {
+        Strength.Weak -> "Weak"
+        Strength.Fair -> "Fair"
+        Strength.Strong -> "Strong"
+        Strength.VeryStrong -> "Very strong"
+    }
+
+    fun generatorEntropy(bits: Int, strength: Strength) =
+        "About $bits bits. ${generatorStrength(strength)}."
+
+    fun generatorLength(length: Int) = "$length characters"
+
+    fun generatorWordCount(count: Int) = "$count words"
+
+    fun separatorLabel(separator: Separator): String = when (separator) {
+        Separator.Hyphen -> "Hyphen"
+        Separator.Underscore -> "Underscore"
+        Separator.Period -> "Period"
+        Separator.Space -> "Space"
+    }
+
+    fun presenceBody(label: String) =
+        "Enter your master password to use $label. It stays unlocked for 2 minutes."
+
+    fun copied(label: String) = "Copied $label. Sesame clears it from the clipboard after 30 seconds."
+
+    fun secondsLeft(seconds: Int) = "$seconds s"
+
+    fun revealAction(label: String) = "$REVEAL $label"
+
+    fun hideAction(label: String) = "$HIDE $label"
+
+    fun copyAction(label: String) = "$COPY $label"
+
+    fun backupCodes(count: Int?) = if (count == null) "Backup codes" else "Backup codes ($count saved)"
+
+    fun fieldLabel(key: String): String = when (key) {
+        "username" -> "Username"
+        "email" -> "Email"
+        "password" -> "Password"
+        "url" -> "Website"
+        "urls" -> "More websites"
+        "recoveryEmail" -> "Recovery email"
+        "recoveryPhone" -> "Recovery phone"
+        "recoveryNotApplicable" -> "Recovery"
+        "backupCodes" -> "Backup codes"
+        "fullName" -> "Full name"
+        "phone" -> "Phone"
+        "addressLine1" -> "Address"
+        "addressLine2" -> "Address line 2"
+        "city" -> "City"
+        "region" -> "Region"
+        "postalCode" -> "Postal code"
+        "country" -> "Country"
+        "content" -> "Content"
+        "cardholderName" -> "Cardholder"
+        "number" -> "Card number"
+        "expiry" -> "Expiry"
+        "securityCode" -> "Security code"
+        "brand" -> "Brand"
+        "ssid" -> "Network name"
+        "securityType" -> "Security"
+        "keyType" -> "Key type"
+        "publicKey" -> "Public key"
+        "privateKey" -> "Private key"
+        "passphrase" -> "Passphrase"
+        "productName" -> "Product"
+        "licenseKey" -> "Licence key"
+        "purchasedFrom" -> "Purchased from"
+        "purchaseDate" -> "Purchase date"
+        "documentType" -> "Type"
+        "documentNumber" -> "Number"
+        "issuingAuthority" -> "Issuing authority"
+        "issueDate" -> "Issued"
+        "expiryDate" -> "Expires"
+        "attachmentCount" -> "Attachments"
+        "notes" -> "Notes"
+        else -> key
+    }
+
+    fun customFieldLabel(label: String, key: String): String =
+        label.ifBlank { "Field ${(key.substringAfter(':').toIntOrNull() ?: 0) + 1}" }
+
+    fun legacyFieldLabel(label: String): String = label.ifBlank { "Imported field" }
 
     fun fillTitle(appLabel: String) = "Fill in $appLabel"
 
@@ -86,6 +214,12 @@ object Copy {
         VaultErrorKind.ItemNotFound -> "That login is no longer in the vault."
         VaultErrorKind.ReleaseRefused -> "Sesame did not release that login. Try again."
         VaultErrorKind.TooManyPendingReleases -> "Too many fills are waiting. Wait a moment and try again."
+        VaultErrorKind.PresenceRequired -> "Enter your master password to continue."
+        VaultErrorKind.PresenceCooldown -> "Too many attempts. Wait a moment and try again."
+        VaultErrorKind.PasswordIncorrect -> "That master password does not open this vault."
+        VaultErrorKind.WrongKind, VaultErrorKind.UnknownSlot -> "Sesame cannot show that field."
+        VaultErrorKind.EmptySlot -> "Nothing is saved in that field."
+        VaultErrorKind.CodeUnavailable -> CODE_UNAVAILABLE
         VaultErrorKind.Internal -> "Something went wrong inside Sesame."
     }
 

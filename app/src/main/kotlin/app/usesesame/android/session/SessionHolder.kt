@@ -61,13 +61,13 @@ class SessionHolder(
         return unlocked
     }
 
-    fun <T> withSession(block: (VaultSessionHandle) -> T): T {
+    fun <T> withSession(touch: Boolean = true, block: (VaultSessionHandle) -> T): T {
         var expired = false
         try {
             return synchronized(monitor) {
                 expired = expireIfIdleLocked()
                 val active = session ?: throw VaultException(VaultErrorKind.Locked)
-                touchLocked()
+                if (touch) touchLocked()
                 block(active)
             }
         } finally {

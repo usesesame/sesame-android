@@ -5,5 +5,6 @@ mod limits;
 mod logins;
 mod malformed;
 mod organise;
+mod presence;
 mod secrets;
 mod trash;

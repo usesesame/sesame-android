@@ -187,4 +187,21 @@ class SessionHolderTest {
         }
         assertTrue(holder.isUnlocked())
     }
+
+    @Test
+    fun aQuietUseDoesNotRestartTheIdleClock() {
+        unlock()
+        now += IDLE_TIMEOUT_MS - 1_000
+        holder.withSession(touch = false) { it.logins() }
+        now += 1_000
+        assertFalse(holder.isUnlocked())
+    }
+
+    @Test
+    fun aQuietUseOfAnIdleVaultStillLocksIt() {
+        unlock()
+        now += IDLE_TIMEOUT_MS
+        assertLocked { holder.withSession(touch = false) { it.logins() } }
+        assertTrue(engine.sessions.single().closed)
+    }
 }

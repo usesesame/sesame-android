@@ -10,6 +10,7 @@ import uniffi.sesame_mobile.Folder as RustFolder
 import uniffi.sesame_mobile.HistoryEntry as RustHistoryEntry
 import uniffi.sesame_mobile.ItemDraft as RustItemDraft
 import uniffi.sesame_mobile.ItemKind as RustItemKind
+import uniffi.sesame_mobile.ItemDetail as RustItemDetail
 import uniffi.sesame_mobile.ItemSummary as RustItemSummary
 import uniffi.sesame_mobile.TrashEntry as RustTrashEntry
 import uniffi.sesame_mobile.ValidationReason as RustValidationReason
@@ -51,6 +52,25 @@ private class RustSession(private val session: VaultSession) : VaultSessionHandl
 
     override fun search(query: String, kind: ItemKind?, limit: Int): List<ItemSummary> = guarded {
         session.search(query, kind?.toRust(), limit.coerceAtLeast(0).toUInt()).map { it.toDomain() }
+    }
+
+    override fun itemDetail(id: String): ItemDetail = guarded { session.itemDetail(id).toDomain() }
+
+    override fun grantPresence(masterPassword: ByteArray) = guarded {
+        session.grantPresence(masterPassword)
+    }
+
+    override fun revealField(id: String, kind: ItemKind, key: String): ByteArray = guarded {
+        session.revealField(id, kind.toRust(), key)
+    }
+
+    override fun codes(): List<CodeSummary> = guarded {
+        session.codes().map { CodeSummary(it.id, it.title, it.subtitle) }
+    }
+
+    override fun currentCode(id: String): CurrentCode = guarded {
+        val current = session.currentCode(id)
+        CurrentCode(current.code, current.secondsLeft.toInt(), current.period.toInt())
     }
 
     override fun beginRelease(itemId: String, target: FillTarget): String = guarded {
@@ -184,7 +204,23 @@ private fun RustValidationReason.toDomain(): ValidationReason = when (this) {
     RustValidationReason.VAULT_FULL -> ValidationReason.VaultFull
 }
 
-private inline fun <T> guarded(block: () -> T): T = try {
+private fun RustItemDetail.toDomain() = ItemDetail(
+    id = id,
+    kind = kind.toDomain(),
+    revision = revision,
+    title = title,
+    favourite = favourite,
+    folderId = folderId,
+    folderName = folderName,
+    tags = tags,
+    createdAt = createdAt,
+    updatedAt = updatedAt,
+    fields = fields.map { ItemField(it.key, it.label, it.value) },
+    secrets = secrets.map { SecretSlot(it.key, it.label, it.filled) },
+    hasTotp = hasTotp,
+)
+
+internal inline fun <T> guarded(block: () -> T): T = try {
     block()
 } catch (error: MobileException) {
     throw error.toException()
@@ -206,6 +242,13 @@ private fun MobileException.toKind(): VaultErrorKind = when (this) {
     is MobileException.ItemNotFound -> VaultErrorKind.ItemNotFound
     is MobileException.ReleaseRefused -> VaultErrorKind.ReleaseRefused
     is MobileException.TooManyPendingReleases -> VaultErrorKind.TooManyPendingReleases
+    is MobileException.PresenceRequired -> VaultErrorKind.PresenceRequired
+    is MobileException.PresenceCooldown -> VaultErrorKind.PresenceCooldown
+    is MobileException.PasswordIncorrect -> VaultErrorKind.PasswordIncorrect
+    is MobileException.WrongKind -> VaultErrorKind.WrongKind
+    is MobileException.UnknownSlot -> VaultErrorKind.UnknownSlot
+    is MobileException.EmptySlot -> VaultErrorKind.EmptySlot
+    is MobileException.CodeUnavailable -> VaultErrorKind.CodeUnavailable
     is MobileException.Internal -> VaultErrorKind.Internal
     is MobileException.RevisionConflict -> VaultErrorKind.RevisionConflict
     is MobileException.IdTaken -> VaultErrorKind.IdTaken

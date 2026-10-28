@@ -185,6 +185,42 @@ fun SettingsLarge() {
 
 @Preview
 @Composable
+fun GeneratorLight() {
+    PreviewGallery(PreviewScreen.Generator, dark = false, fontScale = 1f)
+}
+
+@Preview
+@Composable
+fun GeneratorDark() {
+    PreviewGallery(PreviewScreen.Generator, dark = true, fontScale = 1f)
+}
+
+@Preview
+@Composable
+fun GeneratorLarge() {
+    PreviewGallery(PreviewScreen.Generator, dark = false, fontScale = 2f)
+}
+
+@Preview
+@Composable
+fun GeneratorPassphraseLight() {
+    PreviewGallery(PreviewScreen.GeneratorPassphrase, dark = false, fontScale = 1f)
+}
+
+@Preview
+@Composable
+fun GeneratorPassphraseDark() {
+    PreviewGallery(PreviewScreen.GeneratorPassphrase, dark = true, fontScale = 1f)
+}
+
+@Preview
+@Composable
+fun GeneratorPassphraseLarge() {
+    PreviewGallery(PreviewScreen.GeneratorPassphrase, dark = false, fontScale = 2f)
+}
+
+@Preview
+@Composable
 fun FillUnlockLight() {
     PreviewGallery(PreviewScreen.FillUnlock, dark = false, fontScale = 1f)
 }
@@ -253,4 +289,94 @@ fun FillRefusedDark() {
 @Composable
 fun FillRefusedLarge() {
     PreviewGallery(PreviewScreen.FillRefused, dark = false, fontScale = 2f)
+}
+
+@Preview
+@Composable
+fun DetailLoginLight() {
+    PreviewGallery(PreviewScreen.DetailLogin, dark = false, fontScale = 1f)
+}
+
+@Preview
+@Composable
+fun DetailLoginDark() {
+    PreviewGallery(PreviewScreen.DetailLogin, dark = true, fontScale = 1f)
+}
+
+@Preview
+@Composable
+fun DetailLoginLarge() {
+    PreviewGallery(PreviewScreen.DetailLogin, dark = false, fontScale = 2f)
+}
+
+@Preview
+@Composable
+fun DetailCardLight() {
+    PreviewGallery(PreviewScreen.DetailCard, dark = false, fontScale = 1f)
+}
+
+@Preview
+@Composable
+fun DetailCardDark() {
+    PreviewGallery(PreviewScreen.DetailCard, dark = true, fontScale = 1f)
+}
+
+@Preview
+@Composable
+fun DetailCardLarge() {
+    PreviewGallery(PreviewScreen.DetailCard, dark = false, fontScale = 2f)
+}
+
+@Preview
+@Composable
+fun DetailSshKeyLight() {
+    PreviewGallery(PreviewScreen.DetailSshKey, dark = false, fontScale = 1f)
+}
+
+@Preview
+@Composable
+fun DetailSshKeyDark() {
+    PreviewGallery(PreviewScreen.DetailSshKey, dark = true, fontScale = 1f)
+}
+
+@Preview
+@Composable
+fun DetailSshKeyLarge() {
+    PreviewGallery(PreviewScreen.DetailSshKey, dark = false, fontScale = 2f)
+}
+
+@Preview
+@Composable
+fun DetailCustomRecordLight() {
+    PreviewGallery(PreviewScreen.DetailCustomRecord, dark = false, fontScale = 1f)
+}
+
+@Preview
+@Composable
+fun DetailCustomRecordDark() {
+    PreviewGallery(PreviewScreen.DetailCustomRecord, dark = true, fontScale = 1f)
+}
+
+@Preview
+@Composable
+fun DetailCustomRecordLarge() {
+    PreviewGallery(PreviewScreen.DetailCustomRecord, dark = false, fontScale = 2f)
+}
+
+@Preview
+@Composable
+fun GrantPromptLight() {
+    PreviewGallery(PreviewScreen.GrantPrompt, dark = false, fontScale = 1f)
+}
+
+@Preview
+@Composable
+fun GrantPromptDark() {
+    PreviewGallery(PreviewScreen.GrantPrompt, dark = true, fontScale = 1f)
+}
+
+@Preview
+@Composable
+fun GrantPromptLarge() {
+    PreviewGallery(PreviewScreen.GrantPrompt, dark = false, fontScale = 2f)
 }

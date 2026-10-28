@@ -18,6 +18,10 @@ class FakeVaultEngine : VaultEngine {
         ItemSummary("9", ItemKind.Document, "Example permit", "Residence card", false, null),
         ItemSummary("10", ItemKind.CustomRecord, "Example locker", "", false, null),
     )
+    var details = mapOf<String, ItemDetail>()
+    var secrets = mapOf<Pair<String, String>, ByteArray>()
+    var codeList = listOf<CodeSummary>()
+    var currentCodes = mapOf<String, CurrentCode>()
     var onUnlock: (() -> Unit)? = null
     val sessions = mutableListOf<FakeSession>()
     val imports = mutableListOf<ImportCall>()
@@ -40,7 +44,14 @@ class FakeVaultEngine : VaultEngine {
         if (!masterPassword.contentEquals(correctPassword)) {
             throw VaultException(VaultErrorKind.UnlockFailed)
         }
-        return FakeSession(logins, items).also { sessions.add(it) }
+        return FakeSession(logins, items).also {
+            it.masterPassword = correctPassword.copyOf()
+            it.details = details
+            it.secrets = secrets
+            it.codeList = codeList
+            it.currentCodes = currentCodes
+            sessions.add(it)
+        }
     }
 }
 
@@ -82,6 +93,20 @@ class FakeSession(
     var onBegin: (() -> Unit)? = null
     var onRedeem: (() -> Unit)? = null
     private var counter = 0
+    var masterPassword = ByteArray(0)
+    var details = mapOf<String, ItemDetail>()
+    var secrets = mapOf<Pair<String, String>, ByteArray>()
+    var codeList = listOf<CodeSummary>()
+    var currentCodes = mapOf<String, CurrentCode>()
+    var presenceGranted = false
+    var grantFailure: VaultErrorKind? = null
+    val grantedWith = mutableListOf<ByteArray>()
+    val grantCalls = mutableListOf<ByteArray>()
+    val revealCalls = mutableListOf<Triple<String, ItemKind, String>>()
+    val revealedArrays = mutableListOf<ByteArray>()
+    val currentCodeCalls = mutableListOf<String>()
+    var codesCalls = 0
+    var detailCalls = 0
 
     override fun isLocked() = locked
     override fun vaultName() = "Example vault"
@@ -311,6 +336,43 @@ class FakeSession(
         }
         bump(id)
         return store[at]
+    }
+
+    override fun itemDetail(id: String): ItemDetail {
+        check(!locked && !closed)
+        detailCalls += 1
+        return details[id] ?: throw VaultException(VaultErrorKind.ItemNotFound)
+    }
+
+    override fun grantPresence(masterPassword: ByteArray) {
+        check(!locked && !closed)
+        grantCalls.add(masterPassword)
+        grantedWith.add(masterPassword.copyOf())
+        grantFailure?.let { throw VaultException(it) }
+        if (!masterPassword.contentEquals(this.masterPassword)) {
+            throw VaultException(VaultErrorKind.PasswordIncorrect)
+        }
+        presenceGranted = true
+    }
+
+    override fun revealField(id: String, kind: ItemKind, key: String): ByteArray {
+        check(!locked && !closed)
+        revealCalls.add(Triple(id, kind, key))
+        if (!presenceGranted) throw VaultException(VaultErrorKind.PresenceRequired)
+        val stored = secrets[id to key] ?: throw VaultException(VaultErrorKind.UnknownSlot)
+        return stored.copyOf().also { revealedArrays.add(it) }
+    }
+
+    override fun codes(): List<CodeSummary> {
+        check(!locked && !closed)
+        codesCalls += 1
+        return codeList
+    }
+
+    override fun currentCode(id: String): CurrentCode {
+        check(!locked && !closed)
+        currentCodeCalls.add(id)
+        return currentCodes[id] ?: throw VaultException(VaultErrorKind.CodeUnavailable)
     }
 
     override fun beginRelease(itemId: String, target: FillTarget): String {
