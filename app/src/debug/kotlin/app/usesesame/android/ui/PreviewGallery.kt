@@ -11,7 +11,11 @@ import app.usesesame.android.autofill.RefusalReason
 import app.usesesame.android.generator.PassphraseOptions
 import app.usesesame.android.generator.PasswordOptions
 import app.usesesame.android.theme.SesameTheme
+import app.usesesame.android.vault.CurrentCode
+import app.usesesame.android.vault.ItemDetail
+import app.usesesame.android.vault.ItemField
 import app.usesesame.android.vault.ItemKind
+import app.usesesame.android.vault.SecretSlot
 import app.usesesame.android.vault.ItemSummary
 import app.usesesame.android.vault.LoginSummary
 import app.usesesame.android.vault.VaultErrorKind
@@ -26,6 +30,11 @@ enum class PreviewScreen {
     VaultKind,
     VaultNoResults,
     Codes,
+    DetailLogin,
+    DetailCard,
+    DetailSshKey,
+    DetailCustomRecord,
+    GrantPrompt,
     Settings,
     Generator,
     GeneratorPassphrase,
@@ -57,6 +66,104 @@ private val previewItems = listOf(
 private val previewHome = VaultContent.Home(
     favourites = previewItems.filter { it.favourite },
     recent = previewItems.filter { it.lastUsedAt != null }.sortedByDescending { it.lastUsedAt },
+)
+
+private fun previewDetail(
+    kind: ItemKind,
+    title: String,
+    fields: List<ItemField>,
+    secrets: List<SecretSlot>,
+    folderName: String? = "Travel desk",
+    tags: List<String> = emptyList(),
+    hasTotp: Boolean = false,
+) = ItemDetail(
+    id = "preview",
+    kind = kind,
+    revision = 1u,
+    title = title,
+    favourite = false,
+    folderId = folderName?.let { "folder" },
+    folderName = folderName,
+    tags = tags,
+    createdAt = 0UL,
+    updatedAt = 0UL,
+    fields = fields,
+    secrets = secrets,
+    hasTotp = hasTotp,
+)
+
+private fun detailField(key: String, value: String, label: String = "") = ItemField(key, label, value)
+
+private fun detailSlot(key: String, label: String = "") = SecretSlot(key, label, true)
+
+private val previewLoginDetail = previewDetail(
+    kind = ItemKind.Login,
+    title = "Example mail",
+    fields = listOf(
+        detailField("username", "river.otter"),
+        detailField("email", "river@mailbox.example.test"),
+        detailField("url", "https://mail.example.test"),
+        detailField("recoveryEmail", "backup@mailbox.example.test"),
+        detailField("backupCodeCount", "8"),
+        detailField("notes", "Fictional notes about this login."),
+    ),
+    secrets = listOf(detailSlot("password"), detailSlot("backupCodes")),
+    tags = listOf("daily", "shared"),
+    hasTotp = true,
+)
+
+private val previewCardDetail = previewDetail(
+    kind = ItemKind.Card,
+    title = "Example card",
+    fields = listOf(
+        detailField("cardholderName", "River Otter"),
+        detailField("expiryMonth", "04"),
+        detailField("expiryYear", "29"),
+        detailField("brand", "Fictional Visa"),
+    ),
+    secrets = listOf(detailSlot("number"), detailSlot("securityCode")),
+    folderName = null,
+)
+
+private val previewSshDetail = previewDetail(
+    kind = ItemKind.SshKey,
+    title = "Example server",
+    fields = listOf(
+        detailField("keyType", "ed25519"),
+        detailField("publicKey", "ssh-ed25519 AAAAexamplekey river@example.test"),
+    ),
+    secrets = listOf(detailSlot("privateKey"), detailSlot("passphrase")),
+)
+
+private val previewCustomDetail = previewDetail(
+    kind = ItemKind.CustomRecord,
+    title = "Example locker",
+    fields = listOf(
+        detailField("field:0", "Row 4", "Locker row"),
+        detailField("notes", "Fictional combination notes."),
+    ),
+    secrets = listOf(detailSlot("field:1", "Spare code")),
+)
+
+private fun previewDetailUi(
+    detail: ItemDetail,
+    revealed: Map<String, String> = emptyMap(),
+    code: CurrentCode? = null,
+    notice: String? = null,
+) = DetailUi(
+    content = DetailContent.Loaded(detail, DetailLayouts.of(detail)),
+    revealed = revealed,
+    code = code,
+    codeUnavailable = false,
+    notice = notice,
+    failure = null,
+)
+
+private val previewDetailActions = DetailActions({}, {}, {}, {}, { _, _ -> }, {})
+
+private val previewCodeRows = listOf(
+    CodeRow("1", "Example bank", "river.otter", CurrentCode("482913", 21, 30)),
+    CodeRow("2", "Example mail", "river@mailbox.example.test", CurrentCode("075318", 4, 30)),
 )
 
 @Composable
@@ -122,7 +229,48 @@ fun PreviewGallery(screen: PreviewScreen, dark: Boolean = false, fontScale: Floa
                 PreviewScreen.VaultNoResults -> PreviewFrame(Destination.Vault) {
                     VaultScreen("Example vault", noResults, ItemKind.Card, VaultContent.Items(emptyList(), true), {}, {})
                 }
-                PreviewScreen.Codes -> PreviewFrame(Destination.Codes) { CodesScreen() }
+                PreviewScreen.Codes -> PreviewFrame(Destination.Codes) {
+                    CodesScreen(CodesContent.Loaded(previewCodeRows), null) {}
+                }
+                PreviewScreen.DetailLogin -> PreviewFrame(Destination.Vault) {
+                    ItemDetailScreen(
+                        previewDetailUi(
+                            previewLoginDetail,
+                            code = CurrentCode("482913", 21, 30),
+                            notice = Copy.copied("Username"),
+                        ),
+                        previewDetailActions,
+                    )
+                }
+                PreviewScreen.DetailCard -> PreviewFrame(Destination.Vault) {
+                    ItemDetailScreen(
+                        previewDetailUi(previewCardDetail, mapOf("number" to "4000 0000 0000 0002")),
+                        previewDetailActions,
+                    )
+                }
+                PreviewScreen.DetailSshKey -> PreviewFrame(Destination.Vault) {
+                    ItemDetailScreen(
+                        previewDetailUi(
+                            previewSshDetail,
+                            mapOf("privateKey" to "-----BEGIN EXAMPLE KEY-----\nZXhhbXBsZQ==\n-----END EXAMPLE KEY-----"),
+                        ),
+                        previewDetailActions,
+                    )
+                }
+                PreviewScreen.DetailCustomRecord -> PreviewFrame(Destination.Vault) {
+                    ItemDetailScreen(previewDetailUi(previewCustomDetail), previewDetailActions)
+                }
+                PreviewScreen.GrantPrompt -> PasswordScreen(
+                    title = Copy.PRESENCE_TITLE,
+                    body = Copy.presenceBody("Password"),
+                    actionLabel = Copy.PRESENCE_CONFIRM,
+                    password = password,
+                    error = Copy.errorMessage(VaultErrorKind.PasswordIncorrect),
+                    busy = false,
+                    onAction = {},
+                    secondaryLabel = Copy.CANCEL,
+                    onSecondary = {},
+                )
                 PreviewScreen.Settings -> PreviewFrame(Destination.Settings) {
                     SettingsScreen(autofillSelected = false, onLock = {}, onOpenAutofillSettings = {})
                 }

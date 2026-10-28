@@ -11,7 +11,7 @@ fn the_residue_watcher_needs_linux_with_glibc() {
 mod residue {
     use std::path::PathBuf;
 
-    use crate::common::{release_unwiped_copy, watched};
+    use crate::common::{one_test_at_a_time, release_unwiped_copy, watched};
     use sesame_mobile::fixtures::{build_fixture_vault, FIXTURE_PASSWORD};
     use sesame_mobile::{import_vault, VaultSession};
 
@@ -40,6 +40,7 @@ mod residue {
 
     #[test]
     fn no_freed_block_holds_a_password_after_unlock_or_import() {
+        let _serial = one_test_at_a_time();
         let directory = Directory(std::env::temp_dir().join(format!(
         "sesame-mobile-wipe-{}-{}",
         std::process::id(),
@@ -108,5 +109,71 @@ mod residue {
         });
         assert!(result.is_err());
         assert!(!saw, "an oversized password was left in a freed block");
+    }
+
+    #[test]
+    fn no_freed_block_holds_a_password_after_a_presence_grant() {
+        let _serial = one_test_at_a_time();
+        let directory = Directory(std::env::temp_dir().join(format!(
+            "sesame-mobile-presence-wipe-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map_or(0, |elapsed| elapsed.as_nanos())
+        )));
+        std::fs::create_dir_all(&directory.0).expect("test directory");
+        let vault_path = directory.0.join("vault.sesame");
+        build_fixture_vault(&vault_path, 2).expect("fixture vault");
+        let vault_text = vault_path.to_string_lossy().into_owned();
+
+        let (_, saw) = watched(&needles(), || release_unwiped_copy(WRONG_PASSWORD));
+        assert!(saw, "the detector must flag an unwiped password");
+
+        let session =
+            VaultSession::unlock(vault_text, FIXTURE_PASSWORD.as_bytes().to_vec()).expect("unlock");
+
+        let (result, saw) = watched(&needles(), || {
+            session.grant_presence(FIXTURE_PASSWORD.as_bytes().to_vec())
+        });
+        assert!(result.is_ok());
+        assert!(
+            !saw,
+            "a granted presence left the password in a freed block"
+        );
+
+        let (result, saw) = watched(&needles(), || {
+            session.grant_presence(WRONG_PASSWORD.to_vec())
+        });
+        assert!(result.is_err());
+        assert!(!saw, "a wrong password was left in a freed block");
+
+        let mut not_utf8 = FIXTURE_PASSWORD.as_bytes().to_vec();
+        not_utf8.push(0xff);
+        let (result, saw) = watched(&needles(), || session.grant_presence(not_utf8));
+        assert!(result.is_err());
+        assert!(!saw, "a rejected password was left in a freed block");
+
+        let (result, saw) = watched(&needles(), || session.grant_presence(oversized_password()));
+        assert!(result.is_err());
+        assert!(!saw, "an oversized password was left in a freed block");
+
+        let (result, saw) = watched(&needles(), || {
+            session.grant_presence(FIXTURE_PASSWORD.as_bytes().to_vec())
+        });
+        assert!(result.is_err());
+        assert!(
+            !saw,
+            "a password refused during the cooldown was left in a freed block"
+        );
+
+        session.lock();
+        let (result, saw) = watched(&needles(), || {
+            session.grant_presence(FIXTURE_PASSWORD.as_bytes().to_vec())
+        });
+        assert!(result.is_err());
+        assert!(
+            !saw,
+            "a password refused by a locked session was left in a freed block"
+        );
     }
 }

@@ -315,7 +315,7 @@ impl IndexedItem {
     }
 }
 
-fn kind_of(item: &TaggedItem) -> ItemKind {
+pub(crate) fn kind_of(item: &TaggedItem) -> ItemKind {
     match item {
         TaggedItem::Login(_) => ItemKind::Login,
         TaggedItem::Identity(_) => ItemKind::Identity,

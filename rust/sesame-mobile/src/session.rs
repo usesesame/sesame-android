@@ -8,8 +8,11 @@ use sesame_core::types::TaggedItem;
 use sesame_core::{fill_secret, UnlockedVault};
 use zeroize::Zeroizing;
 
+use crate::codes::{self, CodeSummary, CurrentCode};
+use crate::detail::{self, ItemDetail};
 use crate::error::MobileError;
 use crate::password::password_text;
+use crate::presence::{verify_master_password, Presence};
 use crate::search::{Home, ItemKind, ItemSummary, SearchIndex};
 use crate::site::site_of;
 use crate::target::{CanonicalTarget, FillTarget};
@@ -46,6 +49,7 @@ pub(crate) struct SessionCore {
     index: Option<SearchIndex>,
     epoch: u64,
     pending: HashMap<String, PendingRelease>,
+    presence: Presence,
 }
 
 fn new_ticket() -> Result<String, MobileError> {
@@ -79,13 +83,24 @@ pub(crate) fn open_vault(
 
 impl SessionCore {
     pub(crate) fn open(path: &str, master_password: &[u8]) -> Result<Self, MobileError> {
+        Self::open_at(Instant::now(), path, master_password)
+    }
+
+    pub(crate) fn open_at(
+        now: Instant,
+        path: &str,
+        master_password: &[u8],
+    ) -> Result<Self, MobileError> {
         let vault = open_vault(&PathBuf::from(path), master_password)?;
         let index = SearchIndex::from_vault(&vault)?;
+        let mut presence = Presence::default();
+        presence.grant(now, FIRST_EPOCH)?;
         Ok(Self {
             vault: Some(vault),
             index: Some(index),
             epoch: FIRST_EPOCH,
             pending: HashMap::new(),
+            presence,
         })
     }
 
@@ -206,11 +221,59 @@ impl SessionCore {
         self.pending.remove(ticket);
     }
 
+    pub(crate) fn item_detail(&self, id: &str) -> Result<ItemDetail, MobileError> {
+        detail::item_detail(self.vault()?, id)
+    }
+
+    pub(crate) fn grant_presence(
+        &mut self,
+        now: Instant,
+        master_password: &[u8],
+    ) -> Result<(), MobileError> {
+        let vault = self.vault.as_ref().ok_or(MobileError::Locked)?;
+        self.presence.ensure_not_cooling(now)?;
+        let verified =
+            password_text(master_password).and_then(|secret| verify_master_password(vault, secret));
+        if matches!(verified, Ok(true)) {
+            return self.presence.grant(now, self.epoch);
+        }
+        self.presence.record_failure(now)?;
+        Err(match verified {
+            Ok(_) => MobileError::PasswordIncorrect,
+            Err(error) => error,
+        })
+    }
+
+    pub(crate) fn reveal_field(
+        &self,
+        now: Instant,
+        id: &str,
+        kind: ItemKind,
+        key: &str,
+    ) -> Result<Vec<u8>, MobileError> {
+        let vault = self.vault()?;
+        self.presence.require(now, self.epoch)?;
+        detail::reveal(vault, id, kind, key)
+    }
+
+    pub(crate) fn codes(&self) -> Result<Vec<CodeSummary>, MobileError> {
+        codes::codes(self.vault()?)
+    }
+
+    pub(crate) fn current_code(&self, id: &str) -> Result<CurrentCode, MobileError> {
+        codes::current_code(self.vault()?, id)
+    }
+
+    pub(crate) fn advance_epoch(&mut self) {
+        self.epoch = self.epoch.wrapping_add(1);
+        self.pending.clear();
+        self.presence.revoke();
+    }
+
     pub(crate) fn lock(&mut self) {
         self.vault = None;
         self.index = None;
-        self.epoch = self.epoch.wrapping_add(1);
-        self.pending.clear();
+        self.advance_epoch();
     }
 }
 
@@ -269,6 +332,32 @@ impl VaultSession {
         self.with_core(|core| core.search(&query, kind, limit))
     }
 
+    pub fn item_detail(&self, id: String) -> Result<ItemDetail, MobileError> {
+        self.with_core(|core| core.item_detail(&id))
+    }
+
+    pub fn grant_presence(&self, master_password: Vec<u8>) -> Result<(), MobileError> {
+        let master_password = Zeroizing::new(master_password);
+        self.with_core(|core| core.grant_presence(Instant::now(), &master_password))
+    }
+
+    pub fn reveal_field(
+        &self,
+        id: String,
+        kind: ItemKind,
+        key: String,
+    ) -> Result<Vec<u8>, MobileError> {
+        self.with_core(|core| core.reveal_field(Instant::now(), &id, kind, &key))
+    }
+
+    pub fn codes(&self) -> Result<Vec<CodeSummary>, MobileError> {
+        self.with_core(|core| core.codes())
+    }
+
+    pub fn current_code(&self, id: String) -> Result<CurrentCode, MobileError> {
+        self.with_core(|core| core.current_code(&id))
+    }
+
     pub fn begin_release(
         &self,
         item_id: String,
@@ -296,5 +385,7 @@ impl VaultSession {
     }
 }
 
+#[cfg(test)]
+mod reveal_tests;
 #[cfg(test)]
 mod tests;

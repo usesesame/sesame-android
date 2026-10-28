@@ -3,12 +3,15 @@
     deny(clippy::unwrap_used, clippy::expect_used, clippy::panic)
 )]
 
+mod codes;
+mod detail;
 mod error;
 #[cfg(any(test, feature = "fixtures"))]
 pub mod fixtures;
 mod generator;
 mod import;
 mod password;
+mod presence;
 mod search;
 mod session;
 mod site;
@@ -17,6 +20,8 @@ mod target;
 mod test_support;
 mod zeroing_allocator;
 
+pub use codes::{CodeSummary, CurrentCode};
+pub use detail::{ItemDetail, ItemField, SecretSlot};
 pub use error::MobileError;
 pub use generator::{
     generate_passphrase, generate_password, passphrase_entropy_bits, password_entropy_bits,

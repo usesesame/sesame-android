@@ -52,6 +52,22 @@ mod residue {
             target: RustBuffer,
             status: &mut RustCallStatus,
         ) -> RustBuffer;
+        fn uniffi_sesame_mobile_fn_method_vaultsession_grant_presence(
+            handle: Handle,
+            master_password: RustBuffer,
+            status: &mut RustCallStatus,
+        );
+        fn uniffi_sesame_mobile_fn_method_vaultsession_reveal_field(
+            handle: Handle,
+            id: RustBuffer,
+            kind: RustBuffer,
+            key: RustBuffer,
+            status: &mut RustCallStatus,
+        ) -> RustBuffer;
+        fn uniffi_sesame_mobile_fn_method_vaultsession_lock(
+            handle: Handle,
+            status: &mut RustCallStatus,
+        );
         fn uniffi_sesame_mobile_fn_clone_vaultsession(
             handle: Handle,
             status: &mut RustCallStatus,
@@ -197,6 +213,42 @@ mod residue {
         contents_and_free(released)
     }
 
+    fn grant_presence_through_ffi(handle: &Handle, password: &[u8]) -> Result<(), ()> {
+        let mut status = RustCallStatus::default();
+        unsafe {
+            uniffi_sesame_mobile_fn_method_vaultsession_grant_presence(
+                cloned(handle),
+                lowered_byte_array(password),
+                &mut status,
+            )
+        };
+        finish(status, ())
+    }
+
+    fn reveal_through_ffi(handle: &Handle, item_id: &str, key: &str) -> Result<Vec<u8>, ()> {
+        const LOGIN_KIND: i32 = 1;
+        let mut status = RustCallStatus::default();
+        let revealed = unsafe {
+            uniffi_sesame_mobile_fn_method_vaultsession_reveal_field(
+                cloned(handle),
+                lowered_string(item_id),
+                lowered(&LOGIN_KIND.to_be_bytes()),
+                lowered_string(key),
+                &mut status,
+            )
+        };
+        let revealed = finish(status, revealed)?;
+        let encoded = contents_and_free(revealed);
+        let length = i32::from_be_bytes(encoded[..4].try_into().expect("length")) as usize;
+        Ok(encoded[4..4 + length].to_vec())
+    }
+
+    fn lock_through_ffi(handle: &Handle) {
+        let mut status = RustCallStatus::default();
+        unsafe { uniffi_sesame_mobile_fn_method_vaultsession_lock(cloned(handle), &mut status) };
+        assert_eq!(status.code, RustCallStatusCode::Success);
+    }
+
     fn released_login_fields(encoded: &[u8]) -> (Vec<u8>, Vec<u8>) {
         let username_length = i32::from_be_bytes(encoded[..4].try_into().expect("length")) as usize;
         let username = encoded[4..4 + username_length].to_vec();
@@ -322,5 +374,59 @@ mod residue {
             !saw,
             "redeem through the RustBuffer path left the released password in a freed block"
         );
+    }
+
+    #[test]
+    fn presence_and_reveal_through_the_rustbuffer_path_leave_no_secret_in_freed_blocks() {
+        let _serial = one_test_at_a_time();
+        let directory = Directory::new();
+        let vault_path = directory.path_text("vault.sesame");
+        build_fixture_vault(std::path::Path::new(&vault_path), 2).expect("fixture vault");
+        let handle = unlock_through_ffi(&vault_path, FIXTURE_PASSWORD.as_bytes()).expect("unlock");
+        let needles: [&[u8]; 3] = [
+            FIXTURE_PASSWORD.as_bytes(),
+            WRONG_PASSWORD,
+            FIXTURE_FIRST_PASSWORD.as_bytes(),
+        ];
+
+        let (result, saw) = watched(&needles, || {
+            reveal_through_ffi(&handle, &fixture_login_id(1), "password")
+        });
+        assert_eq!(result, Ok(FIXTURE_FIRST_PASSWORD.as_bytes().to_vec()));
+        assert!(
+            !saw,
+            "reveal through the RustBuffer path left the secret in a freed block"
+        );
+
+        let (result, saw) = watched(&needles, || {
+            grant_presence_through_ffi(&handle, FIXTURE_PASSWORD.as_bytes())
+        });
+        assert_eq!(result, Ok(()));
+        assert!(
+            !saw,
+            "a granted presence through the RustBuffer path left the password in a freed block"
+        );
+
+        let (result, saw) = watched(&needles, || {
+            grant_presence_through_ffi(&handle, WRONG_PASSWORD)
+        });
+        assert_eq!(result, Err(()));
+        assert!(
+            !saw,
+            "a wrong password through the RustBuffer path left the password in a freed block"
+        );
+
+        lock_through_ffi(&handle);
+        let (result, saw) = watched(&needles, || {
+            grant_presence_through_ffi(&handle, FIXTURE_PASSWORD.as_bytes())
+        });
+        assert_eq!(result, Err(()));
+        assert!(!saw, "a locked session left the password in a freed block");
+        let (result, saw) = watched(&needles, || {
+            reveal_through_ffi(&handle, &fixture_login_id(1), "password")
+        });
+        assert_eq!(result, Err(()));
+        assert!(!saw);
+        free_session(handle);
     }
 }
