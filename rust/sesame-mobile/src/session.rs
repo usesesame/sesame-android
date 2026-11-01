@@ -130,12 +130,16 @@ impl SessionCore {
 
     pub(crate) fn resume_recovery_setup(&mut self) -> Result<Vec<u8>, MobileError> {
         let vault = self.vault.as_mut().ok_or(MobileError::Locked)?;
-        setup::resume(vault)
+        let kit = setup::resume(vault)?;
+        self.advance_epoch();
+        Ok(kit)
     }
 
     pub(crate) fn complete_recovery_setup(&mut self, kit: &[u8]) -> Result<(), MobileError> {
         let vault = self.vault.as_mut().ok_or(MobileError::Locked)?;
-        setup::complete(vault, kit)
+        setup::complete(vault, kit)?;
+        self.advance_epoch();
+        Ok(())
     }
 
     pub(crate) fn vault_name(&self) -> Result<String, MobileError> {
@@ -462,5 +466,7 @@ impl VaultSession {
 
 #[cfg(test)]
 mod reveal_tests;
+#[cfg(test)]
+mod setup_tests;
 #[cfg(test)]
 mod tests;
