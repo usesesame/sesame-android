@@ -3,7 +3,8 @@ use std::fmt;
 use sesame_core::storage::MAX_ITEM_TAG_LENGTH;
 use sesame_core::VAULT_SIZE_LIMIT_MESSAGE;
 
-use crate::setup::PolicyRule;
+use crate::health::PolicyRule;
+use crate::setup::policy_message;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, uniffi::Enum)]
 pub enum ValidationReason {
@@ -77,7 +78,7 @@ impl fmt::Display for MobileError {
             Self::EmptySlot => "Nothing is saved in that field for this item.",
             Self::CodeUnavailable => "That login has no verification code.",
             Self::DestinationExists => "A vault already exists in that place.",
-            Self::PolicyFailed { rule } => rule.message(),
+            Self::PolicyFailed { rule } => policy_message(*rule),
             Self::WrongRecoveryKit => "That recovery kit is not correct.",
             Self::SetupAlreadyComplete => "This vault has already finished recovery setup.",
             Self::SetupNotResumable => "This unfinished vault cannot restart setup.",

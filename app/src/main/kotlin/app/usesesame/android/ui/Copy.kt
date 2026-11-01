@@ -139,7 +139,7 @@ object Copy {
         PolicyRule.TooShort -> "Use a master password with at least 12 characters."
         PolicyRule.KnownPattern ->
             "That master password follows a pattern attackers try first. Choose another one, or use a generated passphrase."
-        PolicyRule.TooEasy ->
+        PolicyRule.TooWeak ->
             "That master password is too easy to guess. Add more words or characters, or use a generated passphrase."
     }
 

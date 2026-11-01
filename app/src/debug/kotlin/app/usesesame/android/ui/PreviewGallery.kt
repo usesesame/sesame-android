@@ -12,6 +12,11 @@ import app.usesesame.android.generator.PassphraseOptions
 import app.usesesame.android.generator.PasswordOptions
 import app.usesesame.android.theme.SesameTheme
 import app.usesesame.android.vault.CurrentCode
+import app.usesesame.android.vault.FindingKind
+import app.usesesame.android.vault.HealthCategory
+import app.usesesame.android.vault.HealthItem
+import app.usesesame.android.vault.HealthReport
+import app.usesesame.android.vault.ReuseGroup
 import app.usesesame.android.vault.ItemDetail
 import app.usesesame.android.vault.ItemField
 import app.usesesame.android.vault.ItemKind
@@ -44,6 +49,7 @@ enum class PreviewScreen {
     DetailCustomRecord,
     GrantPrompt,
     Settings,
+    Health,
     Generator,
     GeneratorPassphrase,
     FillUnlock,
@@ -176,6 +182,39 @@ private val previewCodeRows = listOf(
     CodeRow("2", "Example mail", "river@mailbox.example.test", CurrentCode("075318", 4, 30)),
 )
 
+private val previewHealth = HealthReport(
+    loginCount = 12,
+    cleanCount = 6,
+    categories = listOf(
+        HealthCategory(
+            FindingKind.Reused,
+            3,
+            listOf(
+                HealthItem("1", "Example mail", "river.otter@example.test", listOf(FindingKind.Reused)),
+                HealthItem("2", "Example shop", "otter.river", listOf(FindingKind.Reused)),
+                HealthItem("3", "Example forum", "river", listOf(FindingKind.Reused, FindingKind.Old)),
+            ),
+        ),
+        HealthCategory(FindingKind.CompromisedPattern, 0, emptyList()),
+        HealthCategory(
+            FindingKind.Weak,
+            1,
+            listOf(HealthItem("4", "Example router login", "admin", listOf(FindingKind.Weak, FindingKind.Common))),
+        ),
+        HealthCategory(
+            FindingKind.Common,
+            1,
+            listOf(HealthItem("4", "Example router login", "admin", listOf(FindingKind.Weak, FindingKind.Common))),
+        ),
+        HealthCategory(
+            FindingKind.Old,
+            1,
+            listOf(HealthItem("3", "Example forum", "river", listOf(FindingKind.Reused, FindingKind.Old))),
+        ),
+    ),
+    reuseGroups = listOf(ReuseGroup(1, listOf("1", "2", "3"))),
+)
+
 @Composable
 fun PreviewGallery(screen: PreviewScreen, dark: Boolean = false, fontScale: Float = 1f) {
     val density = LocalDensity.current
@@ -203,7 +242,7 @@ fun PreviewGallery(screen: PreviewScreen, dark: Boolean = false, fontScale: Floa
                     name = setupName,
                     password = password,
                     confirmation = confirmation,
-                    problem = SetupProblem.Policy(PolicyRule.TooEasy),
+                    problem = SetupProblem.Policy(PolicyRule.TooWeak),
                     busy = false,
                     onCreate = {},
                     onCancel = {},
@@ -321,6 +360,13 @@ fun PreviewGallery(screen: PreviewScreen, dark: Boolean = false, fontScale: Floa
                 )
                 PreviewScreen.Settings -> PreviewFrame(Destination.Settings) {
                     SettingsScreen(autofillSelected = false, onLock = {}, onOpenAutofillSettings = {})
+                }
+                PreviewScreen.Health -> PreviewFrame(Destination.Settings) {
+                    HealthScreen(
+                        content = HealthContent.Loaded(previewHealth, healthLayout(previewHealth)),
+                        onBack = {},
+                        onOpenItem = {},
+                    )
                 }
                 PreviewScreen.Generator -> PreviewFrame(Destination.Vault) {
                     GeneratorScreen(

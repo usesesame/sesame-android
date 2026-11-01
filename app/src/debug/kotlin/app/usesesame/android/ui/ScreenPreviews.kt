@@ -185,6 +185,24 @@ fun SettingsLarge() {
 
 @Preview
 @Composable
+fun HealthLight() {
+    PreviewGallery(PreviewScreen.Health, dark = false, fontScale = 1f)
+}
+
+@Preview
+@Composable
+fun HealthDark() {
+    PreviewGallery(PreviewScreen.Health, dark = true, fontScale = 1f)
+}
+
+@Preview
+@Composable
+fun HealthLarge() {
+    PreviewGallery(PreviewScreen.Health, dark = false, fontScale = 2f)
+}
+
+@Preview
+@Composable
 fun GeneratorLight() {
     PreviewGallery(PreviewScreen.Generator, dark = false, fontScale = 1f)
 }

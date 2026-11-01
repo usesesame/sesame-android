@@ -2,7 +2,6 @@ use std::path::Path;
 use std::sync::Arc;
 
 use sesame_core::api;
-use sesame_core::password_analysis::{check_new_master_password, MIN_MASTER_PASSWORD_CHARACTERS};
 use sesame_core::storage::{
     complete_recovery_setup_for_session, resume_recovery_setup_for_session, write_vault_file,
 };
@@ -10,6 +9,7 @@ use sesame_core::UnlockedVault;
 use zeroize::Zeroizing;
 
 use crate::error::MobileError;
+use crate::health::{policy_for, PolicyRule};
 use crate::import::destination_path;
 use crate::password::password_text;
 use crate::session::{SessionCore, VaultSession};
@@ -17,22 +17,12 @@ use crate::session::{SessionCore, VaultSession};
 const MAX_VAULT_NAME_CHARACTERS: usize = 64;
 const MAX_RECOVERY_KIT_BYTES: usize = 256;
 const WRONG_KIT_MESSAGE: &str = "That recovery kit is not correct.";
-const PATTERN_MESSAGE_MARKER: &str = "pattern attackers try first";
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, uniffi::Enum)]
-pub enum PolicyRule {
-    TooShort,
-    KnownPattern,
-    TooEasy,
-}
-
-impl PolicyRule {
-    pub(crate) fn message(self) -> &'static str {
-        match self {
-            Self::TooShort => "Use a master password with at least 12 characters.",
-            Self::KnownPattern => "That master password follows a pattern attackers try first. Choose another one, or use a generated passphrase.",
-            Self::TooEasy => "That master password is too easy to guess. Add more words or characters, or use a generated passphrase.",
-        }
+pub(crate) fn policy_message(rule: PolicyRule) -> &'static str {
+    match rule {
+        PolicyRule::TooShort => "Use a master password with at least 12 characters.",
+        PolicyRule::KnownPattern => "That master password follows a pattern attackers try first. Choose another one, or use a generated passphrase.",
+        PolicyRule::TooWeak => "That master password is too easy to guess. Add more words or characters, or use a generated passphrase.",
     }
 }
 
@@ -40,17 +30,6 @@ impl PolicyRule {
 pub struct NewVault {
     pub session: Arc<VaultSession>,
     pub recovery_kit: Vec<u8>,
-}
-
-pub(crate) fn failed_rule(password: &str) -> Option<PolicyRule> {
-    match check_new_master_password(password) {
-        Ok(()) => None,
-        Err(_) if password.chars().count() < MIN_MASTER_PASSWORD_CHARACTERS => {
-            Some(PolicyRule::TooShort)
-        }
-        Err(message) if message.contains(PATTERN_MESSAGE_MARKER) => Some(PolicyRule::KnownPattern),
-        Err(_) => Some(PolicyRule::TooEasy),
-    }
 }
 
 fn clean_vault_name(name: &str) -> Result<String, MobileError> {
@@ -84,7 +63,7 @@ fn create(
     if std::fs::symlink_metadata(&path).is_ok() {
         return Err(MobileError::DestinationExists);
     }
-    if let Some(rule) = failed_rule(secret) {
+    if let Some(rule) = policy_for(master_password)?.failed_rule {
         return Err(MobileError::PolicyFailed { rule });
     }
     let (opened, kit) =
@@ -287,7 +266,7 @@ mod tests {
             (b"Short1!x", PolicyRule::TooShort),
             (b"qwertyqwerty-orbit", PolicyRule::KnownPattern),
             (b"passwordpassword", PolicyRule::KnownPattern),
-            (b"kqzjvxmwbpdtn", PolicyRule::TooEasy),
+            (b"kqzjvxmwbpdtn", PolicyRule::TooWeak),
         ];
         for (candidate, expected) in cases {
             let result = create_vault(path.clone(), NAME.to_string(), candidate.to_vec());
@@ -305,14 +284,21 @@ mod tests {
         for (candidate, rule) in [
             ("Short1!x", PolicyRule::TooShort),
             ("qwertyqwerty-orbit", PolicyRule::KnownPattern),
-            ("kqzjvxmwbpdtn", PolicyRule::TooEasy),
+            ("kqzjvxmwbpdtn", PolicyRule::TooWeak),
         ] {
             assert_eq!(
-                check_new_master_password(candidate).err().as_deref(),
-                Some(rule.message())
+                sesame_core::password_analysis::check_new_master_password(candidate)
+                    .err()
+                    .as_deref(),
+                Some(policy_message(rule))
             );
         }
-        assert_eq!(failed_rule(FIXTURE_PASSWORD), None);
+        assert_eq!(
+            policy_for(FIXTURE_PASSWORD.as_bytes())
+                .expect("policy")
+                .failed_rule,
+            None
+        );
     }
 
     #[test]
