@@ -7,6 +7,8 @@ use crate::session::SessionCore;
 use crate::test_support::TestDir;
 use crate::write_support::*;
 
+type Write = (&'static str, fn(&mut SessionCore));
+
 fn reveal_password(core: &SessionCore) -> Result<Vec<u8>, MobileError> {
     core.reveal_field(Instant::now(), LOGIN_ID, ItemKind::Login, "password")
 }
@@ -34,7 +36,7 @@ fn a_commit_ends_a_live_presence_grant() {
 fn every_kind_of_write_ends_a_live_presence_grant() {
     let directory = TestDir::new();
     let mut core = writable_core(&directory);
-    let writes: Vec<(&str, fn(&mut SessionCore))> = vec![
+    let writes: Vec<Write> = vec![
         ("favourite", |core| {
             core.set_favourite(IDENTITY_ID, false).expect("written")
         }),
