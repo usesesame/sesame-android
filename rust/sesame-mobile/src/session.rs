@@ -4,13 +4,15 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 use sesame_core::loader::{Credential, VaultLoader};
-use sesame_core::types::TaggedItem;
+use sesame_core::record_store::OpenedPayload;
+use sesame_core::storage::commit_payload_change;
+use sesame_core::types::{Folder, TaggedItem, VaultPayload};
 use sesame_core::{fill_secret, UnlockedVault};
 use zeroize::Zeroizing;
 
 use crate::codes::{self, CodeSummary, CurrentCode};
 use crate::detail::{self, ItemDetail};
-use crate::error::MobileError;
+use crate::error::{commit_error, MobileError};
 use crate::health::{self, HealthReport};
 use crate::password::password_text;
 use crate::presence::{verify_master_password, Presence};
@@ -137,7 +139,7 @@ impl SessionCore {
         Ok(logins)
     }
 
-    fn index(&self) -> Result<&SearchIndex, MobileError> {
+    pub(crate) fn index(&self) -> Result<&SearchIndex, MobileError> {
         self.index.as_ref().ok_or(MobileError::Locked)
     }
 
@@ -222,6 +224,10 @@ impl SessionCore {
         self.pending.remove(ticket);
     }
 
+    pub(crate) fn folder_list(&self) -> Result<Vec<Folder>, MobileError> {
+        Ok(self.vault()?.snapshot().folders)
+    }
+
     pub(crate) fn item_detail(&self, id: &str) -> Result<ItemDetail, MobileError> {
         detail::item_detail(self.vault()?, id)
     }
@@ -275,6 +281,26 @@ impl SessionCore {
         self.presence.revoke();
     }
 
+    #[cfg(test)]
+    pub(crate) fn epoch(&self) -> u64 {
+        self.epoch
+    }
+
+    pub(crate) fn open_payload(&self) -> Result<OpenedPayload, MobileError> {
+        self.vault()?
+            .open_payload()
+            .map_err(|_| MobileError::Internal)
+    }
+
+    pub(crate) fn commit(&mut self, next_payload: VaultPayload) -> Result<(), MobileError> {
+        let next_index = SearchIndex::from_payload(&next_payload);
+        let vault = self.vault.as_mut().ok_or(MobileError::Locked)?;
+        commit_payload_change(vault, next_payload).map_err(commit_error)?;
+        self.advance_epoch();
+        self.index = Some(next_index);
+        Ok(())
+    }
+
     pub(crate) fn lock(&mut self) {
         self.vault = None;
         self.index = None;
@@ -288,7 +314,7 @@ pub struct VaultSession {
 }
 
 impl VaultSession {
-    fn with_core<T>(
+    pub(crate) fn with_core<T>(
         &self,
         operation: impl FnOnce(&mut SessionCore) -> Result<T, MobileError>,
     ) -> Result<T, MobileError> {

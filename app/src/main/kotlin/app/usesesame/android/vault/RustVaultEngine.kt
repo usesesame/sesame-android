@@ -3,7 +3,12 @@ package app.usesesame.android.vault
 import uniffi.sesame_mobile.InternalException
 import uniffi.sesame_mobile.MobileException
 import uniffi.sesame_mobile.VaultSession
+import uniffi.sesame_mobile.DraftField as RustDraftField
+import uniffi.sesame_mobile.DraftSecret as RustDraftSecret
 import uniffi.sesame_mobile.FillTarget as RustFillTarget
+import uniffi.sesame_mobile.Folder as RustFolder
+import uniffi.sesame_mobile.HistoryEntry as RustHistoryEntry
+import uniffi.sesame_mobile.ItemDraft as RustItemDraft
 import uniffi.sesame_mobile.ItemKind as RustItemKind
 import uniffi.sesame_mobile.ItemDetail as RustItemDetail
 import uniffi.sesame_mobile.ItemSummary as RustItemSummary
@@ -11,6 +16,9 @@ import uniffi.sesame_mobile.FindingKind as RustFindingKind
 import uniffi.sesame_mobile.HealthReport as RustHealthReport
 import uniffi.sesame_mobile.PolicyRule as RustPolicyRule
 import uniffi.sesame_mobile.checkMasterPassword as rustCheckMasterPassword
+import uniffi.sesame_mobile.TrashEntry as RustTrashEntry
+import uniffi.sesame_mobile.ValidationReason as RustValidationReason
+import uniffi.sesame_mobile.VersionOperation as RustVersionOperation
 import uniffi.sesame_mobile.importVault as rustImportVault
 import uniffi.sesame_mobile.passwordStrength as rustPasswordStrength
 
@@ -93,6 +101,56 @@ private class RustSession(private val session: VaultSession) : VaultSessionHandl
 
     override fun cancel(ticket: String) = guarded { session.cancel(ticket) }
 
+    override fun saveItem(draft: ItemDraft): ItemSummary = guarded {
+        try {
+            session.saveItem(draft.toRust()).toDomain()
+        } finally {
+            draft.wipe()
+        }
+    }
+
+    override fun deleteItem(id: String, expectedRevision: UInt) =
+        guarded { session.deleteItem(id, expectedRevision) }
+
+    override fun trash(): List<TrashEntry> = guarded {
+        session.trash().map { it.toDomain() }
+    }
+
+    override fun restoreItem(id: String): ItemSummary = guarded {
+        session.restoreItem(id).toDomain()
+    }
+
+    override fun setFavourite(id: String, value: Boolean) =
+        guarded { session.setFavourite(id, value) }
+
+    override fun folders(): List<Folder> = guarded {
+        session.folders().map { it.toDomain() }
+    }
+
+    override fun createFolder(name: String): Folder = guarded {
+        session.createFolder(name).toDomain()
+    }
+
+    override fun renameFolder(id: String, name: String) =
+        guarded { session.renameFolder(id, name) }
+
+    override fun deleteFolder(id: String) = guarded { session.deleteFolder(id) }
+
+    override fun setItemFolder(id: String, folderId: String?) =
+        guarded { session.setItemFolder(id, folderId) }
+
+    override fun addTag(id: String, tag: String) = guarded { session.addTag(id, tag) }
+
+    override fun removeTag(id: String, tag: String) = guarded { session.removeTag(id, tag) }
+
+    override fun history(id: String): List<HistoryEntry> = guarded {
+        session.history(id).map { it.toDomain() }
+    }
+
+    override fun restoreVersion(id: String, version: String): ItemSummary = guarded {
+        session.restoreVersion(id, version).toDomain()
+    }
+
     override fun lock() = guarded { session.lock() }
 
     override fun close() = session.close()
@@ -156,6 +214,42 @@ private fun RustHealthReport.toDomain() = HealthReport(
 private fun RustItemSummary.toDomain() =
     ItemSummary(id, kind.toDomain(), title, subtitle, favourite, lastUsedAt)
 
+private fun ItemDraft.toRust() = RustItemDraft(
+    id,
+    kind.toRust(),
+    expectedRevision,
+    title,
+    folderId,
+    tags,
+    fields.map { RustDraftField(it.key, it.value) },
+    secrets.map { RustDraftSecret(it.key, it.value) },
+    totp,
+)
+
+private fun RustTrashEntry.toDomain() = TrashEntry(item.toDomain(), deletedAt)
+
+private fun RustFolder.toDomain() = Folder(id, name)
+
+private fun RustHistoryEntry.toDomain() =
+    HistoryEntry(version, capturedAt, operation.toDomain(), changed)
+
+private fun RustVersionOperation.toDomain(): VersionOperation = when (this) {
+    RustVersionOperation.EDIT -> VersionOperation.Edit
+    RustVersionOperation.RESTORE -> VersionOperation.Restore
+}
+
+private fun RustValidationReason.toDomain(): ValidationReason = when (this) {
+    RustValidationReason.REQUIRED -> ValidationReason.Required
+    RustValidationReason.TOO_LONG -> ValidationReason.TooLong
+    RustValidationReason.TOO_MANY -> ValidationReason.TooMany
+    RustValidationReason.INVALID -> ValidationReason.Invalid
+    RustValidationReason.UNKNOWN -> ValidationReason.Unknown
+    RustValidationReason.DUPLICATE -> ValidationReason.Duplicate
+    RustValidationReason.FOLDER_MISSING -> ValidationReason.FolderMissing
+    RustValidationReason.KIND_MISMATCH -> ValidationReason.KindMismatch
+    RustValidationReason.VAULT_FULL -> ValidationReason.VaultFull
+}
+
 private fun RustItemDetail.toDomain() = ItemDetail(
     id = id,
     kind = kind.toDomain(),
@@ -175,9 +269,15 @@ private fun RustItemDetail.toDomain() = ItemDetail(
 internal inline fun <T> guarded(block: () -> T): T = try {
     block()
 } catch (error: MobileException) {
-    throw VaultException(error.toKind(), error)
+    throw error.toException()
 } catch (error: InternalException) {
     throw VaultException(VaultErrorKind.Internal, error)
+}
+
+private fun MobileException.toException(): VaultException = when (this) {
+    is MobileException.Validation ->
+        VaultException(VaultErrorKind.Validation, this, reason.toDomain(), key)
+    else -> VaultException(toKind(), this)
 }
 
 private fun MobileException.toKind(): VaultErrorKind = when (this) {
@@ -196,4 +296,7 @@ private fun MobileException.toKind(): VaultErrorKind = when (this) {
     is MobileException.EmptySlot -> VaultErrorKind.EmptySlot
     is MobileException.CodeUnavailable -> VaultErrorKind.CodeUnavailable
     is MobileException.Internal -> VaultErrorKind.Internal
+    is MobileException.RevisionConflict -> VaultErrorKind.RevisionConflict
+    is MobileException.IdTaken -> VaultErrorKind.IdTaken
+    is MobileException.Validation -> VaultErrorKind.Validation
 }

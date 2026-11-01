@@ -1,6 +1,6 @@
 use std::cmp::Reverse;
 
-use sesame_core::types::{Folder, TaggedItem};
+use sesame_core::types::{Folder, TaggedItem, VaultPayload};
 use sesame_core::UnlockedVault;
 use unicode_normalization::char::is_combining_mark;
 use unicode_normalization::UnicodeNormalization;
@@ -8,9 +8,6 @@ use zeroize::Zeroizing;
 
 use crate::error::MobileError;
 use crate::site::site_of;
-
-#[cfg(test)]
-use sesame_core::types::VaultPayload;
 
 const MAX_QUERY_CHARS: usize = 256;
 const MIN_LIMIT: u32 = 1;
@@ -235,17 +232,22 @@ struct IndexedItem {
     fields: Vec<IndexedField>,
 }
 
+pub(crate) fn summarize(item: &TaggedItem) -> ItemSummary {
+    let metadata = item.metadata();
+    ItemSummary {
+        id: item.id().to_string(),
+        kind: kind_of(item),
+        title: metadata.item_title().to_string(),
+        subtitle: subtitle_of(item),
+        favourite: metadata.item_favourite(),
+        last_used_at: metadata.item_last_used_at(),
+    }
+}
+
 impl IndexedItem {
     fn new(item: &TaggedItem, folders: &[Folder]) -> Self {
         let metadata = item.metadata();
-        let summary = ItemSummary {
-            id: item.id().to_string(),
-            kind: kind_of(item),
-            title: metadata.item_title().to_string(),
-            subtitle: subtitle_of(item),
-            favourite: metadata.item_favourite(),
-            last_used_at: metadata.item_last_used_at(),
-        };
+        let summary = summarize(item);
         let sort_title = summary.title.to_lowercase();
         let mut fields = Vec::new();
         let mut add = |tier: Tier, text: &str| {
@@ -362,7 +364,6 @@ impl SearchIndex {
         Ok(Self::sorted(items))
     }
 
-    #[cfg(test)]
     pub(crate) fn from_payload(payload: &VaultPayload) -> Self {
         let items = payload
             .item_views()
@@ -370,6 +371,13 @@ impl SearchIndex {
             .map(|item| IndexedItem::new(item, &payload.folders))
             .collect();
         Self::sorted(items)
+    }
+
+    pub(crate) fn summary(&self, id: &str) -> Option<ItemSummary> {
+        self.items
+            .iter()
+            .find(|item| item.summary.id == id)
+            .map(|item| item.summary.clone())
     }
 
     fn sorted(mut items: Vec<IndexedItem>) -> Self {

@@ -221,6 +221,9 @@ object Copy {
         VaultErrorKind.EmptySlot -> "Nothing is saved in that field."
         VaultErrorKind.CodeUnavailable -> CODE_UNAVAILABLE
         VaultErrorKind.Internal -> "Something went wrong inside Sesame."
+        VaultErrorKind.RevisionConflict -> "This item changed after you opened it. Open it again to edit."
+        VaultErrorKind.IdTaken -> "An item with that id already exists."
+        VaultErrorKind.Validation -> "Sesame could not save that item. Check the fields and try again."
     }
 
     fun refusalMessage(refusal: FillRefusal): String = when (refusal) {

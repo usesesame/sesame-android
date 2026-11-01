@@ -71,10 +71,32 @@ class FakeVaultEngine : VaultEngine {
     }
 }
 
+class SavedDraft(
+    val id: String?,
+    val kind: ItemKind,
+    val expectedRevision: UInt?,
+    val title: String,
+    val folderId: String?,
+    val tags: List<String>,
+    val fields: List<DraftField>,
+    val secrets: Map<String, ByteArray?>,
+    val totp: ByteArray?,
+)
+
 class FakeSession(
     private val logins: List<LoginSummary>,
-    private val items: List<ItemSummary> = emptyList(),
+    items: List<ItemSummary> = emptyList(),
 ) : VaultSessionHandle {
+    private val store = items.toMutableList()
+    private val revisions = mutableMapOf<String, UInt>()
+    private val trashed = mutableListOf<TrashEntry>()
+    private val folderList = mutableListOf<Folder>()
+    private val itemFolders = mutableMapOf<String, String?>()
+    private val itemTags = mutableMapOf<String, MutableList<String>>()
+    private var created = 0
+    val savedDrafts = mutableListOf<SavedDraft>()
+    var versions = mapOf<String, List<HistoryEntry>>()
+    var writeFailure: VaultException? = null
     var locked = false
     var closed = false
     var lockCalls = 0
@@ -143,7 +165,197 @@ class FakeSession(
             .take(limit.coerceIn(1, 500))
     }
 
-    private fun sortedItems() = items.sortedWith(compareBy({ it.title.lowercase() }, { it.id }))
+    private fun sortedItems() = store.sortedWith(compareBy({ it.title.lowercase() }, { it.id }))
+
+    fun revisionOf(id: String): UInt = revisions[id] ?: 1u
+
+    fun folderOf(id: String): String? = itemFolders[id]
+
+    fun tagsOf(id: String): List<String> = itemTags[id].orEmpty()
+
+    private fun writable() {
+        check(!locked && !closed)
+        writeFailure?.let { throw it }
+    }
+
+    private fun position(id: String): Int {
+        val position = store.indexOfFirst { it.id == id }
+        if (position < 0) throw VaultException(VaultErrorKind.ItemNotFound)
+        return position
+    }
+
+    private fun bump(id: String) {
+        revisions[id] = revisionOf(id) + 1u
+    }
+
+    override fun saveItem(draft: ItemDraft): ItemSummary {
+        try {
+            writable()
+            savedDrafts.add(
+                SavedDraft(
+                    draft.id,
+                    draft.kind,
+                    draft.expectedRevision,
+                    draft.title,
+                    draft.folderId,
+                    draft.tags,
+                    draft.fields,
+                    draft.secrets.associate { it.key to it.value?.copyOf() },
+                    draft.totp?.copyOf(),
+                ),
+            )
+            if (draft.title.isBlank()) {
+                throw VaultException(
+                    VaultErrorKind.Validation,
+                    reason = ValidationReason.Required,
+                    fieldKey = "title",
+                )
+            }
+            val id = draft.id
+            if (id == null) {
+                created += 1
+                val summary = ItemSummary("new-$created", draft.kind, draft.title.trim(), "", false, null)
+                store.add(summary)
+                return summary
+            }
+            val at = store.indexOfFirst { it.id == id }
+            if (at < 0) {
+                if (draft.expectedRevision != null) throw VaultException(VaultErrorKind.ItemNotFound)
+                val summary = ItemSummary(id, draft.kind, draft.title.trim(), "", false, null)
+                store.add(summary)
+                return summary
+            }
+            val expected = draft.expectedRevision ?: throw VaultException(VaultErrorKind.IdTaken)
+            if (expected != revisionOf(id)) throw VaultException(VaultErrorKind.RevisionConflict)
+            val summary = store[at].copy(title = draft.title.trim())
+            store[at] = summary
+            bump(id)
+            return summary
+        } finally {
+            draft.wipe()
+        }
+    }
+
+    override fun deleteItem(id: String, expectedRevision: UInt) {
+        writable()
+        val at = position(id)
+        if (expectedRevision != revisionOf(id)) throw VaultException(VaultErrorKind.RevisionConflict)
+        trashed.add(TrashEntry(store.removeAt(at), 1_000UL))
+    }
+
+    override fun trash(): List<TrashEntry> {
+        check(!locked && !closed)
+        return trashed.toList()
+    }
+
+    override fun restoreItem(id: String): ItemSummary {
+        writable()
+        val entry = trashed.firstOrNull { it.item.id == id }
+            ?: throw VaultException(VaultErrorKind.ItemNotFound)
+        if (store.any { it.id == id }) throw VaultException(VaultErrorKind.IdTaken)
+        trashed.remove(entry)
+        store.add(entry.item)
+        return entry.item
+    }
+
+    override fun setFavourite(id: String, value: Boolean) {
+        writable()
+        val at = position(id)
+        store[at] = store[at].copy(favourite = value)
+        bump(id)
+    }
+
+    override fun folders(): List<Folder> {
+        check(!locked && !closed)
+        return folderList.sortedBy { it.name.lowercase() }
+    }
+
+    private fun checkedFolderName(name: String, except: String? = null): String {
+        val trimmed = name.trim()
+        if (trimmed.isEmpty()) {
+            throw VaultException(VaultErrorKind.Validation, reason = ValidationReason.Required, fieldKey = "name")
+        }
+        if (trimmed.length > 100) {
+            throw VaultException(VaultErrorKind.Validation, reason = ValidationReason.TooLong, fieldKey = "name")
+        }
+        if (folderList.any { it.id != except && it.name.equals(trimmed, ignoreCase = true) }) {
+            throw VaultException(VaultErrorKind.Validation, reason = ValidationReason.Duplicate, fieldKey = "name")
+        }
+        return trimmed
+    }
+
+    private fun folderPosition(id: String): Int {
+        val position = folderList.indexOfFirst { it.id == id }
+        if (position < 0) {
+            throw VaultException(
+                VaultErrorKind.Validation,
+                reason = ValidationReason.FolderMissing,
+                fieldKey = "folderId",
+            )
+        }
+        return position
+    }
+
+    override fun createFolder(name: String): Folder {
+        writable()
+        val folder = Folder("folder-${folderList.size + 1}", checkedFolderName(name))
+        folderList.add(folder)
+        return folder
+    }
+
+    override fun renameFolder(id: String, name: String) {
+        writable()
+        val at = folderPosition(id)
+        folderList[at] = folderList[at].copy(name = checkedFolderName(name, id))
+    }
+
+    override fun deleteFolder(id: String) {
+        writable()
+        folderList.removeAt(folderPosition(id))
+        itemFolders.keys.toList().forEach { if (itemFolders[it] == id) itemFolders[it] = null }
+    }
+
+    override fun setItemFolder(id: String, folderId: String?) {
+        writable()
+        position(id)
+        if (folderId != null) folderPosition(folderId)
+        itemFolders[id] = folderId
+        bump(id)
+    }
+
+    override fun addTag(id: String, tag: String) {
+        writable()
+        position(id)
+        val trimmed = tag.trim()
+        if (trimmed.isEmpty()) {
+            throw VaultException(VaultErrorKind.Validation, reason = ValidationReason.Required, fieldKey = "tag")
+        }
+        val tags = itemTags.getOrPut(id) { mutableListOf() }
+        if (tags.none { it.equals(trimmed, ignoreCase = true) }) tags.add(trimmed)
+        bump(id)
+    }
+
+    override fun removeTag(id: String, tag: String) {
+        writable()
+        position(id)
+        val removed = itemTags[id]?.removeAll { it.equals(tag.trim(), ignoreCase = true) } ?: false
+        if (removed) bump(id)
+    }
+
+    override fun history(id: String): List<HistoryEntry> {
+        check(!locked && !closed)
+        return versions[id].orEmpty()
+    }
+
+    override fun restoreVersion(id: String, version: String): ItemSummary {
+        writable()
+        val at = position(id)
+        if (versions[id].orEmpty().none { it.version == version }) {
+            throw VaultException(VaultErrorKind.ItemNotFound)
+        }
+        bump(id)
+        return store[at]
+    }
 
     override fun itemDetail(id: String): ItemDetail {
         check(!locked && !closed)
