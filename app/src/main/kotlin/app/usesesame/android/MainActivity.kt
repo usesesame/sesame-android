@@ -39,6 +39,7 @@ import app.usesesame.android.ui.Destination
 import app.usesesame.android.ui.GeneratorScreen
 import app.usesesame.android.ui.GeneratorViewModel
 import app.usesesame.android.ui.ImportIntroScreen
+import app.usesesame.android.ui.HealthRoute
 import app.usesesame.android.ui.ItemDetailRoute
 import app.usesesame.android.ui.MainFrame
 import app.usesesame.android.ui.PasswordScreen
@@ -251,6 +252,11 @@ private fun UnlockedRoot(
         },
     )
     var openItem by remember { mutableStateOf<ItemSummary?>(null) }
+    var healthOpen by rememberSaveable { mutableStateOf(false) }
+    val select: (Destination) -> Unit = {
+        healthOpen = false
+        onSelect(it)
+    }
     val opened = openItem
     if (opened != null) {
         ItemDetailRoute(
@@ -258,12 +264,12 @@ private fun UnlockedRoot(
             onBack = { openItem = null },
             onSelect = {
                 openItem = null
-                onSelect(it)
+                select(it)
             },
         )
         return
     }
-    MainFrame(destination = destination, onSelect = onSelect) {
+    MainFrame(destination = destination, onSelect = select) {
         when (destination) {
             Destination.Vault -> if (generatorOpen) {
                 GeneratorTab(generator) { onSetGeneratorOpen(false) }
@@ -271,7 +277,11 @@ private fun UnlockedRoot(
                 VaultTab(vault, onOpenItem = { openItem = it }, onOpenGenerator = { onSetGeneratorOpen(true) })
             }
             Destination.Codes -> CodesTab(codes)
-            Destination.Settings -> SettingsScreen(autofillSelected, onLock, onOpenAutofillSettings)
+            Destination.Settings -> if (healthOpen) {
+                HealthRoute(onBack = { healthOpen = false }, onOpenItem = { openItem = it })
+            } else {
+                SettingsScreen(autofillSelected, onLock, onOpenAutofillSettings, onOpenHealth = { healthOpen = true })
+            }
         }
     }
 }

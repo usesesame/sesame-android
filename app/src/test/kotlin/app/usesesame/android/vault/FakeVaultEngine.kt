@@ -26,6 +26,11 @@ class FakeVaultEngine : VaultEngine {
     val sessions = mutableListOf<FakeSession>()
     val imports = mutableListOf<ImportCall>()
     var importFailure: VaultException? = null
+    var healthReport = HealthReport(0, 0, emptyList(), emptyList())
+    var strength = PasswordStrength(0, emptyList())
+    var policy = PolicyResult(true, null)
+    val strengthCalls = mutableListOf<ByteArray>()
+    val policyCalls = mutableListOf<ByteArray>()
 
     class ImportCall(val source: ByteArray, val password: ByteArray, val destination: String)
 
@@ -50,8 +55,19 @@ class FakeVaultEngine : VaultEngine {
             it.secrets = secrets
             it.codeList = codeList
             it.currentCodes = currentCodes
+            it.healthReport = healthReport
             sessions.add(it)
         }
+    }
+
+    override fun passwordStrength(password: ByteArray): PasswordStrength {
+        strengthCalls.add(password)
+        return strength
+    }
+
+    override fun checkMasterPassword(password: ByteArray): PolicyResult {
+        policyCalls.add(password)
+        return policy
     }
 }
 
@@ -85,6 +101,9 @@ class FakeSession(
     val currentCodeCalls = mutableListOf<String>()
     var codesCalls = 0
     var detailCalls = 0
+    var healthReport = HealthReport(0, 0, emptyList(), emptyList())
+    var healthCalls = 0
+    var healthFailure: VaultErrorKind? = null
 
     override fun isLocked() = locked
     override fun vaultName() = "Example vault"
@@ -161,6 +180,13 @@ class FakeSession(
         check(!locked && !closed)
         currentCodeCalls.add(id)
         return currentCodes[id] ?: throw VaultException(VaultErrorKind.CodeUnavailable)
+    }
+
+    override fun health(): HealthReport {
+        check(!locked && !closed)
+        healthCalls += 1
+        healthFailure?.let { throw VaultException(it) }
+        return healthReport
     }
 
     override fun beginRelease(itemId: String, target: FillTarget): String {

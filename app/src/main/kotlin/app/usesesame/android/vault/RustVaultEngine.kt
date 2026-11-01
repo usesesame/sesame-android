@@ -7,7 +7,12 @@ import uniffi.sesame_mobile.FillTarget as RustFillTarget
 import uniffi.sesame_mobile.ItemKind as RustItemKind
 import uniffi.sesame_mobile.ItemDetail as RustItemDetail
 import uniffi.sesame_mobile.ItemSummary as RustItemSummary
+import uniffi.sesame_mobile.FindingKind as RustFindingKind
+import uniffi.sesame_mobile.HealthReport as RustHealthReport
+import uniffi.sesame_mobile.PolicyRule as RustPolicyRule
+import uniffi.sesame_mobile.checkMasterPassword as rustCheckMasterPassword
 import uniffi.sesame_mobile.importVault as rustImportVault
+import uniffi.sesame_mobile.passwordStrength as rustPasswordStrength
 
 class RustVaultEngine : VaultEngine {
     override fun importVault(
@@ -21,6 +26,16 @@ class RustVaultEngine : VaultEngine {
 
     override fun unlock(path: String, masterPassword: ByteArray): VaultSessionHandle = guarded {
         RustSession(VaultSession.unlock(path, masterPassword))
+    }
+
+    override fun passwordStrength(password: ByteArray): PasswordStrength = guarded {
+        val strength = rustPasswordStrength(password)
+        PasswordStrength(strength.score.toInt(), strength.kinds.map { it.toDomain() })
+    }
+
+    override fun checkMasterPassword(password: ByteArray): PolicyResult = guarded {
+        val result = rustCheckMasterPassword(password)
+        PolicyResult(result.passed, result.failedRule?.toDomain())
     }
 }
 
@@ -65,6 +80,8 @@ private class RustSession(private val session: VaultSession) : VaultSessionHandl
         CurrentCode(current.code, current.secondsLeft.toInt(), current.period.toInt())
     }
 
+    override fun health(): HealthReport = guarded { session.health().toDomain() }
+
     override fun beginRelease(itemId: String, target: FillTarget): String = guarded {
         session.beginRelease(itemId, target.toRust())
     }
@@ -106,6 +123,35 @@ private fun RustItemKind.toDomain(): ItemKind = when (this) {
     RustItemKind.DOCUMENT -> ItemKind.Document
     RustItemKind.CUSTOM_RECORD -> ItemKind.CustomRecord
 }
+
+private fun RustFindingKind.toDomain(): FindingKind = when (this) {
+    RustFindingKind.REUSED -> FindingKind.Reused
+    RustFindingKind.COMPROMISED_PATTERN -> FindingKind.CompromisedPattern
+    RustFindingKind.WEAK -> FindingKind.Weak
+    RustFindingKind.COMMON -> FindingKind.Common
+    RustFindingKind.OLD -> FindingKind.Old
+}
+
+private fun RustPolicyRule.toDomain(): PolicyRule = when (this) {
+    RustPolicyRule.TOO_SHORT -> PolicyRule.TooShort
+    RustPolicyRule.KNOWN_PATTERN -> PolicyRule.KnownPattern
+    RustPolicyRule.TOO_WEAK -> PolicyRule.TooWeak
+}
+
+private fun RustHealthReport.toDomain() = HealthReport(
+    loginCount = loginCount.toInt(),
+    cleanCount = cleanCount.toInt(),
+    categories = categories.map { category ->
+        HealthCategory(
+            kind = category.kind.toDomain(),
+            count = category.count.toInt(),
+            items = category.items.map { item ->
+                HealthItem(item.id, item.title, item.subtitle, item.kinds.map { it.toDomain() })
+            },
+        )
+    },
+    reuseGroups = reuseGroups.map { ReuseGroup(it.group.toInt(), it.itemIds) },
+)
 
 private fun RustItemSummary.toDomain() =
     ItemSummary(id, kind.toDomain(), title, subtitle, favourite, lastUsedAt)
