@@ -110,10 +110,17 @@ enum class VaultErrorKind {
     EmptySlot,
     CodeUnavailable,
     Internal,
+    RevisionConflict,
+    IdTaken,
+    Validation,
 }
 
-class VaultException(val kind: VaultErrorKind, cause: Throwable? = null) :
-    Exception(kind.name, cause)
+class VaultException(
+    val kind: VaultErrorKind,
+    cause: Throwable? = null,
+    val reason: ValidationReason? = null,
+    val fieldKey: String? = null,
+) : Exception(kind.name, cause)
 
 interface VaultSessionHandle : AutoCloseable {
     fun isLocked(): Boolean
@@ -130,6 +137,20 @@ interface VaultSessionHandle : AutoCloseable {
     fun beginRelease(itemId: String, target: FillTarget): String
     fun redeem(ticket: String, target: FillTarget): ReleasedLogin
     fun cancel(ticket: String)
+    fun saveItem(draft: ItemDraft): ItemSummary
+    fun deleteItem(id: String, expectedRevision: UInt)
+    fun trash(): List<TrashEntry>
+    fun restoreItem(id: String): ItemSummary
+    fun setFavourite(id: String, value: Boolean)
+    fun folders(): List<Folder>
+    fun createFolder(name: String): Folder
+    fun renameFolder(id: String, name: String)
+    fun deleteFolder(id: String)
+    fun setItemFolder(id: String, folderId: String?)
+    fun addTag(id: String, tag: String)
+    fun removeTag(id: String, tag: String)
+    fun history(id: String): List<HistoryEntry>
+    fun restoreVersion(id: String, version: String): ItemSummary
     fun lock()
 }
 
