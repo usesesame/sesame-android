@@ -11,6 +11,7 @@ use zeroize::Zeroizing;
 use crate::codes::{self, CodeSummary, CurrentCode};
 use crate::detail::{self, ItemDetail};
 use crate::error::MobileError;
+use crate::health::{self, HealthReport};
 use crate::password::password_text;
 use crate::presence::{verify_master_password, Presence};
 use crate::search::{Home, ItemKind, ItemSummary, SearchIndex};
@@ -264,6 +265,10 @@ impl SessionCore {
         codes::current_code(self.vault()?, id)
     }
 
+    pub(crate) fn health(&self) -> Result<HealthReport, MobileError> {
+        health::health(self.vault()?)
+    }
+
     pub(crate) fn advance_epoch(&mut self) {
         self.epoch = self.epoch.wrapping_add(1);
         self.pending.clear();
@@ -356,6 +361,10 @@ impl VaultSession {
 
     pub fn current_code(&self, id: String) -> Result<CurrentCode, MobileError> {
         self.with_core(|core| core.current_code(&id))
+    }
+
+    pub fn health(&self) -> Result<HealthReport, MobileError> {
+        self.with_core(|core| core.health())
     }
 
     pub fn begin_release(

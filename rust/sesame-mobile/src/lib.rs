@@ -9,6 +9,7 @@ mod error;
 #[cfg(any(test, feature = "fixtures"))]
 pub mod fixtures;
 mod generator;
+mod health;
 mod import;
 mod password;
 mod presence;
@@ -26,6 +27,10 @@ pub use error::MobileError;
 pub use generator::{
     generate_passphrase, generate_password, passphrase_entropy_bits, password_entropy_bits,
     PassphraseOptions, PasswordOptions,
+};
+pub use health::{
+    check_master_password, password_strength, FindingKind, HealthCategory, HealthItem,
+    HealthReport, PolicyResult, PolicyRule, ReuseGroup, Strength,
 };
 pub use import::{import_vault, ImportedVault};
 pub use search::{Home, ItemKind, ItemSummary};
