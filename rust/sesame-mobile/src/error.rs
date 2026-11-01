@@ -1,5 +1,7 @@
 use std::fmt;
 
+use crate::setup::PolicyRule;
+
 #[derive(Debug, uniffi::Error)]
 pub enum MobileError {
     InvalidInput,
@@ -16,6 +18,11 @@ pub enum MobileError {
     UnknownSlot,
     EmptySlot,
     CodeUnavailable,
+    DestinationExists,
+    PolicyFailed { rule: PolicyRule },
+    WrongRecoveryKit,
+    SetupAlreadyComplete,
+    SetupNotResumable,
     Internal,
 }
 
@@ -36,6 +43,11 @@ impl fmt::Display for MobileError {
             Self::UnknownSlot => "That item has no such secret field.",
             Self::EmptySlot => "Nothing is saved in that field for this item.",
             Self::CodeUnavailable => "That login has no verification code.",
+            Self::DestinationExists => "A vault already exists in that place.",
+            Self::PolicyFailed { rule } => rule.message(),
+            Self::WrongRecoveryKit => "That recovery kit is not correct.",
+            Self::SetupAlreadyComplete => "This vault has already finished recovery setup.",
+            Self::SetupNotResumable => "This unfinished vault cannot restart setup.",
             Self::Internal => "Sesame hit an internal problem.",
         })
     }

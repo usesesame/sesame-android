@@ -14,6 +14,7 @@ mod password;
 mod presence;
 mod search;
 mod session;
+mod setup;
 mod site;
 mod target;
 #[cfg(test)]
@@ -30,6 +31,7 @@ pub use generator::{
 pub use import::{import_vault, ImportedVault};
 pub use search::{Home, ItemKind, ItemSummary};
 pub use session::{LoginSummary, ReleasedLogin, VaultSession};
+pub use setup::{create_vault, NewVault, PolicyRule};
 pub use target::FillTarget;
 
 uniffi::setup_scaffolding!();
