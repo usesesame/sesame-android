@@ -285,6 +285,9 @@ object Copy {
         VaultErrorKind.SetupNotResumable ->
             "This unfinished vault already holds data, so Sesame cannot restart its setup."
         VaultErrorKind.Internal -> "Something went wrong inside Sesame."
+        VaultErrorKind.RevisionConflict -> "This item changed after you opened it. Open it again to edit."
+        VaultErrorKind.IdTaken -> "An item with that id already exists."
+        VaultErrorKind.Validation -> "Sesame could not save that item. Check the fields and try again."
     }
 
     fun refusalMessage(refusal: FillRefusal): String = when (refusal) {
