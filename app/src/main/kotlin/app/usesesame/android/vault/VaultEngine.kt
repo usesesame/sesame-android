@@ -88,6 +88,55 @@ class ReleasedLogin(
     }
 }
 
+enum class FindingKind {
+    Reused,
+    CompromisedPattern,
+    Weak,
+    Common,
+    Old,
+}
+
+data class HealthItem(
+    val id: String,
+    val title: String,
+    val subtitle: String,
+    val kinds: List<FindingKind>,
+)
+
+data class HealthCategory(
+    val kind: FindingKind,
+    val count: Int,
+    val items: List<HealthItem>,
+)
+
+data class ReuseGroup(
+    val group: Int,
+    val itemIds: List<String>,
+)
+
+data class HealthReport(
+    val loginCount: Int,
+    val cleanCount: Int,
+    val categories: List<HealthCategory>,
+    val reuseGroups: List<ReuseGroup>,
+)
+
+data class PasswordStrength(
+    val score: Int,
+    val kinds: List<FindingKind>,
+)
+
+enum class PolicyRule {
+    TooShort,
+    KnownPattern,
+    TooWeak,
+}
+
+data class PolicyResult(
+    val passed: Boolean,
+    val failedRule: PolicyRule?,
+)
+
 data class ImportedVault(
     val vaultName: String,
     val loginCount: ULong,
@@ -134,6 +183,7 @@ interface VaultSessionHandle : AutoCloseable {
     fun revealField(id: String, kind: ItemKind, key: String): ByteArray
     fun codes(): List<CodeSummary>
     fun currentCode(id: String): CurrentCode
+    fun health(): HealthReport
     fun beginRelease(itemId: String, target: FillTarget): String
     fun redeem(ticket: String, target: FillTarget): ReleasedLogin
     fun cancel(ticket: String)
@@ -162,4 +212,8 @@ interface VaultEngine {
     ): ImportedVault
 
     fun unlock(path: String, masterPassword: ByteArray): VaultSessionHandle
+
+    fun passwordStrength(password: ByteArray): PasswordStrength
+
+    fun checkMasterPassword(password: ByteArray): PolicyResult
 }

@@ -11,6 +11,7 @@ mod error;
 pub mod fixtures;
 mod folders;
 mod generator;
+mod health;
 mod import;
 mod lineage;
 mod logins;
@@ -37,6 +38,10 @@ pub use folders::Folder;
 pub use generator::{
     generate_passphrase, generate_password, passphrase_entropy_bits, password_entropy_bits,
     PassphraseOptions, PasswordOptions,
+};
+pub use health::{
+    check_master_password, password_strength, FindingKind, HealthCategory, HealthItem,
+    HealthReport, PolicyResult, PolicyRule, ReuseGroup, Strength,
 };
 pub use import::{import_vault, ImportedVault};
 pub use search::{Home, ItemKind, ItemSummary};

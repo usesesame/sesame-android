@@ -266,12 +266,15 @@ fun SettingsScreen(
     autofillSelected: Boolean,
     onLock: () -> Unit,
     onOpenAutofillSettings: () -> Unit,
+    onOpenHealth: () -> Unit = {},
 ) {
     TabFrame(scrolls = true) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             ScreenTitle(Copy.SETTINGS, Modifier.weight(1f))
             TextAction(Copy.LOCK, onLock)
         }
+        Spacer(Modifier.height(Spacing.s2))
+        NavigationRow(HealthCopy.TITLE, onOpenHealth)
         Spacer(Modifier.height(Spacing.s4))
         SectionLabel(Copy.AUTOFILL)
         Spacer(Modifier.height(Spacing.s1))
