@@ -139,4 +139,31 @@ class VaultRepositoryTest {
         val data = ByteArray(200_000) { (it % 251).toByte() }
         assertArrayEquals(data, readBounded(ByteArrayInputStream(data), 1_000_000))
     }
+
+    @Test
+    fun createPassesTheNamePasswordAndDestinationAndWipesThePassword() {
+        val repository = repository()
+        val password = "fictional-otter-meadow-42".toByteArray()
+        val created = repository.createVault("Fictional phone vault", password)
+        val call = engine.creations.single()
+        assertEquals("Fictional phone vault", call.name)
+        assertEquals(repository.vaultPath, call.destination)
+        assertArrayEquals("fictional-otter-meadow-42".toByteArray(), call.password)
+        assertArrayEquals(ByteArray(password.size), password)
+        assertEquals(SETUP_KIT, String(created.recoveryKit))
+        assertTrue(folder.root.resolve("vault").isDirectory)
+    }
+
+    @Test
+    fun createWipesThePasswordWhenTheEngineRefuses() {
+        engine.createFailure = VaultException(VaultErrorKind.DestinationExists)
+        val password = "fictional-otter-meadow-42".toByteArray()
+        try {
+            repository().createVault("Fictional phone vault", password)
+            fail("expected a refusal")
+        } catch (error: VaultException) {
+            assertEquals(VaultErrorKind.DestinationExists, error.kind)
+        }
+        assertArrayEquals(ByteArray(password.size), password)
+    }
 }

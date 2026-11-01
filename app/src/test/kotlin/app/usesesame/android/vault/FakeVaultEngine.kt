@@ -26,6 +26,13 @@ class FakeVaultEngine : VaultEngine {
     val sessions = mutableListOf<FakeSession>()
     val imports = mutableListOf<ImportCall>()
     var importFailure: VaultException? = null
+    var unlockedSetupComplete = true
+    var createFailure: VaultException? = null
+    var createGate: (() -> Unit)? = null
+    val creations = mutableListOf<CreateCall>()
+    val createdSessions = mutableListOf<FakeSession>()
+
+    class CreateCall(val destination: String, val name: String, val password: ByteArray)
 
     class ImportCall(val source: ByteArray, val password: ByteArray, val destination: String)
 
@@ -39,6 +46,23 @@ class FakeVaultEngine : VaultEngine {
         return ImportedVault("Example vault", logins.size.toULong())
     }
 
+    override fun createVault(
+        destination: String,
+        vaultName: String,
+        masterPassword: ByteArray,
+    ): NewVault {
+        creations.add(CreateCall(destination, vaultName, masterPassword.copyOf()))
+        createGate?.invoke()
+        createFailure?.let { throw it }
+        val session = FakeSession(emptyList(), emptyList()).also {
+            it.masterPassword = masterPassword.copyOf()
+            it.setupComplete = false
+            it.issuedKit = SETUP_KIT.toByteArray()
+            createdSessions.add(it)
+        }
+        return NewVault(session, SETUP_KIT.toByteArray())
+    }
+
     override fun unlock(path: String, masterPassword: ByteArray): VaultSessionHandle {
         onUnlock?.invoke()
         if (!masterPassword.contentEquals(correctPassword)) {
@@ -46,6 +70,7 @@ class FakeVaultEngine : VaultEngine {
         }
         return FakeSession(logins, items).also {
             it.masterPassword = correctPassword.copyOf()
+            it.setupComplete = unlockedSetupComplete
             it.details = details
             it.secrets = secrets
             it.codeList = codeList
@@ -54,6 +79,9 @@ class FakeVaultEngine : VaultEngine {
         }
     }
 }
+
+const val SETUP_KIT = "ABCDE-FGHJK-LMNPQ-RSTUV-WXYZ2"
+const val RESUMED_KIT = "23456-789AB-CDEFG-HJKLM-NPQRS"
 
 class FakeSession(
     private val logins: List<LoginSummary>,
@@ -85,9 +113,39 @@ class FakeSession(
     val currentCodeCalls = mutableListOf<String>()
     var codesCalls = 0
     var detailCalls = 0
+    var setupComplete = true
+    var issuedKit = ByteArray(0)
+    var resumeFailure: VaultException? = null
+    var completeFailure: VaultException? = null
+    var resumeCalls = 0
+    val completedWith = mutableListOf<ByteArray>()
+    val resumedKits = mutableListOf<ByteArray>()
 
     override fun isLocked() = locked
     override fun vaultName() = "Example vault"
+
+    override fun setupComplete(): Boolean {
+        check(!locked && !closed)
+        return setupComplete
+    }
+
+    override fun resumeRecoverySetup(): ByteArray {
+        check(!locked && !closed)
+        resumeCalls += 1
+        resumeFailure?.let { throw it }
+        if (setupComplete) throw VaultException(VaultErrorKind.SetupAlreadyComplete)
+        issuedKit = RESUMED_KIT.toByteArray()
+        return issuedKit.copyOf().also { resumedKits.add(it) }
+    }
+
+    override fun completeRecoverySetup(kit: ByteArray) {
+        check(!locked && !closed)
+        completedWith.add(kit)
+        completeFailure?.let { throw it }
+        if (setupComplete) throw VaultException(VaultErrorKind.SetupAlreadyComplete)
+        if (!kit.contentEquals(issuedKit)) throw VaultException(VaultErrorKind.WrongRecoveryKit)
+        setupComplete = true
+    }
 
     override fun logins(): List<LoginSummary> {
         check(!locked && !closed)

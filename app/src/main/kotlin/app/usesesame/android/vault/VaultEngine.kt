@@ -93,6 +93,17 @@ data class ImportedVault(
     val loginCount: ULong,
 )
 
+enum class PolicyRule {
+    TooShort,
+    KnownPattern,
+    TooEasy,
+}
+
+class NewVault(
+    val session: VaultSessionHandle,
+    val recoveryKit: ByteArray,
+)
+
 enum class VaultErrorKind {
     InvalidInput,
     UnlockFailed,
@@ -109,15 +120,26 @@ enum class VaultErrorKind {
     UnknownSlot,
     EmptySlot,
     CodeUnavailable,
+    DestinationExists,
+    PolicyFailed,
+    WrongRecoveryKit,
+    SetupAlreadyComplete,
+    SetupNotResumable,
     Internal,
 }
 
-class VaultException(val kind: VaultErrorKind, cause: Throwable? = null) :
-    Exception(kind.name, cause)
+class VaultException(
+    val kind: VaultErrorKind,
+    cause: Throwable? = null,
+    val rule: PolicyRule? = null,
+) : Exception(kind.name, cause)
 
 interface VaultSessionHandle : AutoCloseable {
     fun isLocked(): Boolean
     fun vaultName(): String
+    fun setupComplete(): Boolean
+    fun resumeRecoverySetup(): ByteArray
+    fun completeRecoverySetup(kit: ByteArray)
     fun logins(): List<LoginSummary>
     fun items(kind: ItemKind?): List<ItemSummary>
     fun home(): VaultHome
@@ -139,6 +161,8 @@ interface VaultEngine {
         masterPassword: ByteArray,
         destination: String,
     ): ImportedVault
+
+    fun createVault(destination: String, vaultName: String, masterPassword: ByteArray): NewVault
 
     fun unlock(path: String, masterPassword: ByteArray): VaultSessionHandle
 }

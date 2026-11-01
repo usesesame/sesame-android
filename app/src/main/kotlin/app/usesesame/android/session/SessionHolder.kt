@@ -26,12 +26,22 @@ class SessionHolder(
     private var epoch = 0L
 
     fun unlock(path: String, masterPassword: ByteArray) {
-        val startEpoch = synchronized(monitor) { epoch }
+        val startEpoch = currentEpoch()
         val opened = try {
             engine.unlock(path, masterPassword)
         } finally {
             masterPassword.fill(0)
         }
+        install(opened, startEpoch)
+    }
+
+    fun currentEpoch(): Long = synchronized(monitor) { epoch }
+
+    fun adopt(opened: VaultSessionHandle, startEpoch: Long) {
+        install(opened, startEpoch)
+    }
+
+    private fun install(opened: VaultSessionHandle, startEpoch: Long) {
         var replaced: VaultSessionHandle? = null
         var discard = false
         synchronized(monitor) {

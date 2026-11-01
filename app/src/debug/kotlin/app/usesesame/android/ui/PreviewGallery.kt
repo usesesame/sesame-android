@@ -18,10 +18,18 @@ import app.usesesame.android.vault.ItemKind
 import app.usesesame.android.vault.SecretSlot
 import app.usesesame.android.vault.ItemSummary
 import app.usesesame.android.vault.LoginSummary
+import app.usesesame.android.vault.PolicyRule
 import app.usesesame.android.vault.VaultErrorKind
 
 enum class PreviewScreen {
     ImportIntro,
+    CreateVault,
+    CreateVaultProblem,
+    SetupKit,
+    SetupKitSaved,
+    SetupVerify,
+    SetupDone,
+    SetupStuck,
     ImportPassword,
     Unlock,
     Vault,
@@ -43,6 +51,8 @@ enum class PreviewScreen {
     FillConfirm,
     FillRefused,
 }
+
+private val previewKit = "ABCDE-FGHJK-LMNPQ-RSTUV-WXYZ2".toByteArray()
 
 private val previewLogins = listOf(
     LoginSummary("1", "Example Login", "river.otter@example.test", "login.example.test"),
@@ -172,12 +182,50 @@ fun PreviewGallery(screen: PreviewScreen, dark: Boolean = false, fontScale: Floa
     CompositionLocalProvider(LocalDensity provides Density(density.density, fontScale)) {
         SesameTheme(dark = dark) {
             val password = remember { PasswordInput("fictional") }
+            val confirmation = remember { PasswordInput("fictional") }
+            val setupName = remember { TextFieldState(Copy.DEFAULT_VAULT_NAME) }
             val filter = remember { TextFieldState() }
             val search = remember { TextFieldState("river") }
             val noResults = remember { TextFieldState("zzz") }
             val empty = remember { TextFieldState() }
             when (screen) {
-                PreviewScreen.ImportIntro -> ImportIntroScreen(null) {}
+                PreviewScreen.ImportIntro -> ImportIntroScreen(null, {}, {})
+                PreviewScreen.CreateVault -> CreateVaultScreen(
+                    name = setupName,
+                    password = password,
+                    confirmation = confirmation,
+                    problem = null,
+                    busy = false,
+                    onCreate = {},
+                    onCancel = {},
+                )
+                PreviewScreen.CreateVaultProblem -> CreateVaultScreen(
+                    name = setupName,
+                    password = password,
+                    confirmation = confirmation,
+                    problem = SetupProblem.Policy(PolicyRule.TooEasy),
+                    busy = false,
+                    onCreate = {},
+                    onCancel = {},
+                )
+                PreviewScreen.SetupKit -> KitScreen(previewKit, saved = false, problem = null, onSave = {}, onContinue = {})
+                PreviewScreen.SetupKitSaved -> KitScreen(previewKit, saved = true, problem = null, onSave = {}, onContinue = {})
+                PreviewScreen.SetupVerify -> ConfirmKitScreen(
+                    groups = listOf(1, 3),
+                    first = password,
+                    second = confirmation,
+                    problem = SetupProblem.GroupsDiffer,
+                    busy = false,
+                    onVerify = {},
+                    onShowKit = {},
+                )
+                PreviewScreen.SetupDone -> SetupDoneScreen {}
+                PreviewScreen.SetupStuck -> SetupStuckScreen(
+                    problem = SetupProblem.Vault(VaultErrorKind.SetupNotResumable),
+                    canRetry = false,
+                    onRetry = {},
+                    onLock = {},
+                )
                 PreviewScreen.ImportPassword -> PasswordScreen(
                     title = Copy.IMPORT_PASSWORD_TITLE,
                     body = Copy.IMPORT_PASSWORD_BODY,

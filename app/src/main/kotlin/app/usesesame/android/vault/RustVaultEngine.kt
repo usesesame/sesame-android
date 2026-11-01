@@ -7,6 +7,8 @@ import uniffi.sesame_mobile.FillTarget as RustFillTarget
 import uniffi.sesame_mobile.ItemKind as RustItemKind
 import uniffi.sesame_mobile.ItemDetail as RustItemDetail
 import uniffi.sesame_mobile.ItemSummary as RustItemSummary
+import uniffi.sesame_mobile.PolicyRule as RustPolicyRule
+import uniffi.sesame_mobile.createVault as rustCreateVault
 import uniffi.sesame_mobile.importVault as rustImportVault
 
 class RustVaultEngine : VaultEngine {
@@ -19,6 +21,15 @@ class RustVaultEngine : VaultEngine {
         ImportedVault(imported.vaultName, imported.loginCount)
     }
 
+    override fun createVault(
+        destination: String,
+        vaultName: String,
+        masterPassword: ByteArray,
+    ): NewVault = guarded {
+        val created = rustCreateVault(destination, vaultName, masterPassword)
+        NewVault(RustSession(created.session), created.recoveryKit)
+    }
+
     override fun unlock(path: String, masterPassword: ByteArray): VaultSessionHandle = guarded {
         RustSession(VaultSession.unlock(path, masterPassword))
     }
@@ -28,6 +39,12 @@ private class RustSession(private val session: VaultSession) : VaultSessionHandl
     override fun isLocked(): Boolean = guarded { session.isLocked() }
 
     override fun vaultName(): String = guarded { session.vaultName() }
+
+    override fun setupComplete(): Boolean = guarded { session.setupComplete() }
+
+    override fun resumeRecoverySetup(): ByteArray = guarded { session.resumeRecoverySetup() }
+
+    override fun completeRecoverySetup(kit: ByteArray) = guarded { session.completeRecoverySetup(kit) }
 
     override fun logins(): List<LoginSummary> = guarded {
         session.logins().map { LoginSummary(it.id, it.title, it.username, it.site) }
@@ -129,7 +146,8 @@ private fun RustItemDetail.toDomain() = ItemDetail(
 internal inline fun <T> guarded(block: () -> T): T = try {
     block()
 } catch (error: MobileException) {
-    throw VaultException(error.toKind(), error)
+    val rule = (error as? MobileException.PolicyFailed)?.rule?.toDomain()
+    throw VaultException(error.toKind(), error, rule)
 } catch (error: InternalException) {
     throw VaultException(VaultErrorKind.Internal, error)
 }
@@ -149,5 +167,16 @@ private fun MobileException.toKind(): VaultErrorKind = when (this) {
     is MobileException.UnknownSlot -> VaultErrorKind.UnknownSlot
     is MobileException.EmptySlot -> VaultErrorKind.EmptySlot
     is MobileException.CodeUnavailable -> VaultErrorKind.CodeUnavailable
+    is MobileException.DestinationExists -> VaultErrorKind.DestinationExists
+    is MobileException.PolicyFailed -> VaultErrorKind.PolicyFailed
+    is MobileException.WrongRecoveryKit -> VaultErrorKind.WrongRecoveryKit
+    is MobileException.SetupAlreadyComplete -> VaultErrorKind.SetupAlreadyComplete
+    is MobileException.SetupNotResumable -> VaultErrorKind.SetupNotResumable
     is MobileException.Internal -> VaultErrorKind.Internal
+}
+
+private fun RustPolicyRule.toDomain(): PolicyRule = when (this) {
+    RustPolicyRule.TOO_SHORT -> PolicyRule.TooShort
+    RustPolicyRule.KNOWN_PATTERN -> PolicyRule.KnownPattern
+    RustPolicyRule.TOO_EASY -> PolicyRule.TooEasy
 }

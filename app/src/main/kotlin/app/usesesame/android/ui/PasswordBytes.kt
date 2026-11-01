@@ -50,6 +50,11 @@ class PasswordInput(internal val initialText: CharSequence = "") {
         if (attached === text) attached = null
     }
 
+    fun copyBytes(): ByteArray {
+        val current = attached ?: return ByteArray(0)
+        return encodePassword(current)
+    }
+
     fun consume(): ByteArray {
         val current = attached ?: return ByteArray(0)
         val bytes = encodePassword(current)
