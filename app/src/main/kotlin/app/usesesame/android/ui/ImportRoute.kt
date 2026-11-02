@@ -40,7 +40,7 @@ fun ImportRoute(model: ImportViewModel, onClose: () -> Unit) {
             onBack = close,
             onSelectFormat = model::selectFormat,
             onChooseFile = { picker.launch(pickerTypes(model.selected?.extension.orEmpty())) },
-            onSkipDuplicates = model::setSkipExactDuplicates,
+            onSkipDuplicates = model::chooseSkipExactDuplicates,
             onConfirm = model::confirm,
             onChooseAnother = model::chooseAnother,
             onDone = close,

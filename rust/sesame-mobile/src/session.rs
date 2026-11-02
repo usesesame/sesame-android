@@ -14,9 +14,11 @@ use zeroize::Zeroizing;
 use crate::codes::{self, CodeSummary, CurrentCode};
 use crate::detail::{self, ItemDetail};
 use crate::error::{commit_error, MobileError};
+use crate::health::{self, HealthReport};
 use crate::password::password_text;
 use crate::presence::{verify_master_password, Presence};
 use crate::search::{Home, ItemKind, ItemSummary, SearchIndex};
+use crate::setup;
 use crate::site::site_of;
 use crate::target::{CanonicalTarget, FillTarget};
 
@@ -96,6 +98,14 @@ impl SessionCore {
         master_password: &[u8],
     ) -> Result<Self, MobileError> {
         let vault = open_vault(&PathBuf::from(path), master_password)?;
+        Self::from_vault_at(now, vault)
+    }
+
+    pub(crate) fn from_vault(vault: UnlockedVault) -> Result<Self, MobileError> {
+        Self::from_vault_at(Instant::now(), vault)
+    }
+
+    fn from_vault_at(now: Instant, vault: UnlockedVault) -> Result<Self, MobileError> {
         let index = SearchIndex::from_vault(&vault)?;
         let mut presence = Presence::default();
         presence.grant(now, FIRST_EPOCH)?;
@@ -115,6 +125,24 @@ impl SessionCore {
 
     fn vault(&self) -> Result<&UnlockedVault, MobileError> {
         self.vault.as_ref().ok_or(MobileError::Locked)
+    }
+
+    pub(crate) fn setup_complete(&self) -> Result<bool, MobileError> {
+        Ok(self.vault()?.setup_complete)
+    }
+
+    pub(crate) fn resume_recovery_setup(&mut self) -> Result<Vec<u8>, MobileError> {
+        let vault = self.vault.as_mut().ok_or(MobileError::Locked)?;
+        let kit = setup::resume(vault)?;
+        self.advance_epoch();
+        Ok(kit)
+    }
+
+    pub(crate) fn complete_recovery_setup(&mut self, kit: &[u8]) -> Result<(), MobileError> {
+        let vault = self.vault.as_mut().ok_or(MobileError::Locked)?;
+        setup::complete(vault, kit)?;
+        self.advance_epoch();
+        Ok(())
     }
 
     pub(crate) fn vault_name(&self) -> Result<String, MobileError> {
@@ -273,6 +301,10 @@ impl SessionCore {
         codes::current_code(self.vault()?, id)
     }
 
+    pub(crate) fn health(&self) -> Result<HealthReport, MobileError> {
+        health::health(self.vault()?)
+    }
+
     pub(crate) fn advance_epoch(&mut self) {
         self.epoch = self.epoch.wrapping_add(1);
         self.pending.clear();
@@ -313,6 +345,12 @@ pub struct VaultSession {
 }
 
 impl VaultSession {
+    pub(crate) fn from_core(core: SessionCore) -> Arc<Self> {
+        Arc::new(Self {
+            core: Mutex::new(core),
+        })
+    }
+
     pub(crate) fn with_core<T>(
         &self,
         operation: impl FnOnce(&mut SessionCore) -> Result<T, MobileError>,
@@ -328,9 +366,7 @@ impl VaultSession {
     pub fn unlock(path: String, master_password: Vec<u8>) -> Result<Arc<Self>, MobileError> {
         let master_password = Zeroizing::new(master_password);
         let core = SessionCore::open(&path, &master_password)?;
-        Ok(Arc::new(Self {
-            core: Mutex::new(core),
-        }))
+        Ok(Self::from_core(core))
     }
 
     pub fn is_locked(&self) -> bool {
@@ -339,6 +375,19 @@ impl VaultSession {
 
     pub fn vault_name(&self) -> Result<String, MobileError> {
         self.with_core(|core| core.vault_name())
+    }
+
+    pub fn setup_complete(&self) -> Result<bool, MobileError> {
+        self.with_core(|core| core.setup_complete())
+    }
+
+    pub fn resume_recovery_setup(&self) -> Result<Vec<u8>, MobileError> {
+        self.with_core(|core| core.resume_recovery_setup())
+    }
+
+    pub fn complete_recovery_setup(&self, kit: Vec<u8>) -> Result<(), MobileError> {
+        let kit = Zeroizing::new(kit);
+        self.with_core(|core| core.complete_recovery_setup(&kit))
     }
 
     pub fn logins(&self) -> Result<Vec<LoginSummary>, MobileError> {
@@ -388,6 +437,10 @@ impl VaultSession {
         self.with_core(|core| core.current_code(&id))
     }
 
+    pub fn health(&self) -> Result<HealthReport, MobileError> {
+        self.with_core(|core| core.health())
+    }
+
     pub fn begin_release(
         &self,
         item_id: String,
@@ -417,5 +470,7 @@ impl VaultSession {
 
 #[cfg(test)]
 mod reveal_tests;
+#[cfg(test)]
+mod setup_tests;
 #[cfg(test)]
 mod tests;

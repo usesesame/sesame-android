@@ -97,7 +97,7 @@ class ImportViewModel(
         error = null
     }
 
-    fun setSkipExactDuplicates(value: Boolean) {
+    fun chooseSkipExactDuplicates(value: Boolean) {
         val review = stage as? ImportStage.Review ?: return
         if (!review.adding) skipExactDuplicates = value
     }

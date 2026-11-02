@@ -12,16 +12,37 @@ import app.usesesame.android.generator.PassphraseOptions
 import app.usesesame.android.generator.PasswordOptions
 import app.usesesame.android.theme.SesameTheme
 import app.usesesame.android.vault.CurrentCode
+import app.usesesame.android.vault.FindingKind
+import app.usesesame.android.vault.HealthCategory
+import app.usesesame.android.vault.HealthItem
+import app.usesesame.android.vault.HealthReport
+import app.usesesame.android.vault.FidelityCounts
+import app.usesesame.android.vault.ImportAccounting
+import app.usesesame.android.vault.ImportFidelity
+import app.usesesame.android.vault.ImportFormat
+import app.usesesame.android.vault.ImportPreview
+import app.usesesame.android.vault.ImportReason
+import app.usesesame.android.vault.ImportReasonCount
+import app.usesesame.android.vault.ImportResult
+import app.usesesame.android.vault.ReuseGroup
 import app.usesesame.android.vault.ItemDetail
 import app.usesesame.android.vault.ItemField
 import app.usesesame.android.vault.ItemKind
 import app.usesesame.android.vault.SecretSlot
 import app.usesesame.android.vault.ItemSummary
 import app.usesesame.android.vault.LoginSummary
+import app.usesesame.android.vault.PolicyRule
 import app.usesesame.android.vault.VaultErrorKind
 
 enum class PreviewScreen {
     ImportIntro,
+    CreateVault,
+    CreateVaultProblem,
+    SetupKit,
+    SetupKitSaved,
+    SetupVerify,
+    SetupDone,
+    SetupStuck,
     ImportPassword,
     Unlock,
     Vault,
@@ -36,6 +57,10 @@ enum class PreviewScreen {
     DetailCustomRecord,
     GrantPrompt,
     Settings,
+    Health,
+    ImportChoose,
+    ImportReview,
+    ImportDone,
     Generator,
     GeneratorPassphrase,
     FillUnlock,
@@ -43,6 +68,67 @@ enum class PreviewScreen {
     FillConfirm,
     FillRefused,
 }
+
+private val previewFormats = listOf(
+    ImportFormat("bitwarden-json", "Bitwarden JSON (recommended)", false, "json"),
+    ImportFormat("bitwarden-csv", "Bitwarden CSV", false, "csv"),
+    ImportFormat("onepassword-csv", "1Password CSV", false, "csv"),
+    ImportFormat("aegis-json", "Aegis JSON", true, "json"),
+    ImportFormat("2fas-json", "2FAS JSON", true, "json"),
+)
+
+private val previewFidelity = FidelityCounts(12, 2, 1, 1, 0)
+
+private val previewImport = ImportPreview(
+    token = "preview",
+    totalEntries = 14,
+    exactDuplicates = 2,
+    accountConflicts = 1,
+    duplicateEntries = 0,
+    missingUrls = 3,
+    invalidUrls = 1,
+    noTotp = 11,
+    invalidTotp = 0,
+    preservedLegacyFields = 4,
+    secureNotes = 3,
+    cards = 1,
+    identities = 1,
+    sshKeys = 1,
+    passkeysNotImported = 2,
+    intentionallyOmittedItems = 1,
+    accounting = ImportAccounting(
+        supplied = 22,
+        accepted = 20,
+        retained = 0,
+        unsupported = 1,
+        malformed = 1,
+        reasons = listOf(
+            ImportReasonCount(ImportReason.UnsupportedItemType, 1),
+            ImportReasonCount(ImportReason.UnreadableRow, 1),
+        ),
+    ),
+    fidelity = ImportFidelity(
+        previewFidelity,
+        previewFidelity,
+        previewFidelity,
+        previewFidelity,
+        previewFidelity,
+        previewFidelity,
+        previewFidelity,
+    ),
+)
+
+private val noImportActions = ImportActions({}, {}, {}, {}, {}, {}, {})
+
+private fun importUi(stage: ImportStage) = ImportUi(
+    stage = stage,
+    formats = previewFormats,
+    selectedId = "bitwarden-json",
+    skipExactDuplicates = true,
+    error = null,
+)
+
+private val previewKit = "ABCDE-FGHJK-LMNPQ-RSTUV-WXYZ2".toByteArray()
 
 private val previewLogins = listOf(
     LoginSummary("1", "Example Login", "river.otter@example.test", "login.example.test"),
@@ -166,18 +252,89 @@ private val previewCodeRows = listOf(
     CodeRow("2", "Example mail", "river@mailbox.example.test", CurrentCode("075318", 4, 30)),
 )
 
+private val previewHealth = HealthReport(
+    loginCount = 12,
+    cleanCount = 6,
+    categories = listOf(
+        HealthCategory(
+            FindingKind.Reused,
+            3,
+            listOf(
+                HealthItem("1", "Example mail", "river.otter@example.test", listOf(FindingKind.Reused)),
+                HealthItem("2", "Example shop", "otter.river", listOf(FindingKind.Reused)),
+                HealthItem("3", "Example forum", "river", listOf(FindingKind.Reused, FindingKind.Old)),
+            ),
+        ),
+        HealthCategory(FindingKind.CompromisedPattern, 0, emptyList()),
+        HealthCategory(
+            FindingKind.Weak,
+            1,
+            listOf(HealthItem("4", "Example router login", "admin", listOf(FindingKind.Weak, FindingKind.Common))),
+        ),
+        HealthCategory(
+            FindingKind.Common,
+            1,
+            listOf(HealthItem("4", "Example router login", "admin", listOf(FindingKind.Weak, FindingKind.Common))),
+        ),
+        HealthCategory(
+            FindingKind.Old,
+            1,
+            listOf(HealthItem("3", "Example forum", "river", listOf(FindingKind.Reused, FindingKind.Old))),
+        ),
+    ),
+    reuseGroups = listOf(ReuseGroup(1, listOf("1", "2", "3"))),
+)
+
 @Composable
 fun PreviewGallery(screen: PreviewScreen, dark: Boolean = false, fontScale: Float = 1f) {
     val density = LocalDensity.current
     CompositionLocalProvider(LocalDensity provides Density(density.density, fontScale)) {
         SesameTheme(dark = dark) {
             val password = remember { PasswordInput("fictional") }
+            val confirmation = remember { PasswordInput("fictional") }
+            val setupName = remember { TextFieldState(Copy.DEFAULT_VAULT_NAME) }
             val filter = remember { TextFieldState() }
             val search = remember { TextFieldState("river") }
             val noResults = remember { TextFieldState("zzz") }
             val empty = remember { TextFieldState() }
             when (screen) {
-                PreviewScreen.ImportIntro -> ImportIntroScreen(null) {}
+                PreviewScreen.ImportIntro -> ImportIntroScreen(null, {}, {})
+                PreviewScreen.CreateVault -> CreateVaultScreen(
+                    name = setupName,
+                    password = password,
+                    confirmation = confirmation,
+                    problem = null,
+                    busy = false,
+                    onCreate = {},
+                    onCancel = {},
+                )
+                PreviewScreen.CreateVaultProblem -> CreateVaultScreen(
+                    name = setupName,
+                    password = password,
+                    confirmation = confirmation,
+                    problem = SetupProblem.Policy(PolicyRule.TooWeak),
+                    busy = false,
+                    onCreate = {},
+                    onCancel = {},
+                )
+                PreviewScreen.SetupKit -> KitScreen(previewKit, readable = false, saved = false, problem = null, onToggleReadable = {}, onSave = {}, onContinue = {})
+                PreviewScreen.SetupKitSaved -> KitScreen(previewKit, readable = true, saved = true, problem = null, onToggleReadable = {}, onSave = {}, onContinue = {})
+                PreviewScreen.SetupVerify -> ConfirmKitScreen(
+                    groups = listOf(1, 3),
+                    first = password,
+                    second = confirmation,
+                    problem = SetupProblem.GroupsDiffer,
+                    busy = false,
+                    onVerify = {},
+                    onShowKit = {},
+                )
+                PreviewScreen.SetupDone -> SetupDoneScreen {}
+                PreviewScreen.SetupStuck -> SetupStuckScreen(
+                    problem = SetupProblem.Vault(VaultErrorKind.SetupNotResumable),
+                    canRetry = false,
+                    onRetry = {},
+                    onLock = {},
+                )
                 PreviewScreen.ImportPassword -> PasswordScreen(
                     title = Copy.IMPORT_PASSWORD_TITLE,
                     body = Copy.IMPORT_PASSWORD_BODY,
@@ -274,6 +431,22 @@ fun PreviewGallery(screen: PreviewScreen, dark: Boolean = false, fontScale: Floa
                 PreviewScreen.Settings -> PreviewFrame(Destination.Settings) {
                     SettingsScreen(autofillSelected = false, onLock = {}, onOpenAutofillSettings = {})
                 }
+                PreviewScreen.Health -> PreviewFrame(Destination.Settings) {
+                    HealthScreen(
+                        content = HealthContent.Loaded(previewHealth, healthLayout(previewHealth)),
+                        onBack = {},
+                        onOpenItem = {},
+                    )
+                }
+                PreviewScreen.ImportChoose -> ImportScreen(importUi(ImportStage.Choose), noImportActions)
+                PreviewScreen.ImportReview -> ImportScreen(
+                    importUi(ImportStage.Review(previewImport, "fictional-export.json")),
+                    noImportActions,
+                )
+                PreviewScreen.ImportDone -> ImportScreen(
+                    importUi(ImportStage.Done(ImportResult(12, 3, 1, 1, 1, 2))),
+                    noImportActions,
+                )
                 PreviewScreen.Generator -> PreviewFrame(Destination.Vault) {
                     GeneratorScreen(
                         mode = GeneratorMode.Password,

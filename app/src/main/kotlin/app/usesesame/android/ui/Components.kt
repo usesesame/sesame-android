@@ -289,6 +289,8 @@ fun PasswordField(
     label: String,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
+    autoFocus: Boolean = true,
+    imeAction: Int = EditorInfo.IME_ACTION_DONE,
     onSubmit: () -> Unit = {},
 ) {
     var focused by remember { mutableStateOf(false) }
@@ -302,7 +304,7 @@ fun PasswordField(
                 factory = { context ->
                     EditText(context).apply {
                         inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
-                        imeOptions = EditorInfo.IME_ACTION_DONE
+                        imeOptions = imeAction
                         isSaveEnabled = false
                         freezesText = false
                         importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO
@@ -325,9 +327,11 @@ fun PasswordField(
                         tag = passwordText
                         input.attach(passwordText)
                         input.afterWipe = { context.endAutofillSession() }
-                        post {
-                            requestFocus()
-                            context.getSystemService(InputMethodManager::class.java)?.showSoftInput(this, 0)
+                        if (autoFocus) {
+                            post {
+                                requestFocus()
+                                context.getSystemService(InputMethodManager::class.java)?.showSoftInput(this, 0)
+                            }
                         }
                     }
                 },
@@ -368,6 +372,7 @@ fun FilterField(
     state: TextFieldState,
     label: String,
     modifier: Modifier = Modifier,
+    imeAction: ImeAction = ImeAction.Search,
 ) {
     var focused by remember { mutableStateOf(false) }
     FieldFrame(label, modifier) { semanticsModifier ->
@@ -376,7 +381,7 @@ fun FilterField(
             lineLimits = TextFieldLineLimits.SingleLine,
             textStyle = MaterialTheme.typography.bodyMedium.copy(color = SesameTheme.colors.text),
             cursorBrush = SolidColor(SesameTheme.colors.text),
-            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search, autoCorrectEnabled = false),
+            keyboardOptions = KeyboardOptions(imeAction = imeAction, autoCorrectEnabled = false),
             decorator = { inner -> FieldBox(focused, inner = inner) },
             modifier = semanticsModifier
                 .fillMaxWidth()

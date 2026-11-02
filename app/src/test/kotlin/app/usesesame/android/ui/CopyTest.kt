@@ -90,4 +90,13 @@ class CopyTest {
         )
         assertEquals(30_000L, CLIPBOARD_CLEAR_MS)
     }
+
+    @Test
+    fun theKitIsSpelledOneCharacterAtATimeInFiveGroups() {
+        assertEquals(
+            "Group 1: A, B, C, D, E. Group 2: F, G, H, J, K. Group 3: L, M, N, P, Q. " +
+                "Group 4: R, S, T, U, V. Group 5: W, X, Y, Z, 2",
+            Copy.kitSpelled("ABCDE-FGHJK-LMNPQ-RSTUV-WXYZ2".toByteArray()),
+        )
+    }
 }

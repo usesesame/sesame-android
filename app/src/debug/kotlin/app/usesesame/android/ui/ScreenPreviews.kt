@@ -185,6 +185,24 @@ fun SettingsLarge() {
 
 @Preview
 @Composable
+fun HealthLight() {
+    PreviewGallery(PreviewScreen.Health, dark = false, fontScale = 1f)
+}
+
+@Preview
+@Composable
+fun HealthDark() {
+    PreviewGallery(PreviewScreen.Health, dark = true, fontScale = 1f)
+}
+
+@Preview
+@Composable
+fun HealthLarge() {
+    PreviewGallery(PreviewScreen.Health, dark = false, fontScale = 2f)
+}
+
+@Preview
+@Composable
 fun GeneratorLight() {
     PreviewGallery(PreviewScreen.Generator, dark = false, fontScale = 1f)
 }
@@ -379,4 +397,184 @@ fun GrantPromptDark() {
 @Composable
 fun GrantPromptLarge() {
     PreviewGallery(PreviewScreen.GrantPrompt, dark = false, fontScale = 2f)
+}
+
+@Preview
+@Composable
+fun CreateVaultLight() {
+    PreviewGallery(PreviewScreen.CreateVault, dark = false, fontScale = 1f)
+}
+
+@Preview
+@Composable
+fun CreateVaultDark() {
+    PreviewGallery(PreviewScreen.CreateVault, dark = true, fontScale = 1f)
+}
+
+@Preview
+@Composable
+fun CreateVaultLarge() {
+    PreviewGallery(PreviewScreen.CreateVault, dark = false, fontScale = 2f)
+}
+
+@Preview
+@Composable
+fun CreateVaultProblemLight() {
+    PreviewGallery(PreviewScreen.CreateVaultProblem, dark = false, fontScale = 1f)
+}
+
+@Preview
+@Composable
+fun CreateVaultProblemDark() {
+    PreviewGallery(PreviewScreen.CreateVaultProblem, dark = true, fontScale = 1f)
+}
+
+@Preview
+@Composable
+fun CreateVaultProblemLarge() {
+    PreviewGallery(PreviewScreen.CreateVaultProblem, dark = false, fontScale = 2f)
+}
+
+@Preview
+@Composable
+fun SetupKitLight() {
+    PreviewGallery(PreviewScreen.SetupKit, dark = false, fontScale = 1f)
+}
+
+@Preview
+@Composable
+fun SetupKitDark() {
+    PreviewGallery(PreviewScreen.SetupKit, dark = true, fontScale = 1f)
+}
+
+@Preview
+@Composable
+fun SetupKitLarge() {
+    PreviewGallery(PreviewScreen.SetupKit, dark = false, fontScale = 2f)
+}
+
+@Preview
+@Composable
+fun SetupKitSavedLight() {
+    PreviewGallery(PreviewScreen.SetupKitSaved, dark = false, fontScale = 1f)
+}
+
+@Preview
+@Composable
+fun SetupKitSavedDark() {
+    PreviewGallery(PreviewScreen.SetupKitSaved, dark = true, fontScale = 1f)
+}
+
+@Preview
+@Composable
+fun SetupKitSavedLarge() {
+    PreviewGallery(PreviewScreen.SetupKitSaved, dark = false, fontScale = 2f)
+}
+
+@Preview
+@Composable
+fun SetupVerifyLight() {
+    PreviewGallery(PreviewScreen.SetupVerify, dark = false, fontScale = 1f)
+}
+
+@Preview
+@Composable
+fun SetupVerifyDark() {
+    PreviewGallery(PreviewScreen.SetupVerify, dark = true, fontScale = 1f)
+}
+
+@Preview
+@Composable
+fun SetupVerifyLarge() {
+    PreviewGallery(PreviewScreen.SetupVerify, dark = false, fontScale = 2f)
+}
+
+@Preview
+@Composable
+fun SetupDoneLight() {
+    PreviewGallery(PreviewScreen.SetupDone, dark = false, fontScale = 1f)
+}
+
+@Preview
+@Composable
+fun SetupDoneDark() {
+    PreviewGallery(PreviewScreen.SetupDone, dark = true, fontScale = 1f)
+}
+
+@Preview
+@Composable
+fun SetupDoneLarge() {
+    PreviewGallery(PreviewScreen.SetupDone, dark = false, fontScale = 2f)
+}
+
+@Preview
+@Composable
+fun SetupStuckLight() {
+    PreviewGallery(PreviewScreen.SetupStuck, dark = false, fontScale = 1f)
+}
+
+@Preview
+@Composable
+fun SetupStuckDark() {
+    PreviewGallery(PreviewScreen.SetupStuck, dark = true, fontScale = 1f)
+}
+
+@Preview
+@Composable
+fun SetupStuckLarge() {
+    PreviewGallery(PreviewScreen.SetupStuck, dark = false, fontScale = 2f)
+}
+
+@Preview
+@Composable
+fun ImportChooseLight() {
+    PreviewGallery(PreviewScreen.ImportChoose, dark = false, fontScale = 1f)
+}
+
+@Preview
+@Composable
+fun ImportChooseDark() {
+    PreviewGallery(PreviewScreen.ImportChoose, dark = true, fontScale = 1f)
+}
+
+@Preview
+@Composable
+fun ImportChooseLarge() {
+    PreviewGallery(PreviewScreen.ImportChoose, dark = false, fontScale = 2f)
+}
+
+@Preview
+@Composable
+fun ImportReviewLight() {
+    PreviewGallery(PreviewScreen.ImportReview, dark = false, fontScale = 1f)
+}
+
+@Preview
+@Composable
+fun ImportReviewDark() {
+    PreviewGallery(PreviewScreen.ImportReview, dark = true, fontScale = 1f)
+}
+
+@Preview
+@Composable
+fun ImportReviewLarge() {
+    PreviewGallery(PreviewScreen.ImportReview, dark = false, fontScale = 2f)
+}
+
+@Preview
+@Composable
+fun ImportDoneLight() {
+    PreviewGallery(PreviewScreen.ImportDone, dark = false, fontScale = 1f)
+}
+
+@Preview
+@Composable
+fun ImportDoneDark() {
+    PreviewGallery(PreviewScreen.ImportDone, dark = true, fontScale = 1f)
+}
+
+@Preview
+@Composable
+fun ImportDoneLarge() {
+    PreviewGallery(PreviewScreen.ImportDone, dark = false, fontScale = 2f)
 }
