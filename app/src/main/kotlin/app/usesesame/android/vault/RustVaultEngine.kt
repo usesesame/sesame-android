@@ -93,6 +93,21 @@ private class RustSession(private val session: VaultSession) :
         session.grantPresence(masterPassword)
     }
 
+    override fun changeMasterPassword(
+        currentPassword: ByteArray?,
+        recoveryKit: ByteArray?,
+        newPassword: ByteArray,
+    ): ChangedMasterPassword = guarded {
+        try {
+            val changed = session.changeMasterPassword(currentPassword, recoveryKit, newPassword)
+            ChangedMasterPassword(changed.recoveryKit, changed.safetyCopiesRemaining)
+        } finally {
+            currentPassword?.fill(0)
+            recoveryKit?.fill(0)
+            newPassword.fill(0)
+        }
+    }
+
     override fun revealField(id: String, kind: ItemKind, key: String): ByteArray = guarded {
         session.revealField(id, kind.toRust(), key)
     }
@@ -318,6 +333,8 @@ private fun MobileException.toKind(): VaultErrorKind = when (this) {
     is MobileException.DestinationExists -> VaultErrorKind.DestinationExists
     is MobileException.PolicyFailed -> VaultErrorKind.PolicyFailed
     is MobileException.WrongRecoveryKit -> VaultErrorKind.WrongRecoveryKit
+    is MobileException.RecoveryKitRequired -> VaultErrorKind.RecoveryKitRequired
+    is MobileException.CurrentPasswordRequired -> VaultErrorKind.CurrentPasswordRequired
     is MobileException.SetupAlreadyComplete -> VaultErrorKind.SetupAlreadyComplete
     is MobileException.SetupNotResumable -> VaultErrorKind.SetupNotResumable
     is MobileException.Internal -> VaultErrorKind.Internal

@@ -7,6 +7,7 @@ import app.usesesame.android.generator.PasswordOptions
 import app.usesesame.android.session.IdleScheduler
 import app.usesesame.android.session.SearchScheduler
 import app.usesesame.android.session.SessionHolder
+import app.usesesame.android.vault.ChangedMasterPassword
 import app.usesesame.android.vault.CodeSummary
 import app.usesesame.android.vault.CurrentCode
 import app.usesesame.android.vault.FillTarget
@@ -76,6 +77,11 @@ private class PreviewSession : VaultSessionHandle {
     override fun search(query: String, kind: ItemKind?, limit: Int): List<ItemSummary> = unused()
     override fun itemDetail(id: String): ItemDetail = previewEditorCard
     override fun grantPresence(masterPassword: ByteArray) = unused()
+    override fun changeMasterPassword(
+        currentPassword: ByteArray?,
+        recoveryKit: ByteArray?,
+        newPassword: ByteArray,
+    ): ChangedMasterPassword = unused()
     override fun revealField(id: String, kind: ItemKind, key: String): ByteArray = unused()
     override fun codes(): List<CodeSummary> = unused()
     override fun currentCode(id: String): CurrentCode = unused()

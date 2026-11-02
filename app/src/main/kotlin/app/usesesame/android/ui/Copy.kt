@@ -491,6 +491,8 @@ object Copy {
         VaultErrorKind.DestinationExists -> "A vault already exists on this phone."
         VaultErrorKind.PolicyFailed -> "That master password does not meet the rules."
         VaultErrorKind.WrongRecoveryKit -> "That recovery kit is not correct."
+        VaultErrorKind.RecoveryKitRequired -> "Enter your recovery kit to change the master password."
+        VaultErrorKind.CurrentPasswordRequired -> "Enter your current master password to change it."
         VaultErrorKind.SetupAlreadyComplete -> "This vault has already finished recovery setup."
         VaultErrorKind.SetupNotResumable ->
             "This unfinished vault already holds data, so Sesame cannot restart its setup."

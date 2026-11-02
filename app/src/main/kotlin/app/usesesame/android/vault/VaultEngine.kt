@@ -142,6 +142,11 @@ data class ImportedVault(
     val loginCount: ULong,
 )
 
+class ChangedMasterPassword(
+    val recoveryKit: ByteArray,
+    val safetyCopiesRemaining: UInt,
+)
+
 class NewVault(
     val session: VaultSessionHandle,
     val recoveryKit: ByteArray,
@@ -166,6 +171,8 @@ enum class VaultErrorKind {
     DestinationExists,
     PolicyFailed,
     WrongRecoveryKit,
+    RecoveryKitRequired,
+    CurrentPasswordRequired,
     SetupAlreadyComplete,
     SetupNotResumable,
     Internal,
@@ -198,6 +205,11 @@ interface VaultSessionHandle : AutoCloseable, ImportOps {
     fun search(query: String, kind: ItemKind?, limit: Int): List<ItemSummary>
     fun itemDetail(id: String): ItemDetail
     fun grantPresence(masterPassword: ByteArray)
+    fun changeMasterPassword(
+        currentPassword: ByteArray?,
+        recoveryKit: ByteArray?,
+        newPassword: ByteArray,
+    ): ChangedMasterPassword
     fun revealField(id: String, kind: ItemKind, key: String): ByteArray
     fun codes(): List<CodeSummary>
     fun currentCode(id: String): CurrentCode
