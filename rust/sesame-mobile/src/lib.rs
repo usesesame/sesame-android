@@ -12,6 +12,7 @@ pub mod fixtures;
 mod folders;
 mod generator;
 mod import;
+mod imports;
 mod lineage;
 mod logins;
 mod password;
@@ -39,6 +40,10 @@ pub use generator::{
     PassphraseOptions, PasswordOptions,
 };
 pub use import::{import_vault, ImportedVault};
+pub use imports::{
+    import_formats, FidelityCounts, ImportAccounting, ImportFidelity, ImportFormat, ImportPreview,
+    ImportReason, ImportReasonCount, ImportResult,
+};
 pub use search::{Home, ItemKind, ItemSummary};
 pub use session::{LoginSummary, ReleasedLogin, VaultSession};
 pub use target::FillTarget;

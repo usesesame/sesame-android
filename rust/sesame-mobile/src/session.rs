@@ -4,6 +4,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 use sesame_core::loader::{Credential, VaultLoader};
+use sesame_core::pending_import::PendingImport;
 use sesame_core::record_store::OpenedPayload;
 use sesame_core::storage::commit_payload_change;
 use sesame_core::types::{Folder, TaggedItem, VaultPayload};
@@ -52,6 +53,7 @@ pub(crate) struct SessionCore {
     epoch: u64,
     pending: HashMap<String, PendingRelease>,
     presence: Presence,
+    pub(crate) pending_import: Option<PendingImport>,
 }
 
 fn new_ticket() -> Result<String, MobileError> {
@@ -103,6 +105,7 @@ impl SessionCore {
             epoch: FIRST_EPOCH,
             pending: HashMap::new(),
             presence,
+            pending_import: None,
         })
     }
 
@@ -274,6 +277,7 @@ impl SessionCore {
         self.epoch = self.epoch.wrapping_add(1);
         self.pending.clear();
         self.presence.revoke();
+        self.pending_import = None;
     }
 
     #[cfg(test)]

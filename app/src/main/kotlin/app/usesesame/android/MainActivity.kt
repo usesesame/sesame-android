@@ -39,6 +39,8 @@ import app.usesesame.android.ui.Destination
 import app.usesesame.android.ui.GeneratorScreen
 import app.usesesame.android.ui.GeneratorViewModel
 import app.usesesame.android.ui.ImportIntroScreen
+import app.usesesame.android.ui.ImportRoute
+import app.usesesame.android.ui.ImportViewModel
 import app.usesesame.android.ui.ItemDetailRoute
 import app.usesesame.android.ui.MainFrame
 import app.usesesame.android.ui.PasswordScreen
@@ -98,6 +100,7 @@ private fun MainRoot() {
     var pickedFile by remember { mutableStateOf<Uri?>(null) }
     var destination by rememberSaveable(stateSaver = destinationSaver) { mutableStateOf(Destination.Vault) }
     var generatorOpen by rememberSaveable { mutableStateOf(false) }
+    var importOpen by rememberSaveable { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
     val password = rememberPasswordInput()
@@ -114,6 +117,7 @@ private fun MainRoot() {
             unlocked = false
             destination = Destination.Vault
             generatorOpen = false
+            importOpen = false
         }
         onDispose { remove() }
     }
@@ -150,6 +154,8 @@ private fun MainRoot() {
             },
             generatorOpen = generatorOpen,
             onSetGeneratorOpen = { generatorOpen = it },
+            importOpen = importOpen,
+            onSetImportOpen = { importOpen = it },
             autofillSelected = autofillSelected,
             onLock = { app.sessions.lock() },
             onOpenAutofillSettings = {
@@ -229,6 +235,8 @@ private fun UnlockedRoot(
     onSelect: (Destination) -> Unit,
     generatorOpen: Boolean,
     onSetGeneratorOpen: (Boolean) -> Unit,
+    importOpen: Boolean,
+    onSetImportOpen: (Boolean) -> Unit,
     autofillSelected: Boolean,
     onLock: () -> Unit,
     onOpenAutofillSettings: () -> Unit,
@@ -250,6 +258,15 @@ private fun UnlockedRoot(
             initializer { CodesViewModel(sessions, HandlerSearchScheduler(), app.clipboard) }
         },
     )
+    val importer: ImportViewModel = viewModel(
+        factory = viewModelFactory {
+            initializer { ImportViewModel(sessions, HandlerSearchScheduler()) }
+        },
+    )
+    if (importOpen) {
+        ImportRoute(importer) { onSetImportOpen(false) }
+        return
+    }
     var openItem by remember { mutableStateOf<ItemSummary?>(null) }
     val opened = openItem
     if (opened != null) {
@@ -268,10 +285,20 @@ private fun UnlockedRoot(
             Destination.Vault -> if (generatorOpen) {
                 GeneratorTab(generator) { onSetGeneratorOpen(false) }
             } else {
-                VaultTab(vault, onOpenItem = { openItem = it }, onOpenGenerator = { onSetGeneratorOpen(true) })
+                VaultTab(
+                    vault,
+                    onOpenItem = { openItem = it },
+                    onOpenGenerator = { onSetGeneratorOpen(true) },
+                    onOpenImport = { onSetImportOpen(true) },
+                )
             }
             Destination.Codes -> CodesTab(codes)
-            Destination.Settings -> SettingsScreen(autofillSelected, onLock, onOpenAutofillSettings)
+            Destination.Settings -> SettingsScreen(
+                autofillSelected,
+                onLock,
+                onOpenAutofillSettings,
+                onOpenImport = { onSetImportOpen(true) },
+            )
         }
     }
 }
@@ -311,6 +338,7 @@ private fun VaultTab(
     vault: VaultViewModel,
     onOpenItem: (ItemSummary) -> Unit,
     onOpenGenerator: () -> Unit,
+    onOpenImport: () -> Unit,
 ) {
     LaunchedEffect(vault) { vault.open() }
     LaunchedEffect(vault) {
@@ -330,5 +358,6 @@ private fun VaultTab(
         onOpenAllItems = vault::openAllItems,
         onOpenItem = onOpenItem,
         onOpenGenerator = onOpenGenerator,
+        onOpenImport = onOpenImport,
     )
 }
