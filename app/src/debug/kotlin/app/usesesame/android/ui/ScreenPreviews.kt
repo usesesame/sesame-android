@@ -524,3 +524,57 @@ fun SetupStuckDark() {
 fun SetupStuckLarge() {
     PreviewGallery(PreviewScreen.SetupStuck, dark = false, fontScale = 2f)
 }
+
+@Preview
+@Composable
+fun ImportChooseLight() {
+    PreviewGallery(PreviewScreen.ImportChoose, dark = false, fontScale = 1f)
+}
+
+@Preview
+@Composable
+fun ImportChooseDark() {
+    PreviewGallery(PreviewScreen.ImportChoose, dark = true, fontScale = 1f)
+}
+
+@Preview
+@Composable
+fun ImportChooseLarge() {
+    PreviewGallery(PreviewScreen.ImportChoose, dark = false, fontScale = 2f)
+}
+
+@Preview
+@Composable
+fun ImportReviewLight() {
+    PreviewGallery(PreviewScreen.ImportReview, dark = false, fontScale = 1f)
+}
+
+@Preview
+@Composable
+fun ImportReviewDark() {
+    PreviewGallery(PreviewScreen.ImportReview, dark = true, fontScale = 1f)
+}
+
+@Preview
+@Composable
+fun ImportReviewLarge() {
+    PreviewGallery(PreviewScreen.ImportReview, dark = false, fontScale = 2f)
+}
+
+@Preview
+@Composable
+fun ImportDoneLight() {
+    PreviewGallery(PreviewScreen.ImportDone, dark = false, fontScale = 1f)
+}
+
+@Preview
+@Composable
+fun ImportDoneDark() {
+    PreviewGallery(PreviewScreen.ImportDone, dark = true, fontScale = 1f)
+}
+
+@Preview
+@Composable
+fun ImportDoneLarge() {
+    PreviewGallery(PreviewScreen.ImportDone, dark = false, fontScale = 2f)
+}

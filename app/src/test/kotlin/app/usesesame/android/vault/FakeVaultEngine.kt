@@ -160,6 +160,20 @@ class FakeSession(
     var healthReport = HealthReport(0, 0, emptyList(), emptyList())
     var healthCalls = 0
     var healthFailure: VaultErrorKind? = null
+    var formatList = listOf(
+        ImportFormat("bitwarden-json", "Bitwarden JSON (recommended)", false, "json"),
+        ImportFormat("bitwarden-csv", "Bitwarden CSV", false, "csv"),
+        ImportFormat("aegis-json", "Aegis JSON", true, "json"),
+    )
+    var importPreview: ImportPreview? = null
+    var importResult = ImportResult(0, 0, 0, 0, 0, 0)
+    var previewFailure: VaultException? = null
+    var commitImportFailure: VaultException? = null
+    var pendingImportToken: String? = null
+    val previewCalls = mutableListOf<Pair<String, ByteArray>>()
+    val previewContentCopies = mutableListOf<ByteArray>()
+    val commitImportCalls = mutableListOf<Pair<String, Boolean>>()
+    var cancelImportCalls = 0
 
     override fun isLocked() = locked
     override fun vaultName() = "Example vault"
@@ -458,6 +472,37 @@ class FakeSession(
         return healthReport
     }
 
+    override fun importFormats(): List<ImportFormat> {
+        check(!locked && !closed)
+        return formatList
+    }
+
+    override fun previewImport(format: String, content: ByteArray): ImportPreview {
+        check(!locked && !closed)
+        previewCalls.add(format to content)
+        previewContentCopies.add(content.copyOf())
+        pendingImportToken = null
+        previewFailure?.let { throw it }
+        val preview = importPreview ?: throw VaultException(VaultErrorKind.ImportParseFailed)
+        pendingImportToken = preview.token
+        return preview
+    }
+
+    override fun commitImport(token: String, skipExactDuplicates: Boolean): ImportResult {
+        check(!locked && !closed)
+        commitImportCalls.add(token to skipExactDuplicates)
+        val pending = pendingImportToken
+        pendingImportToken = null
+        commitImportFailure?.let { throw it }
+        if (pending != token) throw VaultException(VaultErrorKind.ImportStale)
+        return importResult
+    }
+
+    override fun cancelImport() {
+        cancelImportCalls += 1
+        pendingImportToken = null
+    }
+
     override fun beginRelease(itemId: String, target: FillTarget): String {
         check(!locked && !closed)
         if (logins.none { it.id == itemId }) throw VaultException(VaultErrorKind.ItemNotFound)
@@ -482,6 +527,7 @@ class FakeSession(
     override fun lock() {
         locked = true
         lockCalls += 1
+        pendingImportToken = null
     }
 
     override fun close() {

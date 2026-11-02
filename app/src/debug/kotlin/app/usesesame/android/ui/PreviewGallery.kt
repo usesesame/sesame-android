@@ -16,6 +16,14 @@ import app.usesesame.android.vault.FindingKind
 import app.usesesame.android.vault.HealthCategory
 import app.usesesame.android.vault.HealthItem
 import app.usesesame.android.vault.HealthReport
+import app.usesesame.android.vault.FidelityCounts
+import app.usesesame.android.vault.ImportAccounting
+import app.usesesame.android.vault.ImportFidelity
+import app.usesesame.android.vault.ImportFormat
+import app.usesesame.android.vault.ImportPreview
+import app.usesesame.android.vault.ImportReason
+import app.usesesame.android.vault.ImportReasonCount
+import app.usesesame.android.vault.ImportResult
 import app.usesesame.android.vault.ReuseGroup
 import app.usesesame.android.vault.ItemDetail
 import app.usesesame.android.vault.ItemField
@@ -50,6 +58,9 @@ enum class PreviewScreen {
     GrantPrompt,
     Settings,
     Health,
+    ImportChoose,
+    ImportReview,
+    ImportDone,
     Generator,
     GeneratorPassphrase,
     FillUnlock,
@@ -57,6 +68,65 @@ enum class PreviewScreen {
     FillConfirm,
     FillRefused,
 }
+
+private val previewFormats = listOf(
+    ImportFormat("bitwarden-json", "Bitwarden JSON (recommended)", false, "json"),
+    ImportFormat("bitwarden-csv", "Bitwarden CSV", false, "csv"),
+    ImportFormat("onepassword-csv", "1Password CSV", false, "csv"),
+    ImportFormat("aegis-json", "Aegis JSON", true, "json"),
+    ImportFormat("2fas-json", "2FAS JSON", true, "json"),
+)
+
+private val previewFidelity = FidelityCounts(12, 2, 1, 1, 0)
+
+private val previewImport = ImportPreview(
+    token = "preview",
+    totalEntries = 14,
+    exactDuplicates = 2,
+    accountConflicts = 1,
+    duplicateEntries = 0,
+    missingUrls = 3,
+    invalidUrls = 1,
+    noTotp = 11,
+    invalidTotp = 0,
+    preservedLegacyFields = 4,
+    secureNotes = 3,
+    cards = 1,
+    identities = 1,
+    sshKeys = 1,
+    passkeysNotImported = 2,
+    intentionallyOmittedItems = 1,
+    accounting = ImportAccounting(
+        supplied = 22,
+        accepted = 20,
+        retained = 0,
+        unsupported = 1,
+        malformed = 1,
+        reasons = listOf(
+            ImportReasonCount(ImportReason.UnsupportedItemType, 1),
+            ImportReasonCount(ImportReason.UnreadableRow, 1),
+        ),
+    ),
+    fidelity = ImportFidelity(
+        previewFidelity,
+        previewFidelity,
+        previewFidelity,
+        previewFidelity,
+        previewFidelity,
+        previewFidelity,
+        previewFidelity,
+    ),
+)
+
+private val noImportActions = ImportActions({}, {}, {}, {}, {}, {}, {})
+
+private fun importUi(stage: ImportStage) = ImportUi(
+    stage = stage,
+    formats = previewFormats,
+    selectedId = "bitwarden-json",
+    skipExactDuplicates = true,
+    error = null,
+)
 
 private val previewKit = "ABCDE-FGHJK-LMNPQ-RSTUV-WXYZ2".toByteArray()
 
@@ -368,6 +438,15 @@ fun PreviewGallery(screen: PreviewScreen, dark: Boolean = false, fontScale: Floa
                         onOpenItem = {},
                     )
                 }
+                PreviewScreen.ImportChoose -> ImportScreen(importUi(ImportStage.Choose), noImportActions)
+                PreviewScreen.ImportReview -> ImportScreen(
+                    importUi(ImportStage.Review(previewImport, "fictional-export.json")),
+                    noImportActions,
+                )
+                PreviewScreen.ImportDone -> ImportScreen(
+                    importUi(ImportStage.Done(ImportResult(12, 3, 1, 1, 1, 2))),
+                    noImportActions,
+                )
                 PreviewScreen.Generator -> PreviewFrame(Destination.Vault) {
                     GeneratorScreen(
                         mode = GeneratorMode.Password,

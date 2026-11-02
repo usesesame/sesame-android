@@ -45,6 +45,10 @@ pub enum MobileError {
     Internal,
     RevisionConflict,
     IdTaken,
+    ImportUnknownFormat,
+    ImportTooLarge,
+    ImportParseFailed,
+    ImportStale,
     Validation {
         reason: ValidationReason,
         key: String,
@@ -85,6 +89,10 @@ impl fmt::Display for MobileError {
             Self::Internal => "Sesame hit an internal problem.",
             Self::RevisionConflict => "The item changed since it was opened.",
             Self::IdTaken => "An item with that id already exists.",
+            Self::ImportUnknownFormat => "Choose a supported import type before selecting a file.",
+            Self::ImportTooLarge => "This import file is too large for Sesame to process safely.",
+            Self::ImportParseFailed => "Sesame could not read that export file.",
+            Self::ImportStale => "That import is no longer pending. Choose the export file again.",
             Self::Validation { .. } => "The item did not pass validation.",
         })
     }

@@ -297,6 +297,11 @@ object Copy {
         VaultErrorKind.RevisionConflict -> "This item changed after you opened it. Open it again to edit."
         VaultErrorKind.IdTaken -> "An item with that id already exists."
         VaultErrorKind.Validation -> "Sesame could not save that item. Check the fields and try again."
+        VaultErrorKind.ImportUnknownFormat -> "Choose a supported import type before selecting a file."
+        VaultErrorKind.ImportTooLarge -> "That export file is larger than 25 MiB, so Sesame did not read it."
+        VaultErrorKind.ImportParseFailed ->
+            "Sesame could not read that file as this kind of export. Check the import type and choose the file again."
+        VaultErrorKind.ImportStale -> "That import is no longer waiting. Choose the export file again."
     }
 
     fun refusalMessage(refusal: FillRefusal): String = when (refusal) {
