@@ -1,5 +1,6 @@
 use std::collections::HashSet;
 
+use sesame_core::backup::snapshot_vault_revision;
 use sesame_core::imports::{parse_import_entries, validate_import_entries, ParsedImport};
 use sesame_core::pending_import::{take_matching, PendingImport};
 use sesame_core::snapshot::{
@@ -155,7 +156,7 @@ pub struct ImportPreview {
     pub fidelity: ImportFidelity,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, uniffi::Record)]
+#[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
 pub struct ImportResult {
     pub imported_entries: u32,
     pub imported_secure_notes: u32,
@@ -163,6 +164,7 @@ pub struct ImportResult {
     pub imported_identities: u32,
     pub imported_ssh_keys: u32,
     pub skipped_exact_duplicates: u32,
+    pub safety_copy: String,
 }
 
 fn count(value: usize) -> u32 {
@@ -408,6 +410,9 @@ impl SessionCore {
         let pending = take_matching(&mut self.pending_import, token.trim())
             .map_err(|_| MobileError::ImportStale)?;
         let mut staged = Staged::take(pending);
+        let safety_copy = snapshot_vault_revision(&self.vault_ref()?.path, "import")
+            .map_err(|_| MobileError::StorageFailed)?
+            .unwrap_or_default();
         let mut skipped = 0;
         if skip_exact_duplicates {
             let existing = entries_by_duplicate_key(&payload.entries);
@@ -426,6 +431,7 @@ impl SessionCore {
             imported_identities: count(staged.identities.len()),
             imported_ssh_keys: count(staged.ssh_keys.len()),
             skipped_exact_duplicates: count(skipped),
+            safety_copy,
         };
         let mut next = (*payload).clone();
         drop(payload);

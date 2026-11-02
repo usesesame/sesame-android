@@ -82,6 +82,7 @@ data class ImportResult(
     val importedIdentities: Int,
     val importedSshKeys: Int,
     val skippedExactDuplicates: Int,
+    val safetyCopy: String = "",
 )
 
 interface ImportOps {

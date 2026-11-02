@@ -96,4 +96,5 @@ private fun RustImportResult.toDomain() = ImportResult(
     importedIdentities = importedIdentities.toInt(),
     importedSshKeys = importedSshKeys.toInt(),
     skippedExactDuplicates = skippedExactDuplicates.toInt(),
+    safetyCopy = safetyCopy,
 )

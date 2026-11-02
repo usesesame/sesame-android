@@ -242,3 +242,49 @@ fn a_failed_write_leaves_the_vault_as_it_was_and_drops_the_pending_import() {
         Some(MobileError::ImportStale)
     );
 }
+
+#[test]
+fn an_import_keeps_a_safety_copy_of_the_vault_before_it() {
+    let directory = TestDir::new();
+    let mut core = empty_core(&directory);
+    let path = core.vault_ref().expect("vault").path.clone();
+    let before = std::fs::read(&path).expect("before");
+    let token = core
+        .preview_import("bitwarden-json", MIXED_EXPORT.as_bytes())
+        .expect("preview")
+        .token;
+    let result = core.commit_import(&token, true).expect("committed");
+    let copy = path
+        .parent()
+        .expect("folder")
+        .join("backups")
+        .join(&result.safety_copy);
+    assert!(result.safety_copy.starts_with("sesame-before-import-"));
+    assert_eq!(std::fs::read(copy).expect("safety copy"), before);
+    let listed = core.safety_copies().expect("copies");
+    assert_eq!(listed.len(), 1);
+    assert_eq!(listed[0].reason, "import");
+}
+
+#[test]
+fn a_failed_safety_copy_stops_the_import_before_any_change() {
+    let directory = TestDir::new();
+    let mut core = empty_core(&directory);
+    let path = core.vault_ref().expect("vault").path.clone();
+    std::fs::write(
+        path.parent().expect("folder").join("backups"),
+        b"blocking file",
+    )
+    .expect("blocker");
+    let before = std::fs::read(&path).expect("before");
+    let token = core
+        .preview_import("bitwarden-json", MIXED_EXPORT.as_bytes())
+        .expect("preview")
+        .token;
+    assert!(matches!(
+        core.commit_import(&token, true),
+        Err(MobileError::StorageFailed)
+    ));
+    assert_eq!(std::fs::read(&path).expect("after"), before);
+    assert!(core.items(None).expect("items").is_empty());
+}

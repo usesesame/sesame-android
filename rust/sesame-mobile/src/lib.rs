@@ -3,6 +3,7 @@
     deny(clippy::unwrap_used, clippy::expect_used, clippy::panic)
 )]
 
+mod backups;
 mod codes;
 mod detail;
 mod drafts;
@@ -32,6 +33,7 @@ mod write;
 mod write_support;
 mod zeroing_allocator;
 
+pub use backups::{BackupInspection, BackupStatus, ReplaceCase, ReplaceOutcome, SafetyCopy};
 pub use codes::{CodeSummary, CurrentCode};
 pub use detail::{ItemDetail, ItemField, SecretSlot};
 pub use drafts::{DraftField, DraftSecret, ItemDraft};

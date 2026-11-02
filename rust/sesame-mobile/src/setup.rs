@@ -8,6 +8,7 @@ use sesame_core::storage::{
 use sesame_core::UnlockedVault;
 use zeroize::Zeroizing;
 
+use crate::backups::write_baseline;
 use crate::error::MobileError;
 use crate::health::{policy_for, PolicyRule};
 use crate::import::destination_path;
@@ -70,6 +71,11 @@ fn create(
         api::create_vault(secret, &vault_name).map_err(|_| MobileError::Internal)?;
     let mut recovery_kit = Zeroizing::new(kit.into_bytes());
     write_vault_file(&path, &opened.file).map_err(|_| MobileError::StorageFailed)?;
+    let _ = write_baseline(
+        &path,
+        opened.payload.vault_id.as_deref(),
+        opened.payload.revision,
+    );
     let core = UnlockedVault::from_opened(path.clone(), &opened)
         .map_err(|_| MobileError::Internal)
         .and_then(SessionCore::from_vault);
@@ -189,7 +195,8 @@ mod tests {
         assert_eq!(reopened.vault_name().ok().as_deref(), Some(NAME));
         assert_eq!(reopened.setup_complete().ok(), Some(false));
         assert!(reopened.items(None).expect("items").is_empty());
-        assert_eq!(directory.file_count(), 1);
+        assert_eq!(directory.file_count(), 2);
+        assert!(directory.path("vault.baseline").is_file());
     }
 
     #[test]
@@ -401,7 +408,7 @@ mod tests {
             assert_eq!(vault.session.setup_complete().ok(), Some(false));
             assert_eq!(std::fs::read(&path).expect("file"), before);
         }
-        assert_eq!(directory.file_count(), 1);
+        assert_eq!(directory.file_count(), 2);
         vault
             .session
             .complete_recovery_setup(vault.recovery_kit.clone())
@@ -477,7 +484,7 @@ mod tests {
         assert_ne!(first, second);
         assert!(open_vault_with_recovery_kit(&file_of(&path), &kit_string(&first)).is_err());
         assert!(open_vault_with_recovery_kit(&file_of(&path), &kit_string(&second)).is_ok());
-        assert_eq!(directory.file_count(), 1);
+        assert_eq!(directory.file_count(), 2);
     }
 
     #[test]

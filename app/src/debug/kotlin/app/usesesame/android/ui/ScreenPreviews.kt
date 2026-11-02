@@ -794,3 +794,129 @@ fun EditorDiscardDark() {
 fun EditorDiscardLarge() {
     PreviewGallery(PreviewScreen.EditorDiscard, dark = false, fontScale = 2f)
 }
+
+@Preview
+@Composable
+fun BackupsLight() {
+    PreviewGallery(PreviewScreen.Backups, dark = false, fontScale = 1f)
+}
+
+@Preview
+@Composable
+fun BackupsDark() {
+    PreviewGallery(PreviewScreen.Backups, dark = true, fontScale = 1f)
+}
+
+@Preview
+@Composable
+fun BackupsLarge() {
+    PreviewGallery(PreviewScreen.Backups, dark = false, fontScale = 2f)
+}
+
+@Preview
+@Composable
+fun BackupsUnknownLight() {
+    PreviewGallery(PreviewScreen.BackupsUnknown, dark = false, fontScale = 1f)
+}
+
+@Preview
+@Composable
+fun BackupsUnknownDark() {
+    PreviewGallery(PreviewScreen.BackupsUnknown, dark = true, fontScale = 1f)
+}
+
+@Preview
+@Composable
+fun BackupsUnknownLarge() {
+    PreviewGallery(PreviewScreen.BackupsUnknown, dark = false, fontScale = 2f)
+}
+
+@Preview
+@Composable
+fun BackupsSafetyCopiesLight() {
+    PreviewGallery(PreviewScreen.BackupsSafetyCopies, dark = false, fontScale = 1f)
+}
+
+@Preview
+@Composable
+fun BackupsSafetyCopiesDark() {
+    PreviewGallery(PreviewScreen.BackupsSafetyCopies, dark = true, fontScale = 1f)
+}
+
+@Preview
+@Composable
+fun BackupsSafetyCopiesLarge() {
+    PreviewGallery(PreviewScreen.BackupsSafetyCopies, dark = false, fontScale = 2f)
+}
+
+@Preview
+@Composable
+fun BackupsPasswordLight() {
+    PreviewGallery(PreviewScreen.BackupsPassword, dark = false, fontScale = 1f)
+}
+
+@Preview
+@Composable
+fun BackupsPasswordDark() {
+    PreviewGallery(PreviewScreen.BackupsPassword, dark = true, fontScale = 1f)
+}
+
+@Preview
+@Composable
+fun BackupsPasswordLarge() {
+    PreviewGallery(PreviewScreen.BackupsPassword, dark = false, fontScale = 2f)
+}
+
+@Preview
+@Composable
+fun BackupsReviewSameLight() {
+    PreviewGallery(PreviewScreen.BackupsReviewSame, dark = false, fontScale = 1f)
+}
+
+@Preview
+@Composable
+fun BackupsReviewSameDark() {
+    PreviewGallery(PreviewScreen.BackupsReviewSame, dark = true, fontScale = 1f)
+}
+
+@Preview
+@Composable
+fun BackupsReviewSameLarge() {
+    PreviewGallery(PreviewScreen.BackupsReviewSame, dark = false, fontScale = 2f)
+}
+
+@Preview
+@Composable
+fun BackupsReviewForkLight() {
+    PreviewGallery(PreviewScreen.BackupsReviewFork, dark = false, fontScale = 1f)
+}
+
+@Preview
+@Composable
+fun BackupsReviewForkDark() {
+    PreviewGallery(PreviewScreen.BackupsReviewFork, dark = true, fontScale = 1f)
+}
+
+@Preview
+@Composable
+fun BackupsReviewForkLarge() {
+    PreviewGallery(PreviewScreen.BackupsReviewFork, dark = false, fontScale = 2f)
+}
+
+@Preview
+@Composable
+fun BackupsReviewDifferentLight() {
+    PreviewGallery(PreviewScreen.BackupsReviewDifferent, dark = false, fontScale = 1f)
+}
+
+@Preview
+@Composable
+fun BackupsReviewDifferentDark() {
+    PreviewGallery(PreviewScreen.BackupsReviewDifferent, dark = true, fontScale = 1f)
+}
+
+@Preview
+@Composable
+fun BackupsReviewDifferentLarge() {
+    PreviewGallery(PreviewScreen.BackupsReviewDifferent, dark = false, fontScale = 2f)
+}

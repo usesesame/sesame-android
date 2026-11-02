@@ -7,6 +7,11 @@ import app.usesesame.android.generator.PasswordOptions
 import app.usesesame.android.session.IdleScheduler
 import app.usesesame.android.session.SearchScheduler
 import app.usesesame.android.session.SessionHolder
+import app.usesesame.android.vault.BackupInspection
+import app.usesesame.android.vault.BackupStatus
+import app.usesesame.android.vault.ReplaceCase
+import app.usesesame.android.vault.ReplaceOutcome
+import app.usesesame.android.vault.SafetyCopy
 import app.usesesame.android.vault.CodeSummary
 import app.usesesame.android.vault.CurrentCode
 import app.usesesame.android.vault.FillTarget
@@ -103,6 +108,14 @@ private class PreviewSession : VaultSessionHandle {
     override fun previewImport(format: String, content: ByteArray): ImportPreview = unused()
     override fun commitImport(token: String, skipExactDuplicates: Boolean): ImportResult = unused()
     override fun cancelImport() = unused()
+    override fun backupStatus(): BackupStatus = unused()
+    override fun exportBackup(): ByteArray = unused()
+    override fun inspectBackup(content: ByteArray, masterPassword: ByteArray): BackupInspection = unused()
+    override fun inspectSafetyCopy(name: String, masterPassword: ByteArray): BackupInspection = unused()
+    override fun replaceFromBackup(token: String, confirmed: ReplaceCase): ReplaceOutcome = unused()
+    override fun cancelReplace() = unused()
+    override fun safetyCopies(): List<SafetyCopy> = unused()
+    override fun deleteSafetyCopy(name: String) = unused()
 }
 
 private class PreviewEngine : VaultEngine {

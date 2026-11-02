@@ -1,0 +1,478 @@
+use std::path::{Path, PathBuf};
+
+use sesame_core::loader::{Credential, LoadFailure, VaultLoader};
+use sesame_core::{
+    apply_restored_vault_file, atomic_replace, prepare_backup_for_restore, random_id,
+    unix_timestamp, PreparedRestore, MAX_VAULT_FILE_BYTES,
+};
+use zeroize::Zeroizing;
+
+use crate::error::MobileError;
+use crate::password::password_text;
+use crate::session::{SessionCore, VaultSession};
+
+const BASELINE_FILE: &str = "vault.baseline";
+const BACKUP_DIR: &str = "backups";
+const STAGING_DIR: &str = "restore-staging";
+const SAFETY_PREFIX: &str = "sesame-before-";
+const SAFETY_SUFFIX: &str = ".sesame";
+const PREVIOUS_EXTENSION: &str = "sesame.prev";
+const MAX_BASELINE_BYTES: u64 = 512;
+const MAX_VAULT_ID_CHARACTERS: usize = 128;
+const MAX_SAFETY_NAME_BYTES: usize = 128;
+const MAX_SAFETY_COPIES_LISTED: usize = 200;
+const MIGRATION_PREFIX: &str = "Sesame authenticated vault format";
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, uniffi::Enum)]
+pub enum ReplaceCase {
+    SameVault,
+    SameVaultChangedOnPhone,
+    DifferentVault,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
+pub struct BackupStatus {
+    pub vault_name: String,
+    pub revision: u64,
+    pub item_count: u32,
+    pub changed_on_phone: bool,
+    pub baseline_known: bool,
+    pub baseline_set_at: Option<u64>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
+pub struct BackupInspection {
+    pub token: String,
+    pub vault_name: String,
+    pub item_count: u32,
+    pub login_count: u32,
+    pub backup_revision: u64,
+    pub phone_revision: u64,
+    pub same_vault: bool,
+    pub changed_on_phone: bool,
+    pub backup_is_older: bool,
+    pub setup_complete: bool,
+    pub case: ReplaceCase,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
+pub struct ReplaceOutcome {
+    pub safety_copy: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
+pub struct SafetyCopy {
+    pub name: String,
+    pub reason: String,
+    pub created_at: u64,
+    pub size_bytes: u64,
+}
+
+pub(crate) struct PendingRestore {
+    token: String,
+    case: ReplaceCase,
+    prepared: PreparedRestore,
+}
+
+struct Baseline {
+    vault_id: String,
+    revision: u64,
+    set_at: u64,
+}
+
+fn valid_vault_id(id: &str) -> bool {
+    let count = id.chars().count();
+    count > 0 && count <= MAX_VAULT_ID_CHARACTERS && !id.chars().any(char::is_control)
+}
+
+fn vault_folder(vault: &Path) -> Result<&Path, MobileError> {
+    vault.parent().ok_or(MobileError::Internal)
+}
+
+pub(crate) fn baseline_path(vault: &Path) -> Result<PathBuf, MobileError> {
+    Ok(vault_folder(vault)?.join(BASELINE_FILE))
+}
+
+fn previous_path(vault: &Path) -> PathBuf {
+    vault.with_extension(PREVIOUS_EXTENSION)
+}
+
+pub(crate) fn write_baseline(
+    vault: &Path,
+    vault_id: Option<&str>,
+    revision: u64,
+) -> Result<(), MobileError> {
+    let path = baseline_path(vault)?;
+    let _ = std::fs::remove_file(&path);
+    let id = vault_id
+        .filter(|id| valid_vault_id(id))
+        .ok_or(MobileError::Internal)?;
+    let text = format!("{id}\n{revision}\n{}\n", unix_timestamp());
+    atomic_replace(&path, text.as_bytes()).map_err(|_| MobileError::StorageFailed)
+}
+
+fn read_baseline(vault: &Path) -> Option<Baseline> {
+    let path = baseline_path(vault).ok()?;
+    let metadata = std::fs::symlink_metadata(&path).ok()?;
+    if !metadata.is_file() || metadata.len() > MAX_BASELINE_BYTES {
+        return None;
+    }
+    let text = std::fs::read_to_string(&path).ok()?;
+    let mut lines = text.lines();
+    let vault_id = lines.next()?.to_string();
+    let revision = lines.next()?.parse().ok()?;
+    let set_at = lines.next()?.parse().ok()?;
+    if lines.next().is_some() || !valid_vault_id(&vault_id) {
+        return None;
+    }
+    Some(Baseline {
+        vault_id,
+        revision,
+        set_at,
+    })
+}
+
+fn changed_since(baseline: Option<&Baseline>, vault_id: Option<&str>, revision: u64) -> bool {
+    baseline
+        .is_none_or(|known| Some(known.vault_id.as_str()) != vault_id || known.revision != revision)
+}
+
+fn count(value: usize) -> u32 {
+    u32::try_from(value).unwrap_or(u32::MAX)
+}
+
+fn item_count(payload: &sesame_core::types::VaultPayload) -> usize {
+    payload.entries.len()
+        + payload.identities.len()
+        + payload.secure_notes.len()
+        + payload.cards.len()
+        + payload.wifi_networks.len()
+        + payload.ssh_keys.len()
+        + payload.software_licenses.len()
+        + payload.documents.len()
+        + payload.custom_records.len()
+}
+
+fn load_error(failure: LoadFailure) -> MobileError {
+    match failure {
+        LoadFailure::WrongPassword | LoadFailure::WrongRecoveryKit | LoadFailure::WrongSecret => {
+            MobileError::BackupWrongSecret
+        }
+        LoadFailure::NewerFormat { .. } => MobileError::BackupNewerFormat,
+        LoadFailure::RecoveryRequired { .. } => MobileError::BackupNotUpgradable,
+        LoadFailure::LocalIo => MobileError::StorageFailed,
+        LoadFailure::Authentication
+        | LoadFailure::UnsupportedFormat { .. }
+        | LoadFailure::InvalidStructure
+        | LoadFailure::UnsafeKdf
+        | LoadFailure::SizeLimit => MobileError::BackupUnreadable,
+    }
+}
+
+fn prepare_error(message: &str) -> MobileError {
+    if message.starts_with(MIGRATION_PREFIX) {
+        MobileError::BackupNotUpgradable
+    } else {
+        MobileError::StorageFailed
+    }
+}
+
+struct StagedCandidate(PathBuf);
+
+impl StagedCandidate {
+    fn write(vault: &Path, content: &[u8]) -> Result<Self, MobileError> {
+        let folder = vault_folder(vault)?.join(STAGING_DIR);
+        std::fs::create_dir_all(&folder).map_err(|_| MobileError::StorageFailed)?;
+        let path = folder.join(format!("candidate-{}.sesame", random_id()));
+        let staged = Self(path);
+        atomic_replace(&staged.0, content).map_err(|_| MobileError::StorageFailed)?;
+        Ok(staged)
+    }
+}
+
+impl Drop for StagedCandidate {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.0);
+    }
+}
+
+struct SafetyName<'a> {
+    reason: &'a str,
+    created_at: u64,
+}
+
+fn parse_safety_name(name: &str) -> Option<SafetyName<'_>> {
+    if name.len() > MAX_SAFETY_NAME_BYTES {
+        return None;
+    }
+    let inner = name
+        .strip_prefix(SAFETY_PREFIX)?
+        .strip_suffix(SAFETY_SUFFIX)?;
+    let (reason, rest) = inner.split_once('-')?;
+    let (time, random) = rest.split_once('-')?;
+    let reason_ok = !reason.is_empty() && reason.bytes().all(|byte| byte.is_ascii_lowercase());
+    let time_ok = !time.is_empty() && time.bytes().all(|byte| byte.is_ascii_digit());
+    let random_ok = !random.is_empty()
+        && random
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || byte == b'-' || byte == b'_');
+    if !(reason_ok && time_ok && random_ok) {
+        return None;
+    }
+    Some(SafetyName {
+        reason,
+        created_at: time.parse().ok()?,
+    })
+}
+
+fn safety_path(vault: &Path, name: &str) -> Result<PathBuf, MobileError> {
+    parse_safety_name(name).ok_or(MobileError::InvalidInput)?;
+    let path = vault_folder(vault)?.join(BACKUP_DIR).join(name);
+    let metadata = std::fs::symlink_metadata(&path).map_err(|_| MobileError::SafetyCopyNotFound)?;
+    if !metadata.is_file() {
+        return Err(MobileError::SafetyCopyNotFound);
+    }
+    Ok(path)
+}
+
+fn list_safety_copies(vault: &Path) -> Result<Vec<SafetyCopy>, MobileError> {
+    let folder = vault_folder(vault)?.join(BACKUP_DIR);
+    let entries = match std::fs::read_dir(&folder) {
+        Ok(entries) => entries,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(_) => return Err(MobileError::StorageFailed),
+    };
+    let mut copies = Vec::new();
+    for entry in entries.flatten() {
+        let Ok(name) = entry.file_name().into_string() else {
+            continue;
+        };
+        let Some(parsed) = parse_safety_name(&name) else {
+            continue;
+        };
+        let Ok(metadata) = std::fs::symlink_metadata(entry.path()) else {
+            continue;
+        };
+        if !metadata.is_file() {
+            continue;
+        }
+        copies.push(SafetyCopy {
+            reason: parsed.reason.to_string(),
+            created_at: parsed.created_at,
+            size_bytes: metadata.len(),
+            name,
+        });
+    }
+    copies.sort_by(|left, right| {
+        right
+            .created_at
+            .cmp(&left.created_at)
+            .then_with(|| left.name.cmp(&right.name))
+    });
+    copies.truncate(MAX_SAFETY_COPIES_LISTED);
+    Ok(copies)
+}
+
+fn new_token() -> String {
+    random_id()
+}
+
+impl SessionCore {
+    fn vault_path(&self) -> Result<PathBuf, MobileError> {
+        Ok(self.vault_ref()?.path.clone())
+    }
+
+    pub(crate) fn backup_status(&self) -> Result<BackupStatus, MobileError> {
+        let path = self.vault_path()?;
+        let payload = self.open_payload()?;
+        let baseline = read_baseline(&path);
+        Ok(BackupStatus {
+            vault_name: payload.vault_name.clone(),
+            revision: payload.revision,
+            item_count: count(item_count(&payload)),
+            changed_on_phone: changed_since(
+                baseline.as_ref(),
+                payload.vault_id.as_deref(),
+                payload.revision,
+            ),
+            baseline_known: baseline.is_some(),
+            baseline_set_at: baseline.map(|known| known.set_at),
+        })
+    }
+
+    pub(crate) fn export_backup(&self) -> Result<Vec<u8>, MobileError> {
+        let path = self.vault_path()?;
+        let mut bytes = VaultLoader::read_bytes(&path).map_err(|_| MobileError::StorageFailed)?;
+        Ok(std::mem::take(&mut *bytes))
+    }
+
+    pub(crate) fn inspect_backup(
+        &mut self,
+        content: &[u8],
+        master_password: &[u8],
+    ) -> Result<BackupInspection, MobileError> {
+        self.pending_restore = None;
+        let path = self.vault_path()?;
+        if content.is_empty() || content.len() as u64 > MAX_VAULT_FILE_BYTES {
+            return Err(MobileError::BackupUnreadable);
+        }
+        let secret = password_text(master_password)?;
+        let opened = VaultLoader::load(content, Credential::PasswordOrRecoveryKit(secret))
+            .map_err(load_error)?;
+        let vault_name = opened.payload.vault_name.clone();
+        let candidate_items = item_count(&opened.payload);
+        let candidate_logins = opened.payload.entries.len();
+        let setup_complete = opened.file.setup_complete;
+        drop(opened);
+        let staged = StagedCandidate::write(&path, content)?;
+        let prepared = prepare_backup_for_restore(&staged.0, &path, secret)
+            .map_err(|message| prepare_error(&message))?;
+        drop(staged);
+        let payload = self.open_payload()?;
+        let baseline = read_baseline(&path);
+        let changed_on_phone = changed_since(
+            baseline.as_ref(),
+            payload.vault_id.as_deref(),
+            payload.revision,
+        );
+        let same_vault =
+            payload.vault_id.is_some() && prepared.vault_id() == payload.vault_id.as_deref();
+        let phone_revision = payload.revision;
+        drop(payload);
+        let case = match (same_vault, changed_on_phone) {
+            (false, _) => ReplaceCase::DifferentVault,
+            (true, true) => ReplaceCase::SameVaultChangedOnPhone,
+            (true, false) => ReplaceCase::SameVault,
+        };
+        let token = new_token();
+        let inspection = BackupInspection {
+            token: token.clone(),
+            vault_name,
+            item_count: count(candidate_items),
+            login_count: count(candidate_logins),
+            backup_revision: prepared.revision(),
+            phone_revision,
+            same_vault,
+            changed_on_phone,
+            backup_is_older: same_vault && prepared.revision() < phone_revision,
+            setup_complete,
+            case,
+        };
+        self.pending_restore = Some(PendingRestore {
+            token,
+            case,
+            prepared,
+        });
+        Ok(inspection)
+    }
+
+    pub(crate) fn inspect_safety_copy(
+        &mut self,
+        name: &str,
+        master_password: &[u8],
+    ) -> Result<BackupInspection, MobileError> {
+        self.pending_restore = None;
+        let path = safety_path(&self.vault_path()?, name)?;
+        let bytes = VaultLoader::read_bytes(&path).map_err(load_error)?;
+        self.inspect_backup(&bytes, master_password)
+    }
+
+    pub(crate) fn replace_from_backup(
+        &mut self,
+        token: &str,
+        confirmed: ReplaceCase,
+    ) -> Result<ReplaceOutcome, MobileError> {
+        let path = self.vault_path()?;
+        let pending = self
+            .pending_restore
+            .take()
+            .ok_or(MobileError::BackupStale)?;
+        if pending.token != token {
+            return Err(MobileError::BackupStale);
+        }
+        if pending.case != confirmed {
+            return Err(MobileError::BackupCaseMismatch);
+        }
+        let installed = apply_restored_vault_file(&path, &pending.prepared)
+            .map_err(|_| MobileError::StorageFailed)?;
+        let _ = std::fs::remove_file(previous_path(&path));
+        let _ = write_baseline(
+            &path,
+            pending.prepared.vault_id(),
+            pending.prepared.revision(),
+        );
+        self.lock();
+        Ok(ReplaceOutcome {
+            safety_copy: installed.safety_backup_name.unwrap_or_default(),
+        })
+    }
+
+    pub(crate) fn cancel_replace(&mut self) {
+        self.pending_restore = None;
+    }
+
+    pub(crate) fn safety_copies(&self) -> Result<Vec<SafetyCopy>, MobileError> {
+        list_safety_copies(&self.vault_path()?)
+    }
+
+    pub(crate) fn delete_safety_copy(&mut self, name: &str) -> Result<(), MobileError> {
+        let path = safety_path(&self.vault_path()?, name)?;
+        std::fs::remove_file(path).map_err(|_| MobileError::StorageFailed)
+    }
+}
+
+#[uniffi::export]
+impl VaultSession {
+    pub fn backup_status(&self) -> Result<BackupStatus, MobileError> {
+        self.with_core(|core| core.backup_status())
+    }
+
+    pub fn export_backup(&self) -> Result<Vec<u8>, MobileError> {
+        self.with_core(|core| core.export_backup())
+    }
+
+    pub fn inspect_backup(
+        &self,
+        content: Vec<u8>,
+        master_password: Vec<u8>,
+    ) -> Result<BackupInspection, MobileError> {
+        let content = Zeroizing::new(content);
+        let master_password = Zeroizing::new(master_password);
+        self.with_core(|core| core.inspect_backup(&content, &master_password))
+    }
+
+    pub fn inspect_safety_copy(
+        &self,
+        name: String,
+        master_password: Vec<u8>,
+    ) -> Result<BackupInspection, MobileError> {
+        let master_password = Zeroizing::new(master_password);
+        self.with_core(|core| core.inspect_safety_copy(&name, &master_password))
+    }
+
+    pub fn replace_from_backup(
+        &self,
+        token: String,
+        confirmed: ReplaceCase,
+    ) -> Result<ReplaceOutcome, MobileError> {
+        self.with_core(|core| core.replace_from_backup(&token, confirmed))
+    }
+
+    pub fn cancel_replace(&self) {
+        let _ = self.with_core(|core| {
+            core.cancel_replace();
+            Ok(())
+        });
+    }
+
+    pub fn safety_copies(&self) -> Result<Vec<SafetyCopy>, MobileError> {
+        self.with_core(|core| core.safety_copies())
+    }
+
+    pub fn delete_safety_copy(&self, name: String) -> Result<(), MobileError> {
+        self.with_core(|core| core.delete_safety_copy(&name))
+    }
+}
+
+#[cfg(test)]
+mod tests;
