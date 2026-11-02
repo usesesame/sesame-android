@@ -195,7 +195,8 @@ mod tests {
         assert_eq!(reopened.vault_name().ok().as_deref(), Some(NAME));
         assert_eq!(reopened.setup_complete().ok(), Some(false));
         assert!(reopened.items(None).expect("items").is_empty());
-        assert_eq!(directory.file_count(), 1);
+        assert_eq!(directory.file_count(), 2);
+        assert!(directory.path("vault.baseline").is_file());
     }
 
     #[test]
@@ -407,7 +408,7 @@ mod tests {
             assert_eq!(vault.session.setup_complete().ok(), Some(false));
             assert_eq!(std::fs::read(&path).expect("file"), before);
         }
-        assert_eq!(directory.file_count(), 1);
+        assert_eq!(directory.file_count(), 2);
         vault
             .session
             .complete_recovery_setup(vault.recovery_kit.clone())
@@ -483,7 +484,7 @@ mod tests {
         assert_ne!(first, second);
         assert!(open_vault_with_recovery_kit(&file_of(&path), &kit_string(&first)).is_err());
         assert!(open_vault_with_recovery_kit(&file_of(&path), &kit_string(&second)).is_ok());
-        assert_eq!(directory.file_count(), 1);
+        assert_eq!(directory.file_count(), 2);
     }
 
     #[test]
