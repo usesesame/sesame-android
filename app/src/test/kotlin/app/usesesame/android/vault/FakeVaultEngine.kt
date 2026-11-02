@@ -98,6 +98,17 @@ class FakeVaultEngine : VaultEngine {
 
 const val SETUP_KIT = "ABCDE-FGHJK-LMNPQ-RSTUV-WXYZ2"
 const val RESUMED_KIT = "23456-789AB-CDEFG-HJKLM-NPQRS"
+const val ROTATED_KIT = "HJKLM-NPQRS-TUVWX-YZ234-56789"
+
+class ChangeCall(
+    val currentPassword: ByteArray?,
+    val recoveryKit: ByteArray?,
+    val newPassword: ByteArray,
+    val currentPasswordCopy: ByteArray?,
+    val recoveryKitCopy: ByteArray?,
+    val newPasswordCopy: ByteArray,
+)
+
 class SavedDraft(
     val id: String?,
     val kind: ItemKind,
@@ -160,6 +171,12 @@ class FakeSession(
     var healthReport = HealthReport(0, 0, emptyList(), emptyList())
     var healthCalls = 0
     var healthFailure: VaultErrorKind? = null
+    var currentKit = SETUP_KIT.toByteArray()
+    var changeFailure: VaultException? = null
+    var changeGate: (() -> Unit)? = null
+    var safetyCopiesRemaining = 0u
+    val changeCalls = mutableListOf<ChangeCall>()
+    val returnedKits = mutableListOf<ByteArray>()
     var formatList = listOf(
         ImportFormat("bitwarden-json", "Bitwarden JSON (recommended)", false, "json"),
         ImportFormat("bitwarden-csv", "Bitwarden CSV", false, "csv"),
@@ -461,6 +478,45 @@ class FakeSession(
             throw VaultException(VaultErrorKind.PasswordIncorrect)
         }
         presenceGranted = true
+    }
+
+    override fun changeMasterPassword(
+        currentPassword: ByteArray?,
+        recoveryKit: ByteArray?,
+        newPassword: ByteArray,
+    ): ChangedMasterPassword {
+        try {
+            check(!locked && !closed)
+            changeCalls.add(
+                ChangeCall(
+                    currentPassword,
+                    recoveryKit,
+                    newPassword,
+                    currentPassword?.copyOf(),
+                    recoveryKit?.copyOf(),
+                    newPassword.copyOf(),
+                ),
+            )
+            changeGate?.invoke()
+            changeFailure?.let { throw it }
+            if (recoveryKit == null || recoveryKit.isEmpty()) {
+                throw VaultException(VaultErrorKind.RecoveryKitRequired)
+            }
+            if (!recoveryKit.contentEquals(currentKit)) throw VaultException(VaultErrorKind.WrongRecoveryKit)
+            if (currentPassword != null && !currentPassword.contentEquals(masterPassword)) {
+                throw VaultException(VaultErrorKind.PasswordIncorrect)
+            }
+            masterPassword = newPassword.copyOf()
+            currentKit = ROTATED_KIT.toByteArray()
+            presenceGranted = false
+            val returned = currentKit.copyOf()
+            returnedKits.add(returned)
+            return ChangedMasterPassword(returned, safetyCopiesRemaining)
+        } finally {
+            currentPassword?.fill(0)
+            recoveryKit?.fill(0)
+            newPassword.fill(0)
+        }
     }
 
     override fun revealField(id: String, kind: ItemKind, key: String): ByteArray {

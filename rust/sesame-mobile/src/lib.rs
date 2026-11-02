@@ -20,6 +20,7 @@ mod logins;
 mod password;
 mod presence;
 mod records;
+mod rotation;
 mod search;
 mod session;
 mod setup;
@@ -52,6 +53,7 @@ pub use imports::{
     import_formats, FidelityCounts, ImportAccounting, ImportFidelity, ImportFormat, ImportPreview,
     ImportReason, ImportReasonCount, ImportResult,
 };
+pub use rotation::ChangedMasterPassword;
 pub use search::{Home, ItemKind, ItemSummary};
 pub use session::{LoginSummary, ReleasedLogin, VaultSession};
 pub use setup::{create_vault, NewVault};

@@ -235,10 +235,7 @@ class SetupViewModel(
     fun continueFromKit() {
         if (step != SetupStep.Kit || kit == null || busy) return
         stopReadingKit()
-        val first = random.nextInt(KIT_GROUPS)
-        var second = random.nextInt(KIT_GROUPS - 1)
-        if (second >= first) second += 1
-        confirmGroups = listOf(first, second).sorted()
+        confirmGroups = KitGroupCheck.pick(random)
         problem = null
         step = SetupStep.Confirm
     }
@@ -251,15 +248,7 @@ class SetupViewModel(
             return
         }
         attempts += 1
-        val expected = groupsOf(current)
-        val typedFirst = normalised(first)
-        val typedSecond = normalised(second)
-        val matches = confirmGroups.size == 2 &&
-            MessageDigest.isEqual(typedFirst, expected.getOrNull(confirmGroups[0]) ?: ByteArray(0)) and
-            MessageDigest.isEqual(typedSecond, expected.getOrNull(confirmGroups[1]) ?: ByteArray(0))
-        listOf(first, second, typedFirst, typedSecond).forEach { it.fill(0) }
-        expected.forEach { it.fill(0) }
-        if (!matches) {
+        if (!KitGroupCheck.matches(current, confirmGroups, first, second)) {
             problem = if (attempts >= MAX_VERIFY_ATTEMPTS) {
                 SetupProblem.GroupsStillDiffer
             } else {
@@ -394,42 +383,5 @@ class SetupViewModel(
             failureKind(failure) == VaultErrorKind.InvalidInput -> SetupProblem.NameInvalid
             else -> SetupProblem.Vault(failureKind(failure))
         }
-    }
-
-    private fun groupsOf(kit: ByteArray): List<ByteArray> {
-        val groups = mutableListOf<ByteArray>()
-        var start = 0
-        for (index in 0..kit.size) {
-            if (index == kit.size || kit[index] == DASH) {
-                groups.add(kit.copyOfRange(start, index))
-                start = index + 1
-            }
-        }
-        return groups
-    }
-
-    private fun normalised(typed: ByteArray): ByteArray {
-        val kept = ByteArray(typed.size)
-        var length = 0
-        for (byte in typed) {
-            if (byte in NUL..SPACE) continue
-            kept[length] = upper(byte)
-            length += 1
-        }
-        val result = kept.copyOf(length)
-        kept.fill(0)
-        return result
-    }
-
-    private fun upper(byte: Byte): Byte =
-        if (byte in LOWER_A..LOWER_Z) (byte - CASE_GAP).toByte() else byte
-
-    private companion object {
-        const val DASH: Byte = '-'.code.toByte()
-        const val NUL: Byte = 0
-        const val SPACE: Byte = ' '.code.toByte()
-        const val LOWER_A: Byte = 'a'.code.toByte()
-        const val LOWER_Z: Byte = 'z'.code.toByte()
-        const val CASE_GAP = 32
     }
 }

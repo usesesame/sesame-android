@@ -45,6 +45,8 @@ pub enum MobileError {
     Internal,
     RevisionConflict,
     IdTaken,
+    RecoveryKitRequired,
+    CurrentPasswordRequired,
     BackupUnreadable,
     BackupWrongSecret,
     BackupNewerFormat,
@@ -96,6 +98,8 @@ impl fmt::Display for MobileError {
             Self::Internal => "Sesame hit an internal problem.",
             Self::RevisionConflict => "The item changed since it was opened.",
             Self::IdTaken => "An item with that id already exists.",
+            Self::RecoveryKitRequired => "Enter your recovery kit to change the master password.",
+            Self::CurrentPasswordRequired => "Enter your current master password to change it.",
             Self::BackupUnreadable => "That file is not a Sesame backup Sesame can read.",
             Self::BackupWrongSecret => {
                 "That master password or recovery kit does not open this backup."

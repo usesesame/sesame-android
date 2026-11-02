@@ -56,6 +56,8 @@ import app.usesesame.android.ui.Screen
 import app.usesesame.android.ui.TrashRoute
 import app.usesesame.android.ui.KitFile
 import app.usesesame.android.ui.MainFrame
+import app.usesesame.android.ui.PasswordChangeRoute
+import app.usesesame.android.ui.PasswordChangeViewModel
 import app.usesesame.android.ui.PasswordScreen
 import app.usesesame.android.ui.SettingsScreen
 import app.usesesame.android.ui.SetupCheckingScreen
@@ -330,6 +332,12 @@ private fun UnlockedRoot(
             initializer { ImportViewModel(sessions, HandlerSearchScheduler()) }
         },
     )
+    val passwordChange: PasswordChangeViewModel = viewModel(
+        factory = viewModelFactory {
+            initializer { PasswordChangeViewModel(app.repository, sessions, HandlerSearchScheduler()) }
+        },
+    )
+    var passwordChangeOpen by rememberSaveable { mutableStateOf(false) }
     val backups: BackupsViewModel = viewModel(
         factory = viewModelFactory {
             initializer { BackupsViewModel(sessions, HandlerSearchScheduler()) }
@@ -337,6 +345,10 @@ private fun UnlockedRoot(
     )
     if (importOpen) {
         ImportRoute(importer) { onSetImportOpen(false) }
+        return
+    }
+    if (passwordChangeOpen) {
+        PasswordChangeRoute(passwordChange) { passwordChangeOpen = false }
         return
     }
     if (backupsOpen) {
@@ -396,6 +408,7 @@ private fun UnlockedRoot(
                         onOpenTrash = navigation::openTrash,
                         onOpenHealth = { healthOpen = true },
                         onOpenImport = { onSetImportOpen(true) },
+                        onOpenPasswordChange = { passwordChangeOpen = true },
                         onOpenBackups = { onSetBackupsOpen(true) },
                     )
                 }

@@ -44,6 +44,14 @@ class VaultRepository(
         }
     }
 
+    fun checkMasterPassword(password: ByteArray): PolicyResult {
+        try {
+            return engine.checkMasterPassword(password)
+        } finally {
+            password.fill(0)
+        }
+    }
+
     fun importFromUri(
         resolver: ContentResolver,
         uri: Uri,

@@ -135,10 +135,35 @@ fun KitScreen(
     onSave: () -> Unit,
     onContinue: () -> Unit,
 ) {
+    KitPage(
+        title = Copy.KIT_TITLE,
+        body = Copy.KIT_BODY,
+        kit = kit,
+        readable = readable,
+        saved = saved,
+        error = problem?.let(Copy::setupProblem),
+        onToggleReadable = onToggleReadable,
+        onSave = onSave,
+        onContinue = onContinue,
+    )
+}
+
+@Composable
+internal fun KitPage(
+    title: String,
+    body: String,
+    kit: ByteArray?,
+    readable: Boolean,
+    saved: Boolean,
+    error: String?,
+    onToggleReadable: () -> Unit,
+    onSave: () -> Unit,
+    onContinue: () -> Unit,
+) {
     AnchoredScreenFrame(bottom = { PrimaryButton(Copy.KIT_CONTINUE, onContinue, enabled = kit != null) }) {
-        ScreenTitle(Copy.KIT_TITLE)
+        ScreenTitle(title)
         Spacer(Modifier.height(Spacing.s3))
-        BodyText(Copy.KIT_BODY)
+        BodyText(body)
         Spacer(Modifier.height(Spacing.s5))
         if (kit != null) KitDisplay(kit, readable)
         Spacer(Modifier.height(Spacing.s2))
@@ -151,7 +176,7 @@ fun KitScreen(
         Spacer(Modifier.height(Spacing.s4))
         SecondaryButton(Copy.KIT_SAVE, onSave, enabled = kit != null)
         if (saved) MetaText(Copy.KIT_SAVED, Modifier.padding(top = Spacing.s2))
-        ErrorText(problem?.let(Copy::setupProblem), Modifier.padding(top = Spacing.s2))
+        ErrorText(error, Modifier.padding(top = Spacing.s2))
         MetaText(Copy.KIT_NOT_IN_VAULT, Modifier.padding(top = Spacing.s4))
     }
 }
@@ -162,6 +187,27 @@ fun ConfirmKitScreen(
     first: PasswordInput,
     second: PasswordInput,
     problem: SetupProblem?,
+    busy: Boolean,
+    onVerify: () -> Unit,
+    onShowKit: () -> Unit,
+) {
+    ConfirmKitPage(
+        groups = groups,
+        first = first,
+        second = second,
+        error = problem?.let(Copy::setupProblem),
+        busy = busy,
+        onVerify = onVerify,
+        onShowKit = onShowKit,
+    )
+}
+
+@Composable
+internal fun ConfirmKitPage(
+    groups: List<Int>,
+    first: PasswordInput,
+    second: PasswordInput,
+    error: String?,
     busy: Boolean,
     onVerify: () -> Unit,
     onShowKit: () -> Unit,
@@ -186,7 +232,7 @@ fun ConfirmKitScreen(
             onSubmit = { if (!busy) onVerify() },
         )
         Spacer(Modifier.height(Spacing.s2))
-        ErrorText(problem?.let(Copy::setupProblem))
+        ErrorText(error)
         Spacer(Modifier.height(Spacing.s4))
         ButtonStack {
             PrimaryButton(Copy.VERIFY_ACTION, onVerify, enabled = !busy)

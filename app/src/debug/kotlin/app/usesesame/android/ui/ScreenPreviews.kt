@@ -23,6 +23,96 @@ fun ImportIntroLarge() {
 
 @Preview
 @Composable
+fun PasswordChangeCredentialsLight() {
+    PreviewGallery(PreviewScreen.PasswordChangeCredentials, dark = false, fontScale = 1f)
+}
+
+@Preview
+@Composable
+fun PasswordChangeCredentialsDark() {
+    PreviewGallery(PreviewScreen.PasswordChangeCredentials, dark = true, fontScale = 1f)
+}
+
+@Preview
+@Composable
+fun PasswordChangeCredentialsLarge() {
+    PreviewGallery(PreviewScreen.PasswordChangeCredentials, dark = false, fontScale = 2f)
+}
+
+@Preview
+@Composable
+fun PasswordChangeNewPasswordLight() {
+    PreviewGallery(PreviewScreen.PasswordChangeNewPassword, dark = false, fontScale = 1f)
+}
+
+@Preview
+@Composable
+fun PasswordChangeNewPasswordDark() {
+    PreviewGallery(PreviewScreen.PasswordChangeNewPassword, dark = true, fontScale = 1f)
+}
+
+@Preview
+@Composable
+fun PasswordChangeNewPasswordLarge() {
+    PreviewGallery(PreviewScreen.PasswordChangeNewPassword, dark = false, fontScale = 2f)
+}
+
+@Preview
+@Composable
+fun PasswordChangeKitLight() {
+    PreviewGallery(PreviewScreen.PasswordChangeKit, dark = false, fontScale = 1f)
+}
+
+@Preview
+@Composable
+fun PasswordChangeKitDark() {
+    PreviewGallery(PreviewScreen.PasswordChangeKit, dark = true, fontScale = 1f)
+}
+
+@Preview
+@Composable
+fun PasswordChangeKitLarge() {
+    PreviewGallery(PreviewScreen.PasswordChangeKit, dark = false, fontScale = 2f)
+}
+
+@Preview
+@Composable
+fun PasswordChangeConfirmLight() {
+    PreviewGallery(PreviewScreen.PasswordChangeConfirm, dark = false, fontScale = 1f)
+}
+
+@Preview
+@Composable
+fun PasswordChangeConfirmDark() {
+    PreviewGallery(PreviewScreen.PasswordChangeConfirm, dark = true, fontScale = 1f)
+}
+
+@Preview
+@Composable
+fun PasswordChangeConfirmLarge() {
+    PreviewGallery(PreviewScreen.PasswordChangeConfirm, dark = false, fontScale = 2f)
+}
+
+@Preview
+@Composable
+fun PasswordChangeDoneLight() {
+    PreviewGallery(PreviewScreen.PasswordChangeDone, dark = false, fontScale = 1f)
+}
+
+@Preview
+@Composable
+fun PasswordChangeDoneDark() {
+    PreviewGallery(PreviewScreen.PasswordChangeDone, dark = true, fontScale = 1f)
+}
+
+@Preview
+@Composable
+fun PasswordChangeDoneLarge() {
+    PreviewGallery(PreviewScreen.PasswordChangeDone, dark = false, fontScale = 2f)
+}
+
+@Preview
+@Composable
 fun ImportPasswordLight() {
     PreviewGallery(PreviewScreen.ImportPassword, dark = false, fontScale = 1f)
 }

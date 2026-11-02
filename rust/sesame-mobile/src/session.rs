@@ -18,6 +18,7 @@ use crate::error::{commit_error, MobileError};
 use crate::health::{self, HealthReport};
 use crate::password::password_text;
 use crate::presence::{verify_master_password, Presence};
+use crate::rotation::{self, ChangedMasterPassword, Refusal};
 use crate::search::{Home, ItemKind, ItemSummary, SearchIndex};
 use crate::setup;
 use crate::site::site_of;
@@ -286,6 +287,28 @@ impl SessionCore {
             Ok(_) => MobileError::PasswordIncorrect,
             Err(error) => error,
         })
+    }
+
+    pub(crate) fn change_master_password(
+        &mut self,
+        now: Instant,
+        current_password: Option<&[u8]>,
+        recovery_kit: Option<&[u8]>,
+        new_password: &[u8],
+    ) -> Result<ChangedMasterPassword, MobileError> {
+        let vault = self.vault.as_mut().ok_or(MobileError::Locked)?;
+        self.presence.ensure_not_cooling(now)?;
+        match rotation::change(vault, current_password, recovery_kit, new_password) {
+            Ok(changed) => {
+                self.advance_epoch();
+                Ok(changed)
+            }
+            Err(Refusal::Credential(error)) => {
+                self.presence.record_failure(now)?;
+                Err(error)
+            }
+            Err(Refusal::Other(error)) => Err(error),
+        }
     }
 
     pub(crate) fn reveal_field(
