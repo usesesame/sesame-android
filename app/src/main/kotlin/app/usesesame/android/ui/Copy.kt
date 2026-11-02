@@ -31,6 +31,10 @@ object Copy {
         "You need this kit if you forget your master password. Sesame will not show it again."
     const val KIT_DESCRIPTION =
         "Recovery kit, five groups of five characters. It is drawn on the screen and not read aloud."
+    const val KIT_READABLE = "Let my screen reader read the kit"
+    const val KIT_READABLE_OFF = "Stop letting my screen reader read the kit"
+    const val KIT_READABLE_NOTE =
+        "Apps with accessibility access can read the kit while this is on."
     const val KIT_SAVE = "Save as file"
     const val KIT_SAVED = "Saved the file. Move it somewhere Sesame cannot reach."
     const val KIT_NOT_IN_VAULT = "Do not save the kit in this vault."
@@ -132,6 +136,11 @@ object Copy {
         SetupProblem.GroupsStillDiffer -> SETUP_GROUPS_STILL_DIFFER
         SetupProblem.SaveFailed -> SETUP_SAVE_FAILED
     }
+
+    fun kitSpelled(kit: ByteArray): String =
+        String(kit, Charsets.US_ASCII).split('-').mapIndexed { index, group ->
+            "${kitGroup(index + 1)}: ${group.map { it.toString() }.joinToString(", ")}"
+        }.joinToString(". ")
 
     fun kitGroup(number: Int) = "Group $number"
 

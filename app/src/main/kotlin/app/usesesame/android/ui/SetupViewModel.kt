@@ -20,6 +20,7 @@ import kotlin.random.asKotlinRandom
 const val KIT_GROUPS: Int = 5
 const val MAX_VERIFY_ATTEMPTS: Int = 5
 const val MAX_VAULT_NAME_LENGTH: Int = 64
+const val SCREEN_READER_KIT_MS: Long = 2L * 60 * 1000
 
 enum class SetupStep {
     Create,
@@ -65,6 +66,8 @@ class SetupViewModel(
         private set
     var confirmGroups by mutableStateOf<List<Int>>(emptyList())
         private set
+    var kitReadable by mutableStateOf(false)
+        private set
 
     var kit: ByteArray? = null
         private set
@@ -74,6 +77,7 @@ class SetupViewModel(
     private var attempts = 0
     private var checking = false
     private var closed = false
+    private var cancelReadable: (() -> Unit)? = null
     private val removeLockListener = sessions.addLockListener { scheduler.runOnMain { reset() } }
 
     fun start() {
@@ -212,8 +216,25 @@ class SetupViewModel(
         runCatching { created.session.close() }
     }
 
+    fun readKitAloud() {
+        if (closed || step != SetupStep.Kit || kit == null) return
+        stopReadingKit()
+        kitReadable = true
+        cancelReadable = scheduler.postDelayed(SCREEN_READER_KIT_MS) {
+            cancelReadable = null
+            kitReadable = false
+        }
+    }
+
+    fun stopReadingKit() {
+        cancelReadable?.invoke()
+        cancelReadable = null
+        kitReadable = false
+    }
+
     fun continueFromKit() {
         if (step != SetupStep.Kit || kit == null || busy) return
+        stopReadingKit()
         val first = random.nextInt(KIT_GROUPS)
         var second = random.nextInt(KIT_GROUPS - 1)
         if (second >= first) second += 1
@@ -346,6 +367,7 @@ class SetupViewModel(
     }
 
     private fun wipeKit() {
+        stopReadingKit()
         kit?.fill(0)
         kit = null
     }

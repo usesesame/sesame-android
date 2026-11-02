@@ -468,4 +468,69 @@ class SetupViewModelTest {
         assertNull(model.kit)
         assertFalse(model.inspected)
     }
+
+    @Test
+    fun readingTheKitAloudIsOffByDefaultAndOnlyOnTheKitStep() {
+        val model = model()
+        assertFalse(model.kitReadable)
+        model.readKitAloud()
+        assertFalse(model.kitReadable)
+        model.created()
+        assertFalse(model.kitReadable)
+        model.readKitAloud()
+        assertTrue(model.kitReadable)
+        model.stopReadingKit()
+        assertFalse(model.kitReadable)
+        assertEquals(0, scheduler.pendingDelayed())
+    }
+
+    @Test
+    fun readingTheKitAloudEndsAfterTwoMinutes() {
+        val model = model().created()
+        model.readKitAloud()
+        scheduler.advance(SCREEN_READER_KIT_MS - 1)
+        assertTrue(model.kitReadable)
+        scheduler.advance(1)
+        assertFalse(model.kitReadable)
+        assertEquals(SetupStep.Kit, model.step)
+        assertArrayEquals(SETUP_KIT.toByteArray(), model.kit)
+    }
+
+    @Test
+    fun turningItOnAgainRestartsTheTwoMinutes() {
+        val model = model().created()
+        model.readKitAloud()
+        scheduler.advance(SCREEN_READER_KIT_MS - 1_000)
+        model.readKitAloud()
+        scheduler.advance(SCREEN_READER_KIT_MS - 1)
+        assertTrue(model.kitReadable)
+        scheduler.advance(1)
+        assertFalse(model.kitReadable)
+        assertEquals(0, scheduler.pendingDelayed())
+    }
+
+    @Test
+    fun leavingTheKitScreenEndsReadingAloudAndItsTimer() {
+        val model = model().created()
+        model.readKitAloud()
+        model.continueFromKit()
+        assertFalse(model.kitReadable)
+        assertEquals(0, scheduler.pendingDelayed())
+        model.back()
+        assertFalse(model.kitReadable)
+    }
+
+    @Test
+    fun lockingAndReleasingEndReadingAloud() {
+        val first = model().created()
+        first.readKitAloud()
+        sessions.lock()
+        assertFalse(first.kitReadable)
+        assertEquals(0, scheduler.pendingDelayed())
+        val second = model(2).created()
+        second.readKitAloud()
+        second.release()
+        assertFalse(second.kitReadable)
+        assertEquals(0, scheduler.pendingDelayed())
+    }
 }

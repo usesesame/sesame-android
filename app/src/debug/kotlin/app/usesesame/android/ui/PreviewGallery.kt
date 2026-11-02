@@ -247,8 +247,8 @@ fun PreviewGallery(screen: PreviewScreen, dark: Boolean = false, fontScale: Floa
                     onCreate = {},
                     onCancel = {},
                 )
-                PreviewScreen.SetupKit -> KitScreen(previewKit, saved = false, problem = null, onSave = {}, onContinue = {})
-                PreviewScreen.SetupKitSaved -> KitScreen(previewKit, saved = true, problem = null, onSave = {}, onContinue = {})
+                PreviewScreen.SetupKit -> KitScreen(previewKit, readable = false, saved = false, problem = null, onToggleReadable = {}, onSave = {}, onContinue = {})
+                PreviewScreen.SetupKitSaved -> KitScreen(previewKit, readable = true, saved = true, problem = null, onToggleReadable = {}, onSave = {}, onContinue = {})
                 PreviewScreen.SetupVerify -> ConfirmKitScreen(
                     groups = listOf(1, 3),
                     first = password,

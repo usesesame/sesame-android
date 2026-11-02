@@ -37,7 +37,7 @@ private const val KIT_LETTER_SPACING = 0.08f
 private const val KIT_LINE_SPREAD = 1.5f
 
 @Composable
-fun KitDisplay(kit: ByteArray, modifier: Modifier = Modifier) {
+fun KitDisplay(kit: ByteArray, readable: Boolean, modifier: Modifier = Modifier) {
     val context = LocalContext.current
     val density = LocalDensity.current
     val colors = SesameTheme.colors
@@ -52,6 +52,7 @@ fun KitDisplay(kit: ByteArray, modifier: Modifier = Modifier) {
             color = colors.textHeading.toArgb()
         }
     }
+    val description = if (readable) Copy.kitSpelled(kit) else Copy.KIT_DESCRIPTION
     val metrics = paint.fontMetrics
     val lineHeight = (metrics.descent - metrics.ascent) * KIT_LINE_SPREAD
     val canvasHeight = with(density) { (lineHeight * KIT_GROUPS).toDp() }
@@ -61,7 +62,7 @@ fun KitDisplay(kit: ByteArray, modifier: Modifier = Modifier) {
             .background(colors.fieldBg, RoundedCornerShape(Radii.md))
             .border(1.dp, colors.borderSoft, RoundedCornerShape(Radii.md))
             .padding(vertical = Spacing.s3)
-            .semantics { contentDescription = Copy.KIT_DESCRIPTION },
+            .semantics { contentDescription = description },
     ) {
         Canvas(Modifier.fillMaxWidth().height(canvasHeight)) {
             val row = CharArray(KIT_GROUP_WIDTH)
@@ -127,8 +128,10 @@ fun CreateVaultScreen(
 @Composable
 fun KitScreen(
     kit: ByteArray?,
+    readable: Boolean,
     saved: Boolean,
     problem: SetupProblem?,
+    onToggleReadable: () -> Unit,
     onSave: () -> Unit,
     onContinue: () -> Unit,
 ) {
@@ -137,7 +140,14 @@ fun KitScreen(
         Spacer(Modifier.height(Spacing.s3))
         BodyText(Copy.KIT_BODY)
         Spacer(Modifier.height(Spacing.s5))
-        if (kit != null) KitDisplay(kit)
+        if (kit != null) KitDisplay(kit, readable)
+        Spacer(Modifier.height(Spacing.s2))
+        TextAction(
+            text = if (readable) Copy.KIT_READABLE_OFF else Copy.KIT_READABLE,
+            onClick = onToggleReadable,
+            enabled = kit != null,
+        )
+        MetaText(Copy.KIT_READABLE_NOTE)
         Spacer(Modifier.height(Spacing.s4))
         SecondaryButton(Copy.KIT_SAVE, onSave, enabled = kit != null)
         if (saved) MetaText(Copy.KIT_SAVED, Modifier.padding(top = Spacing.s2))
@@ -242,8 +252,10 @@ fun SetupRoute(model: SetupViewModel, onSaveKit: () -> Unit) {
         }
         SetupStep.Kit -> KitScreen(
             kit = model.kit,
+            readable = model.kitReadable,
             saved = model.kitSaved,
             problem = model.problem,
+            onToggleReadable = { if (model.kitReadable) model.stopReadingKit() else model.readKitAloud() },
             onSave = onSaveKit,
             onContinue = model::continueFromKit,
         )
