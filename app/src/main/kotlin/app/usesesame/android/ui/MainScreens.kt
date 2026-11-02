@@ -278,6 +278,7 @@ fun SettingsScreen(
     onOpenHealth: () -> Unit = {},
     onOpenImport: () -> Unit = {},
     onOpenPasswordChange: () -> Unit = {},
+    onOpenBackups: () -> Unit = {},
 ) {
     TabFrame(scrolls = true) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -287,6 +288,7 @@ fun SettingsScreen(
         Spacer(Modifier.height(Spacing.s2))
         NavigationRow(HealthCopy.TITLE, onOpenHealth)
         NavigationRow(ImportCopy.OPEN_ACTION, onOpenImport)
+        NavigationRow(BackupCopy.OPEN_ACTION, onOpenBackups)
         NavigationRow(Copy.FOLDERS, onOpenFolders)
         NavigationRow(Copy.TRASH, onOpenTrash)
         NavigationRow(PasswordChangeCopy.TITLE, onOpenPasswordChange)

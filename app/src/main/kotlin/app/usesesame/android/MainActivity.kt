@@ -32,6 +32,8 @@ import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import app.usesesame.android.theme.SesameTheme
 import app.usesesame.android.session.HandlerSearchScheduler
+import app.usesesame.android.ui.BackupsRoute
+import app.usesesame.android.ui.BackupsViewModel
 import app.usesesame.android.ui.CodesScreen
 import app.usesesame.android.ui.CodesViewModel
 import app.usesesame.android.ui.Copy
@@ -118,6 +120,7 @@ private fun MainRoot() {
     var destination by rememberSaveable(stateSaver = destinationSaver) { mutableStateOf(Destination.Vault) }
     var generatorOpen by rememberSaveable { mutableStateOf(false) }
     var importOpen by rememberSaveable { mutableStateOf(false) }
+    var backupsOpen by rememberSaveable { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
     val password = rememberPasswordInput()
@@ -140,6 +143,7 @@ private fun MainRoot() {
             destination = Destination.Vault
             generatorOpen = false
             importOpen = false
+            backupsOpen = false
         }
         onDispose { remove() }
     }
@@ -197,6 +201,8 @@ private fun MainRoot() {
             onSetGeneratorOpen = { generatorOpen = it },
             importOpen = importOpen,
             onSetImportOpen = { importOpen = it },
+            backupsOpen = backupsOpen,
+            onSetBackupsOpen = { backupsOpen = it },
             autofillSelected = autofillSelected,
             onLock = { app.sessions.lock() },
             onOpenAutofillSettings = {
@@ -282,6 +288,8 @@ private fun UnlockedRoot(
     onSetGeneratorOpen: (Boolean) -> Unit,
     importOpen: Boolean,
     onSetImportOpen: (Boolean) -> Unit,
+    backupsOpen: Boolean,
+    onSetBackupsOpen: (Boolean) -> Unit,
     autofillSelected: Boolean,
     onLock: () -> Unit,
     onOpenAutofillSettings: () -> Unit,
@@ -330,12 +338,21 @@ private fun UnlockedRoot(
         },
     )
     var passwordChangeOpen by rememberSaveable { mutableStateOf(false) }
+    val backups: BackupsViewModel = viewModel(
+        factory = viewModelFactory {
+            initializer { BackupsViewModel(sessions, HandlerSearchScheduler()) }
+        },
+    )
     if (importOpen) {
         ImportRoute(importer) { onSetImportOpen(false) }
         return
     }
     if (passwordChangeOpen) {
         PasswordChangeRoute(passwordChange) { passwordChangeOpen = false }
+        return
+    }
+    if (backupsOpen) {
+        BackupsRoute(backups) { onSetBackupsOpen(false) }
         return
     }
     var healthOpen by rememberSaveable { mutableStateOf(false) }
@@ -392,6 +409,7 @@ private fun UnlockedRoot(
                         onOpenHealth = { healthOpen = true },
                         onOpenImport = { onSetImportOpen(true) },
                         onOpenPasswordChange = { passwordChangeOpen = true },
+                        onOpenBackups = { onSetBackupsOpen(true) },
                     )
                 }
             }

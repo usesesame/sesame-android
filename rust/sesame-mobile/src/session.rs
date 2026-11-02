@@ -11,6 +11,7 @@ use sesame_core::types::{Folder, TaggedItem, VaultPayload};
 use sesame_core::{fill_secret, UnlockedVault};
 use zeroize::Zeroizing;
 
+use crate::backups::PendingRestore;
 use crate::codes::{self, CodeSummary, CurrentCode};
 use crate::detail::{self, ItemDetail};
 use crate::error::{commit_error, MobileError};
@@ -56,6 +57,7 @@ pub(crate) struct SessionCore {
     epoch: u64,
     pending: HashMap<String, PendingRelease>,
     presence: Presence,
+    pub(crate) pending_restore: Option<PendingRestore>,
     pub(crate) pending_import: Option<PendingImport>,
 }
 
@@ -116,6 +118,7 @@ impl SessionCore {
             epoch: FIRST_EPOCH,
             pending: HashMap::new(),
             presence,
+            pending_restore: None,
             pending_import: None,
         })
     }
@@ -126,6 +129,10 @@ impl SessionCore {
 
     fn vault(&self) -> Result<&UnlockedVault, MobileError> {
         self.vault.as_ref().ok_or(MobileError::Locked)
+    }
+
+    pub(crate) fn vault_ref(&self) -> Result<&UnlockedVault, MobileError> {
+        self.vault()
     }
 
     pub(crate) fn setup_complete(&self) -> Result<bool, MobileError> {
@@ -332,6 +339,7 @@ impl SessionCore {
         self.epoch = self.epoch.wrapping_add(1);
         self.pending.clear();
         self.presence.revoke();
+        self.pending_restore = None;
         self.pending_import = None;
     }
 

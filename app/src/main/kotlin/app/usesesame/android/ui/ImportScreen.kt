@@ -250,6 +250,10 @@ private fun DoneStage(done: ImportStage.Done, actions: ImportActions) {
             ImportCopy.resultMessage(done.result),
             Modifier.semantics { liveRegion = LiveRegionMode.Polite },
         )
+        if (done.result.safetyCopy.isNotEmpty()) {
+            Spacer(Modifier.height(Spacing.s4))
+            BodyText(ImportCopy.SAFETY_COPY_KEPT)
+        }
         Spacer(Modifier.height(Spacing.s4))
         BodyText(ImportCopy.DELETE_EXPORT)
     }
