@@ -230,13 +230,14 @@ fun TextAction(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
+    destructive: Boolean = false,
 ) {
     TextButton(
         onClick = onClick,
         enabled = enabled,
         shape = RoundedCornerShape(Radii.md),
         colors = ButtonDefaults.textButtonColors(
-            contentColor = SesameTheme.colors.accentLink,
+            contentColor = if (destructive) SesameTheme.colors.danger else SesameTheme.colors.accentLink,
             disabledContentColor = SesameTheme.colors.textMuted,
         ),
         modifier = modifier.heightIn(min = ControlSize.lg),
@@ -246,7 +247,7 @@ fun TextAction(
 }
 
 @Composable
-private fun FieldFrame(
+internal fun FieldFrame(
     label: String,
     modifier: Modifier,
     field: @Composable (Modifier) -> Unit,
@@ -265,6 +266,7 @@ private fun FieldFrame(
 internal fun FieldBox(
     focused: Boolean,
     contentPadding: PaddingValues = PaddingValues(horizontal = Spacing.s3),
+    invalid: Boolean = false,
     inner: @Composable () -> Unit,
 ) {
     val colors = SesameTheme.colors
@@ -274,8 +276,12 @@ internal fun FieldBox(
             .heightIn(min = ControlSize.lg)
             .background(colors.fieldBg, RoundedCornerShape(Radii.md))
             .border(
-                width = if (focused) 2.dp else 1.dp,
-                color = if (focused) colors.focusRing else colors.borderInput,
+                width = if (focused || invalid) 2.dp else 1.dp,
+                color = when {
+                    invalid -> colors.danger
+                    focused -> colors.focusRing
+                    else -> colors.borderInput
+                },
                 shape = RoundedCornerShape(Radii.md),
             )
             .padding(contentPadding),
@@ -289,6 +295,9 @@ fun PasswordField(
     label: String,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
+    multiline: Boolean = false,
+    autoFocus: Boolean = true,
+    invalid: Boolean = false,
     onSubmit: () -> Unit = {},
 ) {
     var focused by remember { mutableStateOf(false) }
@@ -297,18 +306,20 @@ fun PasswordField(
     val style = MaterialTheme.typography.bodyMedium
     val density = LocalDensity.current
     FieldFrame(label, modifier) { _ ->
-        FieldBox(focused, PaddingValues(0.dp)) {
+        FieldBox(focused, PaddingValues(0.dp), invalid) {
             AndroidView(
                 factory = { context ->
                     EditText(context).apply {
-                        inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
+                        inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD or
+                            (if (multiline) InputType.TYPE_TEXT_FLAG_MULTI_LINE else 0)
                         imeOptions = EditorInfo.IME_ACTION_DONE
                         isSaveEnabled = false
                         freezesText = false
                         importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO
                         background = null
                         includeFontPadding = false
-                        gravity = Gravity.CENTER_VERTICAL or Gravity.START
+                        gravity = (if (multiline) Gravity.TOP else Gravity.CENTER_VERTICAL) or Gravity.START
+                        if (multiline) minLines = MULTILINE_MIN_LINES
                         typeface = ResourcesCompat.getFont(context, R.font.schibsted_grotesk)
                         fontVariationSettings = "'wght' ${style.fontWeight?.weight ?: Weights.REGULAR}"
                         if (input.initialText.isNotEmpty()) setText(input.initialText)
@@ -321,13 +332,15 @@ fun PasswordField(
                                 false
                             }
                         }
-                        val passwordText = LivePasswordText({ text }, ::wipeEditable)
+                        val passwordText = LivePasswordText({ text }, ::wipeEditable, { value -> setText(value) })
                         tag = passwordText
                         input.attach(passwordText)
                         input.afterWipe = { context.endAutofillSession() }
-                        post {
-                            requestFocus()
-                            context.getSystemService(InputMethodManager::class.java)?.showSoftInput(this, 0)
+                        if (autoFocus) {
+                            post {
+                                requestFocus()
+                                context.getSystemService(InputMethodManager::class.java)?.showSoftInput(this, 0)
+                            }
                         }
                     }
                 },
@@ -336,7 +349,8 @@ fun PasswordField(
                         view.setTextSize(TypedValue.COMPLEX_UNIT_PX, style.fontSize.toPx())
                         view.lineHeight = style.lineHeight.roundToPx()
                         view.minHeight = ControlSize.lg.roundToPx()
-                        view.setPadding(Spacing.s3.roundToPx(), 0, Spacing.s3.roundToPx(), 0)
+                        val vertical = if (multiline) Spacing.s3.roundToPx() else 0
+                        view.setPadding(Spacing.s3.roundToPx(), vertical, Spacing.s3.roundToPx(), vertical)
                         view.textCursorDrawable = GradientDrawable().apply {
                             setColor(colors.text.toArgb())
                             setSize(2.dp.roundToPx(), -1)
@@ -354,6 +368,8 @@ fun PasswordField(
         }
     }
 }
+
+private const val MULTILINE_MIN_LINES = 3
 
 private fun wipeEditable(text: CharSequence) {
     if (text !is Editable) return

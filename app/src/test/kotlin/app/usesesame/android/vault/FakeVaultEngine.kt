@@ -185,13 +185,7 @@ class FakeSession(
                     draft.totp?.copyOf(),
                 ),
             )
-            if (draft.title.isBlank()) {
-                throw VaultException(
-                    VaultErrorKind.Validation,
-                    reason = ValidationReason.Required,
-                    fieldKey = "title",
-                )
-            }
+            checkDraft(draft)
             val id = draft.id
             if (id == null) {
                 created += 1
@@ -341,7 +335,8 @@ class FakeSession(
     override fun itemDetail(id: String): ItemDetail {
         check(!locked && !closed)
         detailCalls += 1
-        return details[id] ?: throw VaultException(VaultErrorKind.ItemNotFound)
+        val stored = details[id] ?: throw VaultException(VaultErrorKind.ItemNotFound)
+        return stored.copy(revision = revisionOf(id))
     }
 
     override fun grantPresence(masterPassword: ByteArray) {

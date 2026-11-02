@@ -40,6 +40,15 @@ import app.usesesame.android.ui.GeneratorScreen
 import app.usesesame.android.ui.GeneratorViewModel
 import app.usesesame.android.ui.ImportIntroScreen
 import app.usesesame.android.ui.ItemDetailRoute
+import app.usesesame.android.ui.ItemEditorRoute
+import app.usesesame.android.ui.ItemEditorViewModel
+import app.usesesame.android.ui.KindChooserScreen
+import app.usesesame.android.ui.FoldersRoute
+import app.usesesame.android.ui.FolderPickerRoute
+import app.usesesame.android.ui.HistoryRoute
+import app.usesesame.android.ui.NavigationViewModel
+import app.usesesame.android.ui.Screen
+import app.usesesame.android.ui.TrashRoute
 import app.usesesame.android.ui.MainFrame
 import app.usesesame.android.ui.PasswordScreen
 import app.usesesame.android.ui.SettingsScreen
@@ -250,28 +259,69 @@ private fun UnlockedRoot(
             initializer { CodesViewModel(sessions, HandlerSearchScheduler(), app.clipboard) }
         },
     )
-    var openItem by remember { mutableStateOf<ItemSummary?>(null) }
-    val opened = openItem
-    if (opened != null) {
-        ItemDetailRoute(
-            item = opened,
-            onBack = { openItem = null },
-            onSelect = {
-                openItem = null
-                onSelect(it)
-            },
-        )
-        return
-    }
-    MainFrame(destination = destination, onSelect = onSelect) {
-        when (destination) {
-            Destination.Vault -> if (generatorOpen) {
-                GeneratorTab(generator) { onSetGeneratorOpen(false) }
-            } else {
-                VaultTab(vault, onOpenItem = { openItem = it }, onOpenGenerator = { onSetGeneratorOpen(true) })
+    val navigation: NavigationViewModel = viewModel(
+        factory = viewModelFactory {
+            initializer {
+                NavigationViewModel(sessions, HandlerSearchScheduler()) { kind, id ->
+                    ItemEditorViewModel(
+                        sessions,
+                        HandlerSearchScheduler(),
+                        app.generator,
+                        { generator.passwordOptions },
+                        kind,
+                        id,
+                    )
+                }
             }
-            Destination.Codes -> CodesTab(codes)
-            Destination.Settings -> SettingsScreen(autofillSelected, onLock, onOpenAutofillSettings)
+        },
+    )
+    val screen = navigation.current
+    LaunchedEffect(screen == null) { if (screen == null) vault.refresh() }
+    val leave: (Destination) -> Unit = {
+        navigation.reset()
+        onSelect(it)
+    }
+    when (screen) {
+        is Screen.Detail -> ItemDetailRoute(
+            item = screen.item,
+            onBack = navigation::back,
+            onSelect = leave,
+            onEdit = { navigation.edit(screen.item) },
+            onHistory = { navigation.openHistory(screen.item) },
+            onMove = { navigation.pickFolder(screen.item) },
+        )
+        Screen.KindChooser -> {
+            BackHandler(onBack = navigation::back)
+            MainFrame(destination = Destination.Vault, onSelect = leave) {
+                KindChooserScreen(onPick = navigation::startNew, onClose = navigation::back)
+            }
+        }
+        is Screen.Editor -> ItemEditorRoute(screen.model, onDone = navigation::back)
+        is Screen.History -> HistoryRoute(screen.item, navigation::back, leave)
+        is Screen.FolderPicker -> FolderPickerRoute(screen.item, navigation::back)
+        Screen.Trash -> TrashRoute(navigation::back, leave)
+        Screen.Folders -> FoldersRoute(navigation::back, leave)
+        null -> MainFrame(destination = destination, onSelect = onSelect) {
+            when (destination) {
+                Destination.Vault -> if (generatorOpen) {
+                    GeneratorTab(generator) { onSetGeneratorOpen(false) }
+                } else {
+                    VaultTab(
+                        vault,
+                        onOpenItem = navigation::openItem,
+                        onOpenGenerator = { onSetGeneratorOpen(true) },
+                        onAdd = navigation::chooseKind,
+                    )
+                }
+                Destination.Codes -> CodesTab(codes)
+                Destination.Settings -> SettingsScreen(
+                    autofillSelected = autofillSelected,
+                    onLock = onLock,
+                    onOpenAutofillSettings = onOpenAutofillSettings,
+                    onOpenFolders = navigation::openFolders,
+                    onOpenTrash = navigation::openTrash,
+                )
+            }
         }
     }
 }
@@ -311,6 +361,7 @@ private fun VaultTab(
     vault: VaultViewModel,
     onOpenItem: (ItemSummary) -> Unit,
     onOpenGenerator: () -> Unit,
+    onAdd: () -> Unit,
 ) {
     LaunchedEffect(vault) { vault.open() }
     LaunchedEffect(vault) {
@@ -330,5 +381,6 @@ private fun VaultTab(
         onOpenAllItems = vault::openAllItems,
         onOpenItem = onOpenItem,
         onOpenGenerator = onOpenGenerator,
+        onAdd = onAdd,
     )
 }

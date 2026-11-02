@@ -120,11 +120,13 @@ fun VaultScreen(
     onOpenAllItems: () -> Unit,
     onOpenItem: (ItemSummary) -> Unit = {},
     onOpenGenerator: () -> Unit = {},
+    onAdd: () -> Unit = {},
 ) {
     TabFrame {
         Row(verticalAlignment = Alignment.CenterVertically) {
             ScreenTitle(vaultName, Modifier.weight(1f))
             TextAction(Copy.GENERATOR, onOpenGenerator)
+            TextAction(Copy.ADD, onAdd)
         }
         Spacer(Modifier.height(Spacing.s4))
         SearchField(query, Copy.SEARCH, MAX_QUERY_LENGTH)
@@ -266,12 +268,18 @@ fun SettingsScreen(
     autofillSelected: Boolean,
     onLock: () -> Unit,
     onOpenAutofillSettings: () -> Unit,
+    onOpenFolders: () -> Unit = {},
+    onOpenTrash: () -> Unit = {},
 ) {
     TabFrame(scrolls = true) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             ScreenTitle(Copy.SETTINGS, Modifier.weight(1f))
             TextAction(Copy.LOCK, onLock)
         }
+        Spacer(Modifier.height(Spacing.s3))
+        HorizontalDivider(color = SesameTheme.colors.borderSoft)
+        NavigationRow(Copy.FOLDERS, onOpenFolders)
+        NavigationRow(Copy.TRASH, onOpenTrash)
         Spacer(Modifier.height(Spacing.s4))
         SectionLabel(Copy.AUTOFILL)
         Spacer(Modifier.height(Spacing.s1))
