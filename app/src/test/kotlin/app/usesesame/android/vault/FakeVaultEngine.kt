@@ -174,6 +174,29 @@ class FakeSession(
     val previewContentCopies = mutableListOf<ByteArray>()
     val commitImportCalls = mutableListOf<Pair<String, Boolean>>()
     var cancelImportCalls = 0
+    var backupStatusValue = BackupStatus("Example vault", 3UL, 4, false, true, 1_700_000_000UL)
+    var statusCalls = 0
+    var statusThread: Thread? = null
+    var statusFailure: VaultException? = null
+    var exportContent = "fictional-encrypted-backup".toByteArray()
+    var exportFailure: VaultException? = null
+    val exportedArrays = mutableListOf<ByteArray>()
+    var backupInspection: BackupInspection? = null
+    var inspectFailure: VaultException? = null
+    var pendingReplaceToken: String? = null
+    var pendingReplaceCase: ReplaceCase? = null
+    var replaceFailure: VaultException? = null
+    var replaceOutcome = ReplaceOutcome("sesame-before-restore-1.sesame")
+    var cancelReplaceCalls = 0
+    val inspectBackupCalls = mutableListOf<Pair<ByteArray, ByteArray>>()
+    val inspectBackupCopies = mutableListOf<Pair<ByteArray, ByteArray>>()
+    val inspectSafetyCalls = mutableListOf<Pair<String, ByteArray>>()
+    val inspectSafetyPasswordCopies = mutableListOf<ByteArray>()
+    val replaceCalls = mutableListOf<Pair<String, ReplaceCase>>()
+    var safetyCopyList = listOf<SafetyCopy>()
+    var safetyCopiesFailure: VaultException? = null
+    var deleteSafetyFailure: VaultException? = null
+    val deletedSafetyCopies = mutableListOf<String>()
 
     override fun isLocked() = locked
     override fun vaultName() = "Example vault"
@@ -503,6 +526,78 @@ class FakeSession(
         pendingImportToken = null
     }
 
+    override fun backupStatus(): BackupStatus {
+        check(!locked && !closed)
+        statusCalls += 1
+        statusThread = Thread.currentThread()
+        statusFailure?.let { throw it }
+        return backupStatusValue
+    }
+
+    override fun exportBackup(): ByteArray {
+        check(!locked && !closed)
+        exportFailure?.let { throw it }
+        return exportContent.copyOf().also { exportedArrays.add(it) }
+    }
+
+    override fun inspectBackup(content: ByteArray, masterPassword: ByteArray): BackupInspection {
+        check(!locked && !closed)
+        inspectBackupCalls.add(content to masterPassword)
+        inspectBackupCopies.add(content.copyOf() to masterPassword.copyOf())
+        return inspected()
+    }
+
+    override fun inspectSafetyCopy(name: String, masterPassword: ByteArray): BackupInspection {
+        check(!locked && !closed)
+        inspectSafetyCalls.add(name to masterPassword)
+        inspectSafetyPasswordCopies.add(masterPassword.copyOf())
+        if (safetyCopyList.none { it.name == name }) throw VaultException(VaultErrorKind.SafetyCopyNotFound)
+        return inspected()
+    }
+
+    private fun inspected(): BackupInspection {
+        pendingReplaceToken = null
+        pendingReplaceCase = null
+        inspectFailure?.let { throw it }
+        val inspection = backupInspection ?: throw VaultException(VaultErrorKind.BackupUnreadable)
+        pendingReplaceToken = inspection.token
+        pendingReplaceCase = inspection.case
+        return inspection
+    }
+
+    override fun replaceFromBackup(token: String, confirmed: ReplaceCase): ReplaceOutcome {
+        check(!locked && !closed)
+        replaceCalls.add(token to confirmed)
+        val pending = pendingReplaceToken
+        val expected = pendingReplaceCase
+        pendingReplaceToken = null
+        pendingReplaceCase = null
+        replaceFailure?.let { throw it }
+        if (pending != token) throw VaultException(VaultErrorKind.BackupStale)
+        if (expected != confirmed) throw VaultException(VaultErrorKind.BackupCaseMismatch)
+        return replaceOutcome
+    }
+
+    override fun cancelReplace() {
+        cancelReplaceCalls += 1
+        pendingReplaceToken = null
+        pendingReplaceCase = null
+    }
+
+    override fun safetyCopies(): List<SafetyCopy> {
+        check(!locked && !closed)
+        safetyCopiesFailure?.let { throw it }
+        return safetyCopyList
+    }
+
+    override fun deleteSafetyCopy(name: String) {
+        check(!locked && !closed)
+        deleteSafetyFailure?.let { throw it }
+        if (safetyCopyList.none { it.name == name }) throw VaultException(VaultErrorKind.SafetyCopyNotFound)
+        deletedSafetyCopies.add(name)
+        safetyCopyList = safetyCopyList.filter { it.name != name }
+    }
+
     override fun beginRelease(itemId: String, target: FillTarget): String {
         check(!locked && !closed)
         if (logins.none { it.id == itemId }) throw VaultException(VaultErrorKind.ItemNotFound)
@@ -528,6 +623,8 @@ class FakeSession(
         locked = true
         lockCalls += 1
         pendingImportToken = null
+        pendingReplaceToken = null
+        pendingReplaceCase = null
     }
 
     override fun close() {

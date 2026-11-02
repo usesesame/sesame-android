@@ -302,6 +302,15 @@ object Copy {
         VaultErrorKind.ImportParseFailed ->
             "Sesame could not read that file as this kind of export. Check the import type and choose the file again."
         VaultErrorKind.ImportStale -> "That import is no longer waiting. Choose the export file again."
+        VaultErrorKind.BackupUnreadable -> "That file is not a Sesame backup that Sesame can read."
+        VaultErrorKind.BackupWrongSecret -> "That master password or recovery kit does not open this backup."
+        VaultErrorKind.BackupNewerFormat ->
+            "This backup was made by a newer version of Sesame. Update Sesame and try again."
+        VaultErrorKind.BackupNotUpgradable ->
+            "Sesame opened this backup but could not bring it up to the current format."
+        VaultErrorKind.BackupStale -> "That backup is no longer waiting. Choose it again."
+        VaultErrorKind.BackupCaseMismatch -> "The backup check changed. Check the backup again."
+        VaultErrorKind.SafetyCopyNotFound -> "That safety copy is no longer on this phone."
     }
 
     fun refusalMessage(refusal: FillRefusal): String = when (refusal) {
