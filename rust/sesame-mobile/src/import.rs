@@ -4,6 +4,7 @@ use sesame_core::loader::{Credential, VaultLoader};
 use sesame_core::{atomic_replace, MAX_VAULT_FILE_BYTES};
 use zeroize::Zeroizing;
 
+use crate::backups::write_baseline;
 use crate::error::MobileError;
 use crate::password::password_text;
 
@@ -53,8 +54,11 @@ pub fn import_vault(
         vault_name: opened.payload.vault_name.clone(),
         login_count: opened.payload.entries.len() as u64,
     };
+    let vault_id = opened.payload.vault_id.clone();
+    let revision = opened.payload.revision;
     drop(opened);
     write_unchanged(&destination, &source)?;
+    let _ = write_baseline(&destination, vault_id.as_deref(), revision);
     Ok(imported)
 }
 

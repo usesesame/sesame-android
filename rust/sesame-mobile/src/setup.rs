@@ -8,6 +8,7 @@ use sesame_core::storage::{
 use sesame_core::UnlockedVault;
 use zeroize::Zeroizing;
 
+use crate::backups::write_baseline;
 use crate::error::MobileError;
 use crate::health::{policy_for, PolicyRule};
 use crate::import::destination_path;
@@ -70,6 +71,11 @@ fn create(
         api::create_vault(secret, &vault_name).map_err(|_| MobileError::Internal)?;
     let mut recovery_kit = Zeroizing::new(kit.into_bytes());
     write_vault_file(&path, &opened.file).map_err(|_| MobileError::StorageFailed)?;
+    let _ = write_baseline(
+        &path,
+        opened.payload.vault_id.as_deref(),
+        opened.payload.revision,
+    );
     let core = UnlockedVault::from_opened(path.clone(), &opened)
         .map_err(|_| MobileError::Internal)
         .and_then(SessionCore::from_vault);

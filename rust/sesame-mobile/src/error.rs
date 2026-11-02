@@ -45,6 +45,13 @@ pub enum MobileError {
     Internal,
     RevisionConflict,
     IdTaken,
+    BackupUnreadable,
+    BackupWrongSecret,
+    BackupNewerFormat,
+    BackupNotUpgradable,
+    BackupStale,
+    BackupCaseMismatch,
+    SafetyCopyNotFound,
     Validation {
         reason: ValidationReason,
         key: String,
@@ -85,6 +92,15 @@ impl fmt::Display for MobileError {
             Self::Internal => "Sesame hit an internal problem.",
             Self::RevisionConflict => "The item changed since it was opened.",
             Self::IdTaken => "An item with that id already exists.",
+            Self::BackupUnreadable => "That file is not a Sesame backup Sesame can read.",
+            Self::BackupWrongSecret => {
+                "That master password or recovery kit does not open this backup."
+            }
+            Self::BackupNewerFormat => "This backup needs a newer version of Sesame.",
+            Self::BackupNotUpgradable => "Sesame opened this backup but could not upgrade it.",
+            Self::BackupStale => "That backup is no longer waiting. Choose it again.",
+            Self::BackupCaseMismatch => "The backup check changed. Check the backup again.",
+            Self::SafetyCopyNotFound => "That safety copy is no longer on this phone.",
             Self::Validation { .. } => "The item did not pass validation.",
         })
     }
