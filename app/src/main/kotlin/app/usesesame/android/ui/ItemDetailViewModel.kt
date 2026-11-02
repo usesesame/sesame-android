@@ -1,5 +1,7 @@
 package app.usesesame.android.ui
 
+import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.foundation.text.input.clearText
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
@@ -11,8 +13,10 @@ import app.usesesame.android.session.SessionHolder
 import app.usesesame.android.vault.CurrentCode
 import app.usesesame.android.vault.ItemDetail
 import app.usesesame.android.vault.ItemKind
+import app.usesesame.android.vault.ValidationReason
 import app.usesesame.android.vault.VaultErrorKind
 import app.usesesame.android.vault.VaultException
+import app.usesesame.android.vault.VaultSessionHandle
 
 const val REVEAL_VISIBLE_MS: Long = 30_000
 const val CODE_REFRESH_MS: Long = 1_000
@@ -65,6 +69,15 @@ class ItemDetailViewModel(
     var codeUnavailable by mutableStateOf(false)
         private set
     val revealed = mutableStateMapOf<String, RevealedValue>()
+    val tagInput = TextFieldState()
+    var tagError by mutableStateOf<String?>(null)
+        private set
+    var confirmingDelete by mutableStateOf(false)
+        private set
+    var deleted by mutableStateOf(false)
+        private set
+    var working by mutableStateOf(false)
+        private set
 
     private var generation = 0
     private var closed = false
@@ -76,6 +89,10 @@ class ItemDetailViewModel(
 
     fun open() {
         if (closed || content !is DetailContent.Loading) return
+        load()
+    }
+
+    private fun load() {
         val expected = generation
         scheduler.runInBackground {
             val loaded = try {
@@ -92,6 +109,84 @@ class ItemDetailViewModel(
                 content = DetailContent.Loaded(loaded, DetailLayouts.of(loaded))
                 if (shown) startTicking()
             }
+        }
+    }
+
+    fun toggleFavourite() {
+        val detail = loadedDetail() ?: return
+        write { it.setFavourite(detail.id, !detail.favourite) }
+    }
+
+    fun addTag() {
+        val detail = loadedDetail() ?: return
+        val tag = tagInput.text.toString().trim()
+        if (tag.isEmpty()) {
+            tagError = Copy.validationMessage(ValidationReason.Required, "tag", Copy.ADD_TAG)
+            return
+        }
+        write(onSuccess = { tagInput.clearText() }) { it.addTag(detail.id, tag) }
+    }
+
+    fun removeTag(tag: String) {
+        val detail = loadedDetail() ?: return
+        write { it.removeTag(detail.id, tag) }
+    }
+
+    fun requestDelete() {
+        if (loadedDetail() != null && !working) confirmingDelete = true
+    }
+
+    fun cancelDelete() {
+        if (!working) confirmingDelete = false
+    }
+
+    fun delete() {
+        val detail = loadedDetail() ?: return
+        write(onSuccess = { deleted = true }) { it.deleteItem(detail.id, detail.revision) }
+    }
+
+    private fun loadedDetail(): ItemDetail? = (content as? DetailContent.Loaded)?.detail
+
+    private fun write(onSuccess: () -> Unit = {}, work: (VaultSessionHandle) -> Unit) {
+        if (closed || working) return
+        working = true
+        failure = null
+        tagError = null
+        val expected = generation
+        scheduler.runInBackground {
+            val outcome = try {
+                Result.success(sessions.withSession(block = work))
+            } catch (error: VaultException) {
+                Result.failure(error)
+            }
+            scheduler.runOnMain {
+                if (expected != generation || closed) return@runOnMain
+                working = false
+                outcome.fold(
+                    onSuccess = {
+                        onSuccess()
+                        if (!deleted) load()
+                    },
+                    onFailure = { writeRefused(it as? VaultException) },
+                )
+            }
+        }
+    }
+
+    private fun writeRefused(error: VaultException?) {
+        confirmingDelete = false
+        when (error?.kind) {
+            VaultErrorKind.Locked -> Unit
+            VaultErrorKind.Validation -> {
+                val reason = error.reason ?: ValidationReason.Invalid
+                tagError = Copy.validationMessage(reason, error.fieldKey.orEmpty(), Copy.ADD_TAG)
+            }
+            VaultErrorKind.RevisionConflict -> {
+                failure = VaultErrorKind.RevisionConflict
+                load()
+            }
+            VaultErrorKind.ItemNotFound -> content = DetailContent.Failed(VaultErrorKind.ItemNotFound)
+            else -> failure = error?.kind ?: VaultErrorKind.Internal
         }
     }
 
@@ -280,6 +375,10 @@ class ItemDetailViewModel(
         failure = null
         code = null
         codeUnavailable = false
+        tagInput.clearText()
+        tagError = null
+        confirmingDelete = false
+        working = false
         content = DetailContent.Loading
     }
 

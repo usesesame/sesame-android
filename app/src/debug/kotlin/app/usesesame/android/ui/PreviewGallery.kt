@@ -3,6 +3,7 @@ package app.usesesame.android.ui
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Density
@@ -14,6 +15,10 @@ import app.usesesame.android.theme.SesameTheme
 import app.usesesame.android.vault.BackupInspection
 import app.usesesame.android.vault.BackupStatus
 import app.usesesame.android.vault.CurrentCode
+import app.usesesame.android.vault.Folder
+import app.usesesame.android.vault.HistoryEntry
+import app.usesesame.android.vault.TrashEntry
+import app.usesesame.android.vault.VersionOperation
 import app.usesesame.android.vault.FindingKind
 import app.usesesame.android.vault.HealthCategory
 import app.usesesame.android.vault.HealthItem
@@ -78,6 +83,18 @@ enum class PreviewScreen {
     FillPick,
     FillConfirm,
     FillRefused,
+    KindChooser,
+    Trash,
+    History,
+    HistoryRestore,
+    Folders,
+    FoldersRename,
+    FolderDelete,
+    FolderChoiceError,
+    EditorLoginNew,
+    EditorCardEdit,
+    EditorCustomNew,
+    EditorDiscard,
 }
 
 private val previewFormats = listOf(
@@ -355,6 +372,17 @@ private val previewHealth = HealthReport(
     reuseGroups = listOf(ReuseGroup(1, listOf("1", "2", "3"))),
 )
 
+private val previewTrash = listOf(
+    TrashEntry(ItemSummary("1", ItemKind.Login, "Example mail", "river.otter@example.test", false, null), 1_700_000_000UL),
+    TrashEntry(ItemSummary("3", ItemKind.Card, "Example card", "Fictional Visa", false, null), 1_699_000_000UL),
+)
+
+private val previewHistory = listOf(
+    HistoryEntry("v2", 1_700_000_000UL, VersionOperation.Edit, listOf("password", "notes")),
+)
+
+private val previewFolderList = listOf(Folder("folder-travel", "Travel desk"), Folder("folder-home", "Home and family"))
+
 @Composable
 fun PreviewGallery(screen: PreviewScreen, dark: Boolean = false, fontScale: Float = 1f) {
     val density = LocalDensity.current
@@ -367,6 +395,7 @@ fun PreviewGallery(screen: PreviewScreen, dark: Boolean = false, fontScale: Floa
             val search = remember { TextFieldState("river") }
             val noResults = remember { TextFieldState("zzz") }
             val empty = remember { TextFieldState() }
+            val renameFolder = remember { TextFieldState("Travel desk") }
             when (screen) {
                 PreviewScreen.ImportIntro -> ImportIntroScreen(null, {}, {})
                 PreviewScreen.CreateVault -> CreateVaultScreen(
@@ -629,6 +658,88 @@ fun PreviewGallery(screen: PreviewScreen, dark: Boolean = false, fontScale: Floa
                     Copy.refusalMessage(FillRefusal.UnsafeRequester(RefusalReason.OwnPackage)),
                     onClose = {},
                 )
+                PreviewScreen.KindChooser -> PreviewFrame(Destination.Vault) {
+                    KindChooserScreen(onPick = {}, onClose = {})
+                }
+                PreviewScreen.Trash -> PreviewFrame(Destination.Settings) {
+                    TrashScreen(
+                        content = ListContent.Loaded(previewTrash),
+                        notice = null,
+                        failure = null,
+                        restoringId = null,
+                        onRestore = {},
+                        onBack = {},
+                    )
+                }
+                PreviewScreen.History -> PreviewFrame(Destination.Vault) {
+                    HistoryScreen(
+                        itemTitle = "Example mail",
+                        content = ListContent.Loaded(previewHistory),
+                        failure = null,
+                        onRestore = {},
+                        onBack = {},
+                    )
+                }
+                PreviewScreen.HistoryRestore -> ConfirmFrame(
+                    title = Copy.RESTORE_VERSION_TITLE,
+                    body = Copy.RESTORE_VERSION_BODY,
+                    error = null,
+                ) {
+                    PrimaryButton(Copy.RESTORE_VERSION, {})
+                    SecondaryButton(Copy.CANCEL, {})
+                }
+                PreviewScreen.Folders -> PreviewFrame(Destination.Settings) {
+                    FoldersScreen(
+                        content = ListContent.Loaded(previewFolderList),
+                        newName = empty,
+                        renameName = empty,
+                        renaming = null,
+                        failure = null,
+                        working = false,
+                        onCreate = {},
+                        onStartRename = {},
+                        onSaveRename = {},
+                        onCancelRename = {},
+                        onDelete = {},
+                        onBack = {},
+                    )
+                }
+                PreviewScreen.FoldersRename -> PreviewFrame(Destination.Settings) {
+                    FoldersScreen(
+                        content = ListContent.Loaded(previewFolderList),
+                        newName = empty,
+                        renameName = renameFolder,
+                        renaming = previewFolderList.first(),
+                        failure = null,
+                        working = false,
+                        onCreate = {},
+                        onStartRename = {},
+                        onSaveRename = {},
+                        onCancelRename = {},
+                        onDelete = {},
+                        onBack = {},
+                    )
+                }
+                PreviewScreen.FolderDelete -> ConfirmFrame(
+                    title = Copy.folderDeleteTitle("Travel desk"),
+                    body = Copy.FOLDER_DELETE_BODY,
+                    error = Copy.errorMessage(VaultErrorKind.StorageFailed),
+                ) {
+                    PrimaryButton(Copy.DELETE, {})
+                    SecondaryButton(Copy.CANCEL, {})
+                }
+                PreviewScreen.FolderChoiceError -> FolderChoiceScreen(
+                    title = Copy.MOVE_TO_FOLDER,
+                    folders = previewFolderList,
+                    currentId = "folder-travel",
+                    onPick = {},
+                    onClose = {},
+                    error = Copy.errorMessage(VaultErrorKind.StorageFailed),
+                )
+                PreviewScreen.EditorLoginNew -> PreviewEditor(::newLoginEditor)
+                PreviewScreen.EditorCardEdit -> PreviewEditor(::existingCardEditor)
+                PreviewScreen.EditorCustomNew -> PreviewEditor(::newCustomEditor)
+                PreviewScreen.EditorDiscard -> PreviewEditor(::discardingEditor)
             }
         }
     }
@@ -637,4 +748,11 @@ fun PreviewGallery(screen: PreviewScreen, dark: Boolean = false, fontScale: Floa
 @Composable
 private fun PreviewFrame(destination: Destination, content: @Composable () -> Unit) {
     MainFrame(destination = destination, onSelect = {}, content = content)
+}
+
+@Composable
+private fun PreviewEditor(create: () -> ItemEditorViewModel) {
+    val model = remember { create() }
+    DisposableEffect(model) { onDispose { model.release() } }
+    ItemEditorScreen(model)
 }

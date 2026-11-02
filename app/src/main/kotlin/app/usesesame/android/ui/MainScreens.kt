@@ -120,12 +120,14 @@ fun VaultScreen(
     onOpenAllItems: () -> Unit,
     onOpenItem: (ItemSummary) -> Unit = {},
     onOpenGenerator: () -> Unit = {},
+    onAdd: () -> Unit = {},
     onOpenImport: () -> Unit = {},
 ) {
     TabFrame {
         Row(verticalAlignment = Alignment.CenterVertically) {
             ScreenTitle(vaultName, Modifier.weight(1f))
             TextAction(Copy.GENERATOR, onOpenGenerator)
+            TextAction(Copy.ADD, onAdd)
         }
         Spacer(Modifier.height(Spacing.s4))
         SearchField(query, Copy.SEARCH, MAX_QUERY_LENGTH)
@@ -271,6 +273,8 @@ fun SettingsScreen(
     autofillSelected: Boolean,
     onLock: () -> Unit,
     onOpenAutofillSettings: () -> Unit,
+    onOpenFolders: () -> Unit = {},
+    onOpenTrash: () -> Unit = {},
     onOpenHealth: () -> Unit = {},
     onOpenImport: () -> Unit = {},
     onOpenBackups: () -> Unit = {},
@@ -284,6 +288,8 @@ fun SettingsScreen(
         NavigationRow(HealthCopy.TITLE, onOpenHealth)
         NavigationRow(ImportCopy.OPEN_ACTION, onOpenImport)
         NavigationRow(BackupCopy.OPEN_ACTION, onOpenBackups)
+        NavigationRow(Copy.FOLDERS, onOpenFolders)
+        NavigationRow(Copy.TRASH, onOpenTrash)
         Spacer(Modifier.height(Spacing.s4))
         SectionLabel(Copy.AUTOFILL)
         Spacer(Modifier.height(Spacing.s1))
