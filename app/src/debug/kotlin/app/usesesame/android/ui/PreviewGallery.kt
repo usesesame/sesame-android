@@ -48,6 +48,11 @@ enum class PreviewScreen {
     SetupVerify,
     SetupDone,
     SetupStuck,
+    PasswordChangeCredentials,
+    PasswordChangeNewPassword,
+    PasswordChangeKit,
+    PasswordChangeConfirm,
+    PasswordChangeDone,
     ImportPassword,
     Unlock,
     Vault,
@@ -364,6 +369,41 @@ fun PreviewGallery(screen: PreviewScreen, dark: Boolean = false, fontScale: Floa
                     onRetry = {},
                     onLock = {},
                 )
+                PreviewScreen.PasswordChangeCredentials -> PasswordChangeCredentialsScreen(
+                    currentPassword = password,
+                    recoveryKit = confirmation,
+                    problem = PasswordChangeProblem.Vault(VaultErrorKind.WrongRecoveryKit),
+                    onContinue = {},
+                    onCancel = {},
+                )
+                PreviewScreen.PasswordChangeNewPassword -> PasswordChangeNewPasswordScreen(
+                    newPassword = password,
+                    confirmation = confirmation,
+                    livePolicy = PolicyRule.TooWeak,
+                    problem = null,
+                    busy = false,
+                    onNewPasswordChanged = {},
+                    onChange = {},
+                    onBack = {},
+                )
+                PreviewScreen.PasswordChangeKit -> PasswordChangeKitScreen(
+                    kit = previewKit,
+                    readable = false,
+                    saved = true,
+                    problem = null,
+                    onToggleReadable = {},
+                    onSave = {},
+                    onContinue = {},
+                )
+                PreviewScreen.PasswordChangeConfirm -> PasswordChangeConfirmScreen(
+                    groups = listOf(1, 3),
+                    first = password,
+                    second = confirmation,
+                    problem = PasswordChangeProblem.GroupsDiffer,
+                    onVerify = {},
+                    onShowKit = {},
+                )
+                PreviewScreen.PasswordChangeDone -> PasswordChangeDoneScreen(safetyCopiesRemaining = 2u, onDone = {})
                 PreviewScreen.ImportPassword -> PasswordScreen(
                     title = Copy.IMPORT_PASSWORD_TITLE,
                     body = Copy.IMPORT_PASSWORD_BODY,
