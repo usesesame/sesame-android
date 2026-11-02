@@ -11,6 +11,8 @@ import app.usesesame.android.autofill.RefusalReason
 import app.usesesame.android.generator.PassphraseOptions
 import app.usesesame.android.generator.PasswordOptions
 import app.usesesame.android.theme.SesameTheme
+import app.usesesame.android.vault.BackupInspection
+import app.usesesame.android.vault.BackupStatus
 import app.usesesame.android.vault.CurrentCode
 import app.usesesame.android.vault.FindingKind
 import app.usesesame.android.vault.HealthCategory
@@ -24,7 +26,9 @@ import app.usesesame.android.vault.ImportPreview
 import app.usesesame.android.vault.ImportReason
 import app.usesesame.android.vault.ImportReasonCount
 import app.usesesame.android.vault.ImportResult
+import app.usesesame.android.vault.ReplaceCase
 import app.usesesame.android.vault.ReuseGroup
+import app.usesesame.android.vault.SafetyCopy
 import app.usesesame.android.vault.ItemDetail
 import app.usesesame.android.vault.ItemField
 import app.usesesame.android.vault.ItemKind
@@ -61,6 +65,13 @@ enum class PreviewScreen {
     ImportChoose,
     ImportReview,
     ImportDone,
+    Backups,
+    BackupsUnknown,
+    BackupsSafetyCopies,
+    BackupsPassword,
+    BackupsReviewSame,
+    BackupsReviewFork,
+    BackupsReviewDifferent,
     Generator,
     GeneratorPassphrase,
     FillUnlock,
@@ -126,6 +137,65 @@ private fun importUi(stage: ImportStage) = ImportUi(
     selectedId = "bitwarden-json",
     skipExactDuplicates = true,
     error = null,
+)
+
+private val previewBackupStatus = BackupStatus(
+    vaultName = "Example vault",
+    revision = 12UL,
+    itemCount = 24,
+    changedOnPhone = false,
+    baselineKnown = true,
+    baselineSetAt = 1_793_000_000UL,
+)
+
+private val previewBackupUnknown = BackupStatus(
+    vaultName = "Example vault",
+    revision = 12UL,
+    itemCount = 24,
+    changedOnPhone = true,
+    baselineKnown = false,
+    baselineSetAt = null,
+)
+
+private val previewSafetyCopies = listOf(
+    SafetyCopy("sesame-before-restore-1.sesame", "restore", 1_793_100_000UL, 8_192UL),
+    SafetyCopy("sesame-before-import-2.sesame", "import", 1_792_900_000UL, 7_168UL),
+    SafetyCopy("sesame-before-migration-3.sesame", "migration", 1_792_000_000UL, 6_144UL),
+)
+
+private fun previewInspection(case: ReplaceCase, backupIsOlder: Boolean = false, setupComplete: Boolean = true) =
+    BackupInspection(
+        token = "preview",
+        vaultName = if (case == ReplaceCase.DifferentVault) "Example travel vault" else "Example vault",
+        itemCount = 31,
+        loginCount = 22,
+        backupRevision = if (backupIsOlder) 9UL else 12UL,
+        phoneRevision = 12UL,
+        sameVault = case != ReplaceCase.DifferentVault,
+        changedOnPhone = case == ReplaceCase.SameVaultChangedOnPhone,
+        backupIsOlder = backupIsOlder,
+        setupComplete = setupComplete,
+        case = case,
+    )
+
+private val noBackupsActions = BackupsActions({}, {}, {}, {}, {}, {}, {}, {}, {}, {})
+
+private fun backupsUi(
+    stage: BackupsStage = BackupsStage.Overview,
+    status: BackupStatus? = previewBackupStatus,
+    deleteCandidate: SafetyCopy? = null,
+    passwordError: String? = null,
+    notice: String? = null,
+) = BackupsUi(
+    stage = stage,
+    status = status,
+    safetyCopies = previewSafetyCopies,
+    error = null,
+    notice = notice,
+    passwordError = passwordError,
+    saving = false,
+    deleteCandidate = deleteCandidate,
+    deleting = false,
 )
 
 private val previewKit = "ABCDE-FGHJK-LMNPQ-RSTUV-WXYZ2".toByteArray()
@@ -444,8 +514,52 @@ fun PreviewGallery(screen: PreviewScreen, dark: Boolean = false, fontScale: Floa
                     noImportActions,
                 )
                 PreviewScreen.ImportDone -> ImportScreen(
-                    importUi(ImportStage.Done(ImportResult(12, 3, 1, 1, 1, 2))),
+                    importUi(ImportStage.Done(ImportResult(12, 3, 1, 1, 1, 2, "sesame-before-import-1.sesame"))),
                     noImportActions,
+                )
+                PreviewScreen.Backups -> BackupsScreen(
+                    backupsUi(notice = BackupCopy.SAVED),
+                    password,
+                    noBackupsActions,
+                )
+                PreviewScreen.BackupsUnknown -> BackupsScreen(
+                    backupsUi(status = previewBackupUnknown),
+                    password,
+                    noBackupsActions,
+                )
+                PreviewScreen.BackupsSafetyCopies -> BackupsScreen(
+                    backupsUi(deleteCandidate = previewSafetyCopies[1]),
+                    password,
+                    noBackupsActions,
+                )
+                PreviewScreen.BackupsPassword -> BackupsScreen(
+                    backupsUi(
+                        stage = BackupsStage.Password(
+                            BackupSource.File("Sesame backup 2026-11-02.sesame", PickedExport({ "" }, { ByteArray(0) })),
+                        ),
+                        passwordError = Copy.errorMessage(VaultErrorKind.BackupWrongSecret),
+                    ),
+                    password,
+                    noBackupsActions,
+                )
+                PreviewScreen.BackupsReviewSame -> BackupsScreen(
+                    backupsUi(BackupsStage.Review(previewInspection(ReplaceCase.SameVault, backupIsOlder = true))),
+                    password,
+                    noBackupsActions,
+                )
+                PreviewScreen.BackupsReviewFork -> BackupsScreen(
+                    backupsUi(
+                        BackupsStage.Review(
+                            previewInspection(ReplaceCase.SameVaultChangedOnPhone, setupComplete = false),
+                        ),
+                    ),
+                    password,
+                    noBackupsActions,
+                )
+                PreviewScreen.BackupsReviewDifferent -> BackupsScreen(
+                    backupsUi(BackupsStage.Review(previewInspection(ReplaceCase.DifferentVault))),
+                    password,
+                    noBackupsActions,
                 )
                 PreviewScreen.Generator -> PreviewFrame(Destination.Vault) {
                     GeneratorScreen(
