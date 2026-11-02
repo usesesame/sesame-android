@@ -14,6 +14,7 @@ mod folders;
 mod generator;
 mod health;
 mod import;
+mod imports;
 mod lineage;
 mod logins;
 mod password;
@@ -47,6 +48,10 @@ pub use health::{
     HealthReport, PolicyResult, PolicyRule, ReuseGroup, Strength,
 };
 pub use import::{import_vault, ImportedVault};
+pub use imports::{
+    import_formats, FidelityCounts, ImportAccounting, ImportFidelity, ImportFormat, ImportPreview,
+    ImportReason, ImportReasonCount, ImportResult,
+};
 pub use search::{Home, ItemKind, ItemSummary};
 pub use session::{LoginSummary, ReleasedLogin, VaultSession};
 pub use setup::{create_vault, NewVault};

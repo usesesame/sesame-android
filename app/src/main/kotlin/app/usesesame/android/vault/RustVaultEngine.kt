@@ -57,7 +57,9 @@ class RustVaultEngine : VaultEngine {
     }
 }
 
-private class RustSession(private val session: VaultSession) : VaultSessionHandle {
+private class RustSession(private val session: VaultSession) :
+    VaultSessionHandle,
+    ImportOps by RustImportOps(session) {
     override fun isLocked(): Boolean = guarded { session.isLocked() }
 
     override fun vaultName(): String = guarded { session.vaultName() }
@@ -321,5 +323,9 @@ private fun MobileException.toKind(): VaultErrorKind = when (this) {
     is MobileException.Internal -> VaultErrorKind.Internal
     is MobileException.RevisionConflict -> VaultErrorKind.RevisionConflict
     is MobileException.IdTaken -> VaultErrorKind.IdTaken
+    is MobileException.ImportUnknownFormat -> VaultErrorKind.ImportUnknownFormat
+    is MobileException.ImportTooLarge -> VaultErrorKind.ImportTooLarge
+    is MobileException.ImportParseFailed -> VaultErrorKind.ImportParseFailed
+    is MobileException.ImportStale -> VaultErrorKind.ImportStale
     is MobileException.Validation -> VaultErrorKind.Validation
 }

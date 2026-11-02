@@ -172,6 +172,10 @@ enum class VaultErrorKind {
     RevisionConflict,
     IdTaken,
     Validation,
+    ImportUnknownFormat,
+    ImportTooLarge,
+    ImportParseFailed,
+    ImportStale,
 }
 
 class VaultException(
@@ -182,7 +186,7 @@ class VaultException(
     val rule: PolicyRule? = null,
 ) : Exception(kind.name, cause)
 
-interface VaultSessionHandle : AutoCloseable {
+interface VaultSessionHandle : AutoCloseable, ImportOps {
     fun isLocked(): Boolean
     fun vaultName(): String
     fun setupComplete(): Boolean

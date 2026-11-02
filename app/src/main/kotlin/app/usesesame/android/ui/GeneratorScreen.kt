@@ -210,7 +210,7 @@ private fun SliderRow(
 }
 
 @Composable
-private fun ToggleRow(
+internal fun ToggleRow(
     label: String,
     hint: String?,
     checked: Boolean,

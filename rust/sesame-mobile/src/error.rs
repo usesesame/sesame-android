@@ -52,6 +52,10 @@ pub enum MobileError {
     BackupStale,
     BackupCaseMismatch,
     SafetyCopyNotFound,
+    ImportUnknownFormat,
+    ImportTooLarge,
+    ImportParseFailed,
+    ImportStale,
     Validation {
         reason: ValidationReason,
         key: String,
@@ -101,6 +105,10 @@ impl fmt::Display for MobileError {
             Self::BackupStale => "That backup is no longer waiting. Choose it again.",
             Self::BackupCaseMismatch => "The backup check changed. Check the backup again.",
             Self::SafetyCopyNotFound => "That safety copy is no longer on this phone.",
+            Self::ImportUnknownFormat => "Choose a supported import type before selecting a file.",
+            Self::ImportTooLarge => "This import file is too large for Sesame to process safely.",
+            Self::ImportParseFailed => "Sesame could not read that export file.",
+            Self::ImportStale => "That import is no longer pending. Choose the export file again.",
             Self::Validation { .. } => "The item did not pass validation.",
         })
     }
