@@ -15,7 +15,7 @@ pub struct ImportedVault {
     pub login_count: u64,
 }
 
-fn destination_path(destination: &str) -> Result<PathBuf, MobileError> {
+pub(crate) fn destination_path(destination: &str) -> Result<PathBuf, MobileError> {
     let path = PathBuf::from(destination);
     let has_vault_name = path
         .file_name()

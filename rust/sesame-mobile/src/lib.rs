@@ -11,7 +11,9 @@ mod error;
 pub mod fixtures;
 mod folders;
 mod generator;
+mod health;
 mod import;
+mod imports;
 mod lineage;
 mod logins;
 mod password;
@@ -19,6 +21,7 @@ mod presence;
 mod records;
 mod search;
 mod session;
+mod setup;
 mod site;
 mod target;
 #[cfg(test)]
@@ -38,9 +41,18 @@ pub use generator::{
     generate_passphrase, generate_password, passphrase_entropy_bits, password_entropy_bits,
     PassphraseOptions, PasswordOptions,
 };
+pub use health::{
+    check_master_password, password_strength, FindingKind, HealthCategory, HealthItem,
+    HealthReport, PolicyResult, PolicyRule, ReuseGroup, Strength,
+};
 pub use import::{import_vault, ImportedVault};
+pub use imports::{
+    import_formats, FidelityCounts, ImportAccounting, ImportFidelity, ImportFormat, ImportPreview,
+    ImportReason, ImportReasonCount, ImportResult,
+};
 pub use search::{Home, ItemKind, ItemSummary};
 pub use session::{LoginSummary, ReleasedLogin, VaultSession};
+pub use setup::{create_vault, NewVault};
 pub use target::FillTarget;
 pub use versions::{HistoryEntry, VersionOperation};
 pub use write::TrashEntry;

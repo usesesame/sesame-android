@@ -298,6 +298,7 @@ fun PasswordField(
     multiline: Boolean = false,
     autoFocus: Boolean = true,
     invalid: Boolean = false,
+    imeAction: Int = EditorInfo.IME_ACTION_DONE,
     onSubmit: () -> Unit = {},
 ) {
     var focused by remember { mutableStateOf(false) }
@@ -312,7 +313,7 @@ fun PasswordField(
                     EditText(context).apply {
                         inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD or
                             (if (multiline) InputType.TYPE_TEXT_FLAG_MULTI_LINE else 0)
-                        imeOptions = EditorInfo.IME_ACTION_DONE
+                        imeOptions = imeAction
                         isSaveEnabled = false
                         freezesText = false
                         importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO
@@ -384,6 +385,7 @@ fun FilterField(
     state: TextFieldState,
     label: String,
     modifier: Modifier = Modifier,
+    imeAction: ImeAction = ImeAction.Search,
 ) {
     var focused by remember { mutableStateOf(false) }
     FieldFrame(label, modifier) { semanticsModifier ->
@@ -392,7 +394,7 @@ fun FilterField(
             lineLimits = TextFieldLineLimits.SingleLine,
             textStyle = MaterialTheme.typography.bodyMedium.copy(color = SesameTheme.colors.text),
             cursorBrush = SolidColor(SesameTheme.colors.text),
-            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search, autoCorrectEnabled = false),
+            keyboardOptions = KeyboardOptions(imeAction = imeAction, autoCorrectEnabled = false),
             decorator = { inner -> FieldBox(focused, inner = inner) },
             modifier = semanticsModifier
                 .fillMaxWidth()

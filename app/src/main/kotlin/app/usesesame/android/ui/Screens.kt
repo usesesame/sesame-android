@@ -14,7 +14,7 @@ import app.usesesame.android.theme.Spacing
 import app.usesesame.android.vault.LoginSummary
 
 @Composable
-fun ImportIntroScreen(error: String?, onChooseFile: () -> Unit) {
+fun ImportIntroScreen(error: String?, onChooseFile: () -> Unit, onCreate: (() -> Unit)? = null) {
     ScrollingScreenFrame {
         ScreenTitle(Copy.IMPORT_TITLE)
         Spacer(Modifier.height(Spacing.s3))
@@ -22,7 +22,10 @@ fun ImportIntroScreen(error: String?, onChooseFile: () -> Unit) {
         Spacer(Modifier.height(Spacing.s5))
         ErrorText(error)
         Spacer(Modifier.height(Spacing.s3))
-        PrimaryButton(Copy.IMPORT_CHOOSE, onChooseFile)
+        ButtonStack {
+            PrimaryButton(Copy.IMPORT_CHOOSE, onChooseFile)
+            if (onCreate != null) SecondaryButton(Copy.CREATE_VAULT, onCreate)
+        }
     }
 }
 

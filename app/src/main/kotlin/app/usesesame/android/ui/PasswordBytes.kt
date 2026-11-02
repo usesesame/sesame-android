@@ -87,6 +87,12 @@ class PasswordInput(internal val initialText: CharSequence = "") {
         current.wipe()
     }
 
+    fun copyBytes(): ByteArray {
+        parked?.let { return it.copyOf() }
+        val current = attached ?: return ByteArray(0)
+        return encodePassword(current)
+    }
+
     fun consume(): ByteArray {
         val held = parked
         if (held != null) {

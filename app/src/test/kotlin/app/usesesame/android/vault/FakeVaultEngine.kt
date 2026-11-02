@@ -26,6 +26,18 @@ class FakeVaultEngine : VaultEngine {
     val sessions = mutableListOf<FakeSession>()
     val imports = mutableListOf<ImportCall>()
     var importFailure: VaultException? = null
+    var unlockedSetupComplete = true
+    var createFailure: VaultException? = null
+    var createGate: (() -> Unit)? = null
+    val creations = mutableListOf<CreateCall>()
+    val createdSessions = mutableListOf<FakeSession>()
+
+    class CreateCall(val destination: String, val name: String, val password: ByteArray)
+    var healthReport = HealthReport(0, 0, emptyList(), emptyList())
+    var strength = PasswordStrength(0, emptyList())
+    var policy = PolicyResult(true, null)
+    val strengthCalls = mutableListOf<ByteArray>()
+    val policyCalls = mutableListOf<ByteArray>()
 
     class ImportCall(val source: ByteArray, val password: ByteArray, val destination: String)
 
@@ -39,6 +51,23 @@ class FakeVaultEngine : VaultEngine {
         return ImportedVault("Example vault", logins.size.toULong())
     }
 
+    override fun createVault(
+        destination: String,
+        vaultName: String,
+        masterPassword: ByteArray,
+    ): NewVault {
+        creations.add(CreateCall(destination, vaultName, masterPassword.copyOf()))
+        createGate?.invoke()
+        createFailure?.let { throw it }
+        val session = FakeSession(emptyList(), emptyList()).also {
+            it.masterPassword = masterPassword.copyOf()
+            it.setupComplete = false
+            it.issuedKit = SETUP_KIT.toByteArray()
+            createdSessions.add(it)
+        }
+        return NewVault(session, SETUP_KIT.toByteArray())
+    }
+
     override fun unlock(path: String, masterPassword: ByteArray): VaultSessionHandle {
         onUnlock?.invoke()
         if (!masterPassword.contentEquals(correctPassword)) {
@@ -46,15 +75,29 @@ class FakeVaultEngine : VaultEngine {
         }
         return FakeSession(logins, items).also {
             it.masterPassword = correctPassword.copyOf()
+            it.setupComplete = unlockedSetupComplete
             it.details = details
             it.secrets = secrets
             it.codeList = codeList
             it.currentCodes = currentCodes
+            it.healthReport = healthReport
             sessions.add(it)
         }
     }
+
+    override fun passwordStrength(password: ByteArray): PasswordStrength {
+        strengthCalls.add(password)
+        return strength
+    }
+
+    override fun checkMasterPassword(password: ByteArray): PolicyResult {
+        policyCalls.add(password)
+        return policy
+    }
 }
 
+const val SETUP_KIT = "ABCDE-FGHJK-LMNPQ-RSTUV-WXYZ2"
+const val RESUMED_KIT = "23456-789AB-CDEFG-HJKLM-NPQRS"
 class SavedDraft(
     val id: String?,
     val kind: ItemKind,
@@ -107,9 +150,56 @@ class FakeSession(
     val currentCodeCalls = mutableListOf<String>()
     var codesCalls = 0
     var detailCalls = 0
+    var setupComplete = true
+    var issuedKit = ByteArray(0)
+    var resumeFailure: VaultException? = null
+    var completeFailure: VaultException? = null
+    var resumeCalls = 0
+    val completedWith = mutableListOf<ByteArray>()
+    val resumedKits = mutableListOf<ByteArray>()
+    var healthReport = HealthReport(0, 0, emptyList(), emptyList())
+    var healthCalls = 0
+    var healthFailure: VaultErrorKind? = null
+    var formatList = listOf(
+        ImportFormat("bitwarden-json", "Bitwarden JSON (recommended)", false, "json"),
+        ImportFormat("bitwarden-csv", "Bitwarden CSV", false, "csv"),
+        ImportFormat("aegis-json", "Aegis JSON", true, "json"),
+    )
+    var importPreview: ImportPreview? = null
+    var importResult = ImportResult(0, 0, 0, 0, 0, 0)
+    var previewFailure: VaultException? = null
+    var commitImportFailure: VaultException? = null
+    var pendingImportToken: String? = null
+    val previewCalls = mutableListOf<Pair<String, ByteArray>>()
+    val previewContentCopies = mutableListOf<ByteArray>()
+    val commitImportCalls = mutableListOf<Pair<String, Boolean>>()
+    var cancelImportCalls = 0
 
     override fun isLocked() = locked
     override fun vaultName() = "Example vault"
+
+    override fun setupComplete(): Boolean {
+        check(!locked && !closed)
+        return setupComplete
+    }
+
+    override fun resumeRecoverySetup(): ByteArray {
+        check(!locked && !closed)
+        resumeCalls += 1
+        resumeFailure?.let { throw it }
+        if (setupComplete) throw VaultException(VaultErrorKind.SetupAlreadyComplete)
+        issuedKit = RESUMED_KIT.toByteArray()
+        return issuedKit.copyOf().also { resumedKits.add(it) }
+    }
+
+    override fun completeRecoverySetup(kit: ByteArray) {
+        check(!locked && !closed)
+        completedWith.add(kit)
+        completeFailure?.let { throw it }
+        if (setupComplete) throw VaultException(VaultErrorKind.SetupAlreadyComplete)
+        if (!kit.contentEquals(issuedKit)) throw VaultException(VaultErrorKind.WrongRecoveryKit)
+        setupComplete = true
+    }
 
     override fun logins(): List<LoginSummary> {
         check(!locked && !closed)
@@ -370,6 +460,44 @@ class FakeSession(
         return currentCodes[id] ?: throw VaultException(VaultErrorKind.CodeUnavailable)
     }
 
+    override fun health(): HealthReport {
+        check(!locked && !closed)
+        healthCalls += 1
+        healthFailure?.let { throw VaultException(it) }
+        return healthReport
+    }
+
+    override fun importFormats(): List<ImportFormat> {
+        check(!locked && !closed)
+        return formatList
+    }
+
+    override fun previewImport(format: String, content: ByteArray): ImportPreview {
+        check(!locked && !closed)
+        previewCalls.add(format to content)
+        previewContentCopies.add(content.copyOf())
+        pendingImportToken = null
+        previewFailure?.let { throw it }
+        val preview = importPreview ?: throw VaultException(VaultErrorKind.ImportParseFailed)
+        pendingImportToken = preview.token
+        return preview
+    }
+
+    override fun commitImport(token: String, skipExactDuplicates: Boolean): ImportResult {
+        check(!locked && !closed)
+        commitImportCalls.add(token to skipExactDuplicates)
+        val pending = pendingImportToken
+        pendingImportToken = null
+        commitImportFailure?.let { throw it }
+        if (pending != token) throw VaultException(VaultErrorKind.ImportStale)
+        return importResult
+    }
+
+    override fun cancelImport() {
+        cancelImportCalls += 1
+        pendingImportToken = null
+    }
+
     override fun beginRelease(itemId: String, target: FillTarget): String {
         check(!locked && !closed)
         if (logins.none { it.id == itemId }) throw VaultException(VaultErrorKind.ItemNotFound)
@@ -394,6 +522,7 @@ class FakeSession(
     override fun lock() {
         locked = true
         lockCalls += 1
+        pendingImportToken = null
     }
 
     override fun close() {

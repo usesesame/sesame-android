@@ -12,10 +12,16 @@ import uniffi.sesame_mobile.ItemDraft as RustItemDraft
 import uniffi.sesame_mobile.ItemKind as RustItemKind
 import uniffi.sesame_mobile.ItemDetail as RustItemDetail
 import uniffi.sesame_mobile.ItemSummary as RustItemSummary
+import uniffi.sesame_mobile.createVault as rustCreateVault
+import uniffi.sesame_mobile.FindingKind as RustFindingKind
+import uniffi.sesame_mobile.HealthReport as RustHealthReport
+import uniffi.sesame_mobile.PolicyRule as RustPolicyRule
+import uniffi.sesame_mobile.checkMasterPassword as rustCheckMasterPassword
 import uniffi.sesame_mobile.TrashEntry as RustTrashEntry
 import uniffi.sesame_mobile.ValidationReason as RustValidationReason
 import uniffi.sesame_mobile.VersionOperation as RustVersionOperation
 import uniffi.sesame_mobile.importVault as rustImportVault
+import uniffi.sesame_mobile.passwordStrength as rustPasswordStrength
 
 class RustVaultEngine : VaultEngine {
     override fun importVault(
@@ -27,15 +33,42 @@ class RustVaultEngine : VaultEngine {
         ImportedVault(imported.vaultName, imported.loginCount)
     }
 
+    override fun createVault(
+        destination: String,
+        vaultName: String,
+        masterPassword: ByteArray,
+    ): NewVault = guarded {
+        val created = rustCreateVault(destination, vaultName, masterPassword)
+        NewVault(RustSession(created.session), created.recoveryKit)
+    }
+
     override fun unlock(path: String, masterPassword: ByteArray): VaultSessionHandle = guarded {
         RustSession(VaultSession.unlock(path, masterPassword))
     }
+
+    override fun passwordStrength(password: ByteArray): PasswordStrength = guarded {
+        val strength = rustPasswordStrength(password)
+        PasswordStrength(strength.score.toInt(), strength.kinds.map { it.toDomain() })
+    }
+
+    override fun checkMasterPassword(password: ByteArray): PolicyResult = guarded {
+        val result = rustCheckMasterPassword(password)
+        PolicyResult(result.passed, result.failedRule?.toDomain())
+    }
 }
 
-private class RustSession(private val session: VaultSession) : VaultSessionHandle {
+private class RustSession(private val session: VaultSession) :
+    VaultSessionHandle,
+    ImportOps by RustImportOps(session) {
     override fun isLocked(): Boolean = guarded { session.isLocked() }
 
     override fun vaultName(): String = guarded { session.vaultName() }
+
+    override fun setupComplete(): Boolean = guarded { session.setupComplete() }
+
+    override fun resumeRecoverySetup(): ByteArray = guarded { session.resumeRecoverySetup() }
+
+    override fun completeRecoverySetup(kit: ByteArray) = guarded { session.completeRecoverySetup(kit) }
 
     override fun logins(): List<LoginSummary> = guarded {
         session.logins().map { LoginSummary(it.id, it.title, it.username, it.site) }
@@ -72,6 +105,8 @@ private class RustSession(private val session: VaultSession) : VaultSessionHandl
         val current = session.currentCode(id)
         CurrentCode(current.code, current.secondsLeft.toInt(), current.period.toInt())
     }
+
+    override fun health(): HealthReport = guarded { session.health().toDomain() }
 
     override fun beginRelease(itemId: String, target: FillTarget): String = guarded {
         session.beginRelease(itemId, target.toRust())
@@ -165,6 +200,35 @@ private fun RustItemKind.toDomain(): ItemKind = when (this) {
     RustItemKind.CUSTOM_RECORD -> ItemKind.CustomRecord
 }
 
+private fun RustFindingKind.toDomain(): FindingKind = when (this) {
+    RustFindingKind.REUSED -> FindingKind.Reused
+    RustFindingKind.COMPROMISED_PATTERN -> FindingKind.CompromisedPattern
+    RustFindingKind.WEAK -> FindingKind.Weak
+    RustFindingKind.COMMON -> FindingKind.Common
+    RustFindingKind.OLD -> FindingKind.Old
+}
+
+private fun RustPolicyRule.toDomain(): PolicyRule = when (this) {
+    RustPolicyRule.TOO_SHORT -> PolicyRule.TooShort
+    RustPolicyRule.KNOWN_PATTERN -> PolicyRule.KnownPattern
+    RustPolicyRule.TOO_WEAK -> PolicyRule.TooWeak
+}
+
+private fun RustHealthReport.toDomain() = HealthReport(
+    loginCount = loginCount.toInt(),
+    cleanCount = cleanCount.toInt(),
+    categories = categories.map { category ->
+        HealthCategory(
+            kind = category.kind.toDomain(),
+            count = category.count.toInt(),
+            items = category.items.map { item ->
+                HealthItem(item.id, item.title, item.subtitle, item.kinds.map { it.toDomain() })
+            },
+        )
+    },
+    reuseGroups = reuseGroups.map { ReuseGroup(it.group.toInt(), it.itemIds) },
+)
+
 private fun RustItemSummary.toDomain() =
     ItemSummary(id, kind.toDomain(), title, subtitle, favourite, lastUsedAt)
 
@@ -231,6 +295,8 @@ internal inline fun <T> guarded(block: () -> T): T = try {
 private fun MobileException.toException(): VaultException = when (this) {
     is MobileException.Validation ->
         VaultException(VaultErrorKind.Validation, this, reason.toDomain(), key)
+    is MobileException.PolicyFailed ->
+        VaultException(VaultErrorKind.PolicyFailed, this, rule = rule.toDomain())
     else -> VaultException(toKind(), this)
 }
 
@@ -249,8 +315,17 @@ private fun MobileException.toKind(): VaultErrorKind = when (this) {
     is MobileException.UnknownSlot -> VaultErrorKind.UnknownSlot
     is MobileException.EmptySlot -> VaultErrorKind.EmptySlot
     is MobileException.CodeUnavailable -> VaultErrorKind.CodeUnavailable
+    is MobileException.DestinationExists -> VaultErrorKind.DestinationExists
+    is MobileException.PolicyFailed -> VaultErrorKind.PolicyFailed
+    is MobileException.WrongRecoveryKit -> VaultErrorKind.WrongRecoveryKit
+    is MobileException.SetupAlreadyComplete -> VaultErrorKind.SetupAlreadyComplete
+    is MobileException.SetupNotResumable -> VaultErrorKind.SetupNotResumable
     is MobileException.Internal -> VaultErrorKind.Internal
     is MobileException.RevisionConflict -> VaultErrorKind.RevisionConflict
     is MobileException.IdTaken -> VaultErrorKind.IdTaken
+    is MobileException.ImportUnknownFormat -> VaultErrorKind.ImportUnknownFormat
+    is MobileException.ImportTooLarge -> VaultErrorKind.ImportTooLarge
+    is MobileException.ImportParseFailed -> VaultErrorKind.ImportParseFailed
+    is MobileException.ImportStale -> VaultErrorKind.ImportStale
     is MobileException.Validation -> VaultErrorKind.Validation
 }

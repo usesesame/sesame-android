@@ -35,6 +35,15 @@ class VaultRepository(
         }
     }
 
+    fun createVault(vaultName: String, masterPassword: ByteArray): NewVault {
+        try {
+            ensureDirectory()
+            return engine.createVault(vaultPath, vaultName, masterPassword)
+        } finally {
+            masterPassword.fill(0)
+        }
+    }
+
     fun importFromUri(
         resolver: ContentResolver,
         uri: Uri,

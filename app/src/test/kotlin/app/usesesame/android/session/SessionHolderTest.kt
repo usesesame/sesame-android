@@ -204,4 +204,22 @@ class SessionHolderTest {
         assertLocked { holder.withSession(touch = false) { it.logins() } }
         assertTrue(engine.sessions.single().closed)
     }
+
+    @Test
+    fun adoptingASessionStartedInThisEpochInstallsIt() {
+        val created = engine.createVault("/vault/vault.sesame", "Fictional", "fictional".toByteArray())
+        holder.adopt(created.session, holder.currentEpoch())
+        assertTrue(holder.isUnlocked())
+        assertEquals("Example vault", holder.withSession { it.vaultName() })
+    }
+
+    @Test
+    fun adoptingAfterALockIsRefusedAndClosesTheSession() {
+        val created = engine.createVault("/vault/vault.sesame", "Fictional", "fictional".toByteArray())
+        val started = holder.currentEpoch()
+        holder.lock()
+        assertLocked { holder.adopt(created.session, started) }
+        assertFalse(holder.isUnlocked())
+        assertTrue(engine.createdSessions.single().closed)
+    }
 }

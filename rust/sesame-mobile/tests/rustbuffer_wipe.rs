@@ -13,7 +13,7 @@ mod residue {
     use std::sync::atomic::{AtomicBool, Ordering};
     use std::sync::Arc;
 
-    use crate::common::{one_test_at_a_time, release_unwiped_copy, watched};
+    use crate::common::{one_test_at_a_time, release_unwiped_copy, watched, watched_for_kits};
     use sesame_mobile::fixtures::{
         build_fixture_vault, fixture_login_id, FIXTURE_FIRST_PASSWORD, FIXTURE_FIRST_USERNAME,
         FIXTURE_PASSWORD,
@@ -64,6 +64,21 @@ mod residue {
             key: RustBuffer,
             status: &mut RustCallStatus,
         ) -> RustBuffer;
+        fn uniffi_sesame_mobile_fn_func_create_vault(
+            destination: RustBuffer,
+            vault_name: RustBuffer,
+            master_password: RustBuffer,
+            status: &mut RustCallStatus,
+        ) -> RustBuffer;
+        fn uniffi_sesame_mobile_fn_method_vaultsession_resume_recovery_setup(
+            handle: Handle,
+            status: &mut RustCallStatus,
+        ) -> RustBuffer;
+        fn uniffi_sesame_mobile_fn_method_vaultsession_complete_recovery_setup(
+            handle: Handle,
+            kit: RustBuffer,
+            status: &mut RustCallStatus,
+        );
         fn uniffi_sesame_mobile_fn_method_vaultsession_lock(
             handle: Handle,
             status: &mut RustCallStatus,
@@ -241,6 +256,56 @@ mod residue {
         let encoded = contents_and_free(revealed);
         let length = i32::from_be_bytes(encoded[..4].try_into().expect("length")) as usize;
         Ok(encoded[4..4 + length].to_vec())
+    }
+
+    fn create_through_ffi(
+        path: &str,
+        name: &str,
+        password: &[u8],
+    ) -> Result<(Handle, Vec<u8>), ()> {
+        let mut status = RustCallStatus::default();
+        let created = unsafe {
+            uniffi_sesame_mobile_fn_func_create_vault(
+                lowered_string(path),
+                lowered_string(name),
+                lowered_byte_array(password),
+                &mut status,
+            )
+        };
+        let created = finish(status, created)?;
+        let encoded = contents_and_free(created);
+        let raw = u64::from_be_bytes(encoded[..8].try_into().expect("handle"));
+        let length = i32::from_be_bytes(encoded[8..12].try_into().expect("length")) as usize;
+        Ok((
+            Handle::from_raw_unchecked(raw),
+            encoded[12..12 + length].to_vec(),
+        ))
+    }
+
+    fn resume_through_ffi(handle: &Handle) -> Result<Vec<u8>, ()> {
+        let mut status = RustCallStatus::default();
+        let resumed = unsafe {
+            uniffi_sesame_mobile_fn_method_vaultsession_resume_recovery_setup(
+                cloned(handle),
+                &mut status,
+            )
+        };
+        let resumed = finish(status, resumed)?;
+        let encoded = contents_and_free(resumed);
+        let length = i32::from_be_bytes(encoded[..4].try_into().expect("length")) as usize;
+        Ok(encoded[4..4 + length].to_vec())
+    }
+
+    fn complete_through_ffi(handle: &Handle, kit: &[u8]) -> Result<(), ()> {
+        let mut status = RustCallStatus::default();
+        unsafe {
+            uniffi_sesame_mobile_fn_method_vaultsession_complete_recovery_setup(
+                cloned(handle),
+                lowered_byte_array(kit),
+                &mut status,
+            )
+        };
+        finish(status, ())
     }
 
     fn lock_through_ffi(handle: &Handle) {
@@ -427,6 +492,78 @@ mod residue {
         });
         assert_eq!(result, Err(()));
         assert!(!saw);
+        free_session(handle);
+    }
+
+    const SETUP_NAME: &str = "Fictional phone vault";
+    const POLICY_FAILING_PASSWORD: &[u8] = b"qwerty-fictional-needle-67";
+
+    #[test]
+    fn creating_a_vault_through_the_rustbuffer_path_leaves_no_password_or_kit_in_freed_blocks() {
+        let _serial = one_test_at_a_time();
+        let directory = Directory::new();
+        let vault_path = directory.path_text("vault.sesame");
+        let needles: [&[u8]; 2] = [FIXTURE_PASSWORD.as_bytes(), POLICY_FAILING_PASSWORD];
+
+        let (_, saw) = watched_for_kits(&needles, || {
+            release_unwiped_copy(b"ABCDE-FGHJK-LMNPQ-RSTUV-WXYZ2")
+        });
+        assert!(saw, "the detector must flag an unwiped kit");
+
+        let (result, saw) = watched_for_kits(&needles, || {
+            create_through_ffi(&vault_path, SETUP_NAME, POLICY_FAILING_PASSWORD)
+        });
+        assert!(result.is_err());
+        assert!(!saw, "a refused password was left in a freed block");
+        assert!(!std::path::Path::new(&vault_path).exists());
+
+        let (result, saw) = watched_for_kits(&needles, || {
+            create_through_ffi(&vault_path, SETUP_NAME, FIXTURE_PASSWORD.as_bytes())
+        });
+        let (handle, kit) = result.expect("created");
+        assert_eq!(kit.len(), 29);
+        assert!(
+            !saw,
+            "creating a vault left the password or the kit in a freed block"
+        );
+
+        let (result, saw) = watched_for_kits(&needles, || {
+            create_through_ffi(&vault_path, SETUP_NAME, FIXTURE_PASSWORD.as_bytes())
+        });
+        assert!(result.is_err());
+        assert!(
+            !saw,
+            "a refused destination left the password or a kit in a freed block"
+        );
+
+        let (resumed, saw) = watched_for_kits(&needles, || resume_through_ffi(&handle));
+        let resumed = resumed.expect("resumed");
+        assert_ne!(resumed, kit);
+        assert!(!saw, "resuming left a kit in a freed block");
+
+        let wrong_needles: [&[u8]; 2] = [&kit, &resumed];
+        let (result, saw) = watched(&wrong_needles, || complete_through_ffi(&handle, &kit));
+        assert_eq!(result, Err(()));
+        assert!(!saw, "a stale kit was left in a freed block");
+
+        let (result, saw) = watched(&wrong_needles, || complete_through_ffi(&handle, &resumed));
+        assert_eq!(result, Ok(()));
+        assert!(!saw, "a verified kit was left in a freed block");
+
+        let (result, saw) = watched(&wrong_needles, || complete_through_ffi(&handle, &resumed));
+        assert_eq!(result, Err(()));
+        assert!(
+            !saw,
+            "a kit refused as already complete was left in a freed block"
+        );
+
+        lock_through_ffi(&handle);
+        let (result, saw) = watched(&wrong_needles, || complete_through_ffi(&handle, &resumed));
+        assert_eq!(result, Err(()));
+        assert!(
+            !saw,
+            "a kit refused by a locked session was left in a freed block"
+        );
         free_session(handle);
     }
 }

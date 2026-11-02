@@ -3,6 +3,9 @@ use std::fmt;
 use sesame_core::storage::MAX_ITEM_TAG_LENGTH;
 use sesame_core::VAULT_SIZE_LIMIT_MESSAGE;
 
+use crate::health::PolicyRule;
+use crate::setup::policy_message;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, uniffi::Enum)]
 pub enum ValidationReason {
     Required,
@@ -32,9 +35,20 @@ pub enum MobileError {
     UnknownSlot,
     EmptySlot,
     CodeUnavailable,
+    DestinationExists,
+    PolicyFailed {
+        rule: PolicyRule,
+    },
+    WrongRecoveryKit,
+    SetupAlreadyComplete,
+    SetupNotResumable,
     Internal,
     RevisionConflict,
     IdTaken,
+    ImportUnknownFormat,
+    ImportTooLarge,
+    ImportParseFailed,
+    ImportStale,
     Validation {
         reason: ValidationReason,
         key: String,
@@ -67,9 +81,18 @@ impl fmt::Display for MobileError {
             Self::UnknownSlot => "That item has no such secret field.",
             Self::EmptySlot => "Nothing is saved in that field for this item.",
             Self::CodeUnavailable => "That login has no verification code.",
+            Self::DestinationExists => "A vault already exists in that place.",
+            Self::PolicyFailed { rule } => policy_message(*rule),
+            Self::WrongRecoveryKit => "That recovery kit is not correct.",
+            Self::SetupAlreadyComplete => "This vault has already finished recovery setup.",
+            Self::SetupNotResumable => "This unfinished vault cannot restart setup.",
             Self::Internal => "Sesame hit an internal problem.",
             Self::RevisionConflict => "The item changed since it was opened.",
             Self::IdTaken => "An item with that id already exists.",
+            Self::ImportUnknownFormat => "Choose a supported import type before selecting a file.",
+            Self::ImportTooLarge => "This import file is too large for Sesame to process safely.",
+            Self::ImportParseFailed => "Sesame could not read that export file.",
+            Self::ImportStale => "That import is no longer pending. Choose the export file again.",
             Self::Validation { .. } => "The item did not pass validation.",
         })
     }

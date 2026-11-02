@@ -121,6 +121,7 @@ fun VaultScreen(
     onOpenItem: (ItemSummary) -> Unit = {},
     onOpenGenerator: () -> Unit = {},
     onAdd: () -> Unit = {},
+    onOpenImport: () -> Unit = {},
 ) {
     TabFrame {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -139,7 +140,7 @@ fun VaultScreen(
                 Copy.errorMessage(content.kind),
                 Modifier.padding(vertical = Spacing.s4),
             )
-            is VaultContent.Home -> HomeList(content, onOpenAllItems, onOpenItem)
+            is VaultContent.Home -> HomeList(content, onOpenAllItems, onOpenItem, onOpenImport)
             is VaultContent.Items -> ItemList(content, kind, query.text.isBlank(), onOpenItem)
         }
     }
@@ -150,6 +151,7 @@ private fun HomeList(
     home: VaultContent.Home,
     onOpenAllItems: () -> Unit,
     onOpenItem: (ItemSummary) -> Unit,
+    onOpenImport: () -> Unit,
 ) {
     LazyColumn(modifier = Modifier.fillMaxWidth()) {
         if (home.favourites.isNotEmpty()) {
@@ -170,6 +172,9 @@ private fun HomeList(
                 onClick = onOpenAllItems,
                 modifier = Modifier.padding(top = Spacing.s4),
             )
+        }
+        if (home.favourites.isEmpty() && home.recent.isEmpty()) {
+            item(key = "import") { NavigationRow(label = ImportCopy.EMPTY_VAULT_ACTION, onClick = onOpenImport) }
         }
     }
 }
@@ -270,14 +275,17 @@ fun SettingsScreen(
     onOpenAutofillSettings: () -> Unit,
     onOpenFolders: () -> Unit = {},
     onOpenTrash: () -> Unit = {},
+    onOpenHealth: () -> Unit = {},
+    onOpenImport: () -> Unit = {},
 ) {
     TabFrame(scrolls = true) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             ScreenTitle(Copy.SETTINGS, Modifier.weight(1f))
             TextAction(Copy.LOCK, onLock)
         }
-        Spacer(Modifier.height(Spacing.s3))
-        HorizontalDivider(color = SesameTheme.colors.borderSoft)
+        Spacer(Modifier.height(Spacing.s2))
+        NavigationRow(HealthCopy.TITLE, onOpenHealth)
+        NavigationRow(ImportCopy.OPEN_ACTION, onOpenImport)
         NavigationRow(Copy.FOLDERS, onOpenFolders)
         NavigationRow(Copy.TRASH, onOpenTrash)
         Spacer(Modifier.height(Spacing.s4))
