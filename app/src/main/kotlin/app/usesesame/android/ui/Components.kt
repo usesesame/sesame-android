@@ -3,6 +3,7 @@ package app.usesesame.android.ui
 import android.graphics.drawable.GradientDrawable
 import android.text.Editable
 import android.text.InputType
+import android.text.TextWatcher
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
@@ -299,10 +300,12 @@ fun PasswordField(
     autoFocus: Boolean = true,
     invalid: Boolean = false,
     imeAction: Int = EditorInfo.IME_ACTION_DONE,
+    onChanged: (() -> Unit)? = null,
     onSubmit: () -> Unit = {},
 ) {
     var focused by remember { mutableStateOf(false) }
     val submit by rememberUpdatedState(onSubmit)
+    val changed by rememberUpdatedState(onChanged)
     val colors = SesameTheme.colors
     val style = MaterialTheme.typography.bodyMedium
     val density = LocalDensity.current
@@ -336,6 +339,17 @@ fun PasswordField(
                         val passwordText = LivePasswordText({ text }, ::wipeEditable, { value -> setText(value) })
                         tag = passwordText
                         input.attach(passwordText)
+                        addTextChangedListener(
+                            object : TextWatcher {
+                                override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
+
+                                override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) = Unit
+
+                                override fun afterTextChanged(s: Editable?) {
+                                    if (tag != null) changed?.invoke()
+                                }
+                            },
+                        )
                         input.afterWipe = { context.endAutofillSession() }
                         if (autoFocus) {
                             post {
@@ -363,7 +377,11 @@ fun PasswordField(
                     view.setHintTextColor(colors.textFaint.toArgb())
                     view.highlightColor = colors.accent.copy(alpha = 0.4f).toArgb()
                 },
-                onRelease = { view -> (view.tag as? PasswordText)?.let(input::detach) },
+                onRelease = { view ->
+                    val text = view.tag as? PasswordText
+                    view.tag = null
+                    text?.let(input::detach)
+                },
                 modifier = Modifier.fillMaxWidth(),
             )
         }
