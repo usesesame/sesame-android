@@ -273,6 +273,7 @@ fun SettingsScreen(
     onOpenAutofillSettings: () -> Unit,
     onOpenHealth: () -> Unit = {},
     onOpenImport: () -> Unit = {},
+    onOpenBackups: () -> Unit = {},
 ) {
     TabFrame(scrolls = true) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -282,6 +283,7 @@ fun SettingsScreen(
         Spacer(Modifier.height(Spacing.s2))
         NavigationRow(HealthCopy.TITLE, onOpenHealth)
         NavigationRow(ImportCopy.OPEN_ACTION, onOpenImport)
+        NavigationRow(BackupCopy.OPEN_ACTION, onOpenBackups)
         Spacer(Modifier.height(Spacing.s4))
         SectionLabel(Copy.AUTOFILL)
         Spacer(Modifier.height(Spacing.s1))
