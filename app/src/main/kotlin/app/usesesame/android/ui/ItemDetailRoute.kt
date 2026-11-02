@@ -16,6 +16,9 @@ fun ItemDetailRoute(
     item: ItemSummary,
     onBack: () -> Unit,
     onSelect: (Destination) -> Unit,
+    onEdit: () -> Unit,
+    onHistory: () -> Unit,
+    onMove: () -> Unit,
 ) {
     val app = LocalContext.current.sesame
     val model = remember(item.id) {
@@ -29,7 +32,26 @@ fun ItemDetailRoute(
     }
     val password = rememberPasswordInput()
     val prompt = model.prompt
-    BackHandler { if (prompt != null) model.dismissPrompt() else onBack() }
+    LaunchedEffect(model.deleted) { if (model.deleted) onBack() }
+    BackHandler {
+        when {
+            prompt != null -> model.dismissPrompt()
+            model.confirmingDelete -> model.cancelDelete()
+            else -> onBack()
+        }
+    }
+    val loaded = (model.content as? DetailContent.Loaded)?.detail
+    if (model.confirmingDelete && loaded != null) {
+        ConfirmFrame(
+            title = Copy.deleteTitle(loaded.title),
+            body = Copy.DELETE_BODY,
+            error = model.failure?.let(Copy::errorMessage),
+        ) {
+            PrimaryButton(Copy.DELETE, model::delete, enabled = !model.working)
+            SecondaryButton(Copy.CANCEL, model::cancelDelete, enabled = !model.working)
+        }
+        return
+    }
     if (prompt != null) {
         PasswordScreen(
             title = Copy.PRESENCE_TITLE,
@@ -53,6 +75,9 @@ fun ItemDetailRoute(
                 codeUnavailable = model.codeUnavailable,
                 notice = model.notice,
                 failure = model.failure,
+                tagInput = model.tagInput,
+                tagError = model.tagError,
+                working = model.working,
             ),
             actions = DetailActions(
                 onBack = onBack,
@@ -61,6 +86,13 @@ fun ItemDetailRoute(
                 onCopySecret = { model.copy(it.key, it.label) },
                 onCopyText = model::copyText,
                 onCopyCode = model::copyCode,
+                onEdit = onEdit,
+                onToggleFavourite = model::toggleFavourite,
+                onMove = onMove,
+                onHistory = onHistory,
+                onAddTag = model::addTag,
+                onRemoveTag = model::removeTag,
+                onDelete = model::requestDelete,
             ),
         )
     }

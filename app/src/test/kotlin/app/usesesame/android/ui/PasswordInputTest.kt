@@ -21,6 +21,11 @@ private class FakePasswordText(initial: String) : PasswordText {
         wipes++
         chars = CharArray(0)
     }
+
+    override fun replaceWith(text: CharSequence) {
+        wipes++
+        chars = CharArray(text.length) { text[it] }
+    }
 }
 
 class PasswordInputTest {
@@ -130,5 +135,62 @@ class PasswordInputTest {
         assertEquals(1, older.wipes)
         assertEquals(0, newer.wipes)
         assertArrayEquals("newer".toByteArray(), input.consume())
+    }
+
+    @Test
+    fun aParkedSecretSurvivesTheFieldLeavingAndReturns() {
+        val input = PasswordInput()
+        val first = FakePasswordText("fictional-pass")
+        input.attach(first)
+        input.park()
+        assertEquals(0, first.length)
+        input.detach(first)
+        assertFalse(input.isEmpty)
+        val second = FakePasswordText("")
+        input.attach(second)
+        assertEquals("fictional-pass", String(second.chars))
+        assertArrayEquals("fictional-pass".toByteArray(), input.consume())
+    }
+
+    @Test
+    fun aParkedSecretCanBeConsumedWithoutAField() {
+        val input = PasswordInput()
+        val text = FakePasswordText("fictional-pass")
+        input.attach(text)
+        input.park()
+        input.detach(text)
+        assertArrayEquals("fictional-pass".toByteArray(), input.consume())
+        assertTrue(input.isEmpty)
+    }
+
+    @Test
+    fun parkingAnEmptyFieldParksNothing() {
+        val input = PasswordInput()
+        input.attach(FakePasswordText(""))
+        input.park()
+        assertTrue(input.isEmpty)
+    }
+
+    @Test
+    fun clearWipesAParkedSecret() {
+        val input = PasswordInput()
+        val text = FakePasswordText("fictional-pass")
+        input.attach(text)
+        input.park()
+        input.detach(text)
+        input.clear()
+        assertTrue(input.isEmpty)
+        assertEquals(0, input.consume().size)
+    }
+
+    @Test
+    fun refillWithoutAFieldParksTheBytesAndWipesThemOnAttach() {
+        val input = PasswordInput()
+        val bytes = "fictional-pass".toByteArray()
+        input.refill(bytes)
+        val text = FakePasswordText("")
+        input.attach(text)
+        assertEquals("fictional-pass", String(text.chars))
+        assertTrue(bytes.all { it == 0.toByte() })
     }
 }

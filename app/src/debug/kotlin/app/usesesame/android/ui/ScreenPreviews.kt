@@ -578,3 +578,219 @@ fun ImportDoneDark() {
 fun ImportDoneLarge() {
     PreviewGallery(PreviewScreen.ImportDone, dark = false, fontScale = 2f)
 }
+
+@Preview
+@Composable
+fun KindChooserLight() {
+    PreviewGallery(PreviewScreen.KindChooser, dark = false, fontScale = 1f)
+}
+
+@Preview
+@Composable
+fun KindChooserDark() {
+    PreviewGallery(PreviewScreen.KindChooser, dark = true, fontScale = 1f)
+}
+
+@Preview
+@Composable
+fun KindChooserLarge() {
+    PreviewGallery(PreviewScreen.KindChooser, dark = false, fontScale = 2f)
+}
+
+@Preview
+@Composable
+fun TrashLight() {
+    PreviewGallery(PreviewScreen.Trash, dark = false, fontScale = 1f)
+}
+
+@Preview
+@Composable
+fun TrashDark() {
+    PreviewGallery(PreviewScreen.Trash, dark = true, fontScale = 1f)
+}
+
+@Preview
+@Composable
+fun TrashLarge() {
+    PreviewGallery(PreviewScreen.Trash, dark = false, fontScale = 2f)
+}
+
+@Preview
+@Composable
+fun HistoryLight() {
+    PreviewGallery(PreviewScreen.History, dark = false, fontScale = 1f)
+}
+
+@Preview
+@Composable
+fun HistoryDark() {
+    PreviewGallery(PreviewScreen.History, dark = true, fontScale = 1f)
+}
+
+@Preview
+@Composable
+fun HistoryLarge() {
+    PreviewGallery(PreviewScreen.History, dark = false, fontScale = 2f)
+}
+
+@Preview
+@Composable
+fun HistoryRestoreLight() {
+    PreviewGallery(PreviewScreen.HistoryRestore, dark = false, fontScale = 1f)
+}
+
+@Preview
+@Composable
+fun HistoryRestoreDark() {
+    PreviewGallery(PreviewScreen.HistoryRestore, dark = true, fontScale = 1f)
+}
+
+@Preview
+@Composable
+fun HistoryRestoreLarge() {
+    PreviewGallery(PreviewScreen.HistoryRestore, dark = false, fontScale = 2f)
+}
+
+@Preview
+@Composable
+fun FoldersLight() {
+    PreviewGallery(PreviewScreen.Folders, dark = false, fontScale = 1f)
+}
+
+@Preview
+@Composable
+fun FoldersDark() {
+    PreviewGallery(PreviewScreen.Folders, dark = true, fontScale = 1f)
+}
+
+@Preview
+@Composable
+fun FoldersLarge() {
+    PreviewGallery(PreviewScreen.Folders, dark = false, fontScale = 2f)
+}
+
+@Preview
+@Composable
+fun FoldersRenameLight() {
+    PreviewGallery(PreviewScreen.FoldersRename, dark = false, fontScale = 1f)
+}
+
+@Preview
+@Composable
+fun FoldersRenameDark() {
+    PreviewGallery(PreviewScreen.FoldersRename, dark = true, fontScale = 1f)
+}
+
+@Preview
+@Composable
+fun FoldersRenameLarge() {
+    PreviewGallery(PreviewScreen.FoldersRename, dark = false, fontScale = 2f)
+}
+
+@Preview
+@Composable
+fun FolderDeleteLight() {
+    PreviewGallery(PreviewScreen.FolderDelete, dark = false, fontScale = 1f)
+}
+
+@Preview
+@Composable
+fun FolderDeleteDark() {
+    PreviewGallery(PreviewScreen.FolderDelete, dark = true, fontScale = 1f)
+}
+
+@Preview
+@Composable
+fun FolderDeleteLarge() {
+    PreviewGallery(PreviewScreen.FolderDelete, dark = false, fontScale = 2f)
+}
+
+@Preview
+@Composable
+fun FolderChoiceErrorLight() {
+    PreviewGallery(PreviewScreen.FolderChoiceError, dark = false, fontScale = 1f)
+}
+
+@Preview
+@Composable
+fun FolderChoiceErrorDark() {
+    PreviewGallery(PreviewScreen.FolderChoiceError, dark = true, fontScale = 1f)
+}
+
+@Preview
+@Composable
+fun FolderChoiceErrorLarge() {
+    PreviewGallery(PreviewScreen.FolderChoiceError, dark = false, fontScale = 2f)
+}
+
+@Preview
+@Composable
+fun EditorLoginNewLight() {
+    PreviewGallery(PreviewScreen.EditorLoginNew, dark = false, fontScale = 1f)
+}
+
+@Preview
+@Composable
+fun EditorLoginNewDark() {
+    PreviewGallery(PreviewScreen.EditorLoginNew, dark = true, fontScale = 1f)
+}
+
+@Preview
+@Composable
+fun EditorLoginNewLarge() {
+    PreviewGallery(PreviewScreen.EditorLoginNew, dark = false, fontScale = 2f)
+}
+
+@Preview
+@Composable
+fun EditorCardEditLight() {
+    PreviewGallery(PreviewScreen.EditorCardEdit, dark = false, fontScale = 1f)
+}
+
+@Preview
+@Composable
+fun EditorCardEditDark() {
+    PreviewGallery(PreviewScreen.EditorCardEdit, dark = true, fontScale = 1f)
+}
+
+@Preview
+@Composable
+fun EditorCardEditLarge() {
+    PreviewGallery(PreviewScreen.EditorCardEdit, dark = false, fontScale = 2f)
+}
+
+@Preview
+@Composable
+fun EditorCustomNewLight() {
+    PreviewGallery(PreviewScreen.EditorCustomNew, dark = false, fontScale = 1f)
+}
+
+@Preview
+@Composable
+fun EditorCustomNewDark() {
+    PreviewGallery(PreviewScreen.EditorCustomNew, dark = true, fontScale = 1f)
+}
+
+@Preview
+@Composable
+fun EditorCustomNewLarge() {
+    PreviewGallery(PreviewScreen.EditorCustomNew, dark = false, fontScale = 2f)
+}
+
+@Preview
+@Composable
+fun EditorDiscardLight() {
+    PreviewGallery(PreviewScreen.EditorDiscard, dark = false, fontScale = 1f)
+}
+
+@Preview
+@Composable
+fun EditorDiscardDark() {
+    PreviewGallery(PreviewScreen.EditorDiscard, dark = true, fontScale = 1f)
+}
+
+@Preview
+@Composable
+fun EditorDiscardLarge() {
+    PreviewGallery(PreviewScreen.EditorDiscard, dark = false, fontScale = 2f)
+}

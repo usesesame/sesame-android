@@ -52,6 +52,10 @@ class VaultViewModel(
         if (content is VaultContent.Loading) request()
     }
 
+    fun refresh() {
+        if (content !is VaultContent.Loading) request()
+    }
+
     fun queryEdited() {
         if (query.text.isBlank()) {
             request()

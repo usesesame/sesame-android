@@ -6,6 +6,7 @@ import app.usesesame.android.generator.Separator
 import app.usesesame.android.generator.Strength
 import app.usesesame.android.vault.ItemKind
 import app.usesesame.android.vault.PolicyRule
+import app.usesesame.android.vault.ValidationReason
 import app.usesesame.android.vault.VaultErrorKind
 
 object Copy {
@@ -74,7 +75,7 @@ object Copy {
     const val DETAILS = "Details"
     const val NOTES = "Notes"
     const val LEGACY_DATA = "Legacy data"
-    const val COLLECTION = "Collection"
+    const val COLLECTION = "Folder"
     const val LOADING = "Loading"
     const val PRESENCE_TITLE = "Confirm it is you"
     const val PRESENCE_CONFIRM = "Continue"
@@ -126,6 +127,127 @@ object Copy {
     const val GENERATOR_NUMBER_HINT = "Adds one digit to a random word."
     const val GENERATOR_FAILED = "Sesame could not generate a value. Try again."
     const val GENERATOR_VALUE = "Generated value"
+    const val ADD = "Add"
+    const val ADD_ITEM_TITLE = "Add an item"
+    const val EDIT = "Edit"
+    const val SAVE = "Save"
+    const val SAVING = "Saving"
+    const val DISCARD = "Discard"
+    const val KEEP_EDITING = "Keep editing"
+    const val DISCARD_TITLE = "Save your changes?"
+    const val DISCARD_BODY = "This item has changes that are not saved."
+    const val EDITOR_CONFLICT =
+        "This item was changed somewhere else. Sesame loaded the latest version, so make your changes again."
+    const val SECRET_STORED_HINT = "A saved value stays as it is unless you type a new one."
+    const val SECRET_REMOVE = "Remove it"
+    const val SECRET_REMOVED_HINT = "The saved value is removed when you save."
+    const val SECRET_KEEP = "Keep it"
+    const val GENERATE = "Generate"
+    const val GENERATED_NOTICE = "A generated password is filled in."
+    const val FIELD_TITLE = "Name"
+    const val FIELD_TAGS = "Tags"
+    const val FIELD_TAGS_HINT = "Optional. Separate tags with commas."
+    const val FIELD_FOLDER = "Folder"
+    const val NO_FOLDER = "Unfiled"
+    const val FIELD_NOTES = "Notes"
+    const val FIELD_WEBSITE = "Website"
+    const val FIELD_WEBSITE_HINT = "Used to match this login when filling. A leading www counts as the same site."
+    const val FIELD_MORE_WEBSITES = "Additional websites"
+    const val FIELD_MORE_WEBSITES_HINT = "One http or https address per line. Sesame does not fill across origins."
+    const val FIELD_USERNAME = "Username"
+    const val FIELD_USERNAME_HINT = "What the site calls a sign-in name, if it is not your email"
+    const val FIELD_EMAIL = "Email"
+    const val FIELD_EMAIL_HINT = "Only if the site asks for this separately from a username"
+    const val FIELD_PASSWORD = "Password"
+    const val FIELD_TOTP = "2FA secret"
+    const val FIELD_TOTP_HINT = "Paste the base32 secret or the full otpauth:// link."
+    const val SECTION_RECOVERY = "Account recovery"
+    const val FIELD_NO_RECOVERY = "This site has no separate recovery options"
+    const val FIELD_NO_RECOVERY_HINT = "Use this when there are no backup codes, recovery email, or recovery phone."
+    const val FIELD_BACKUP_CODES = "Backup codes"
+    const val FIELD_BACKUP_CODES_HINT = "One code per line."
+    const val FIELD_RECOVERY_EMAIL = "Recovery email"
+    const val FIELD_RECOVERY_PHONE = "Recovery phone"
+    const val FIELD_CARDHOLDER = "Cardholder name"
+    const val FIELD_CARD_NUMBER = "Card number"
+    const val FIELD_EXPIRY_MONTH = "Expiry month"
+    const val FIELD_EXPIRY_MONTH_HINT = "MM"
+    const val FIELD_EXPIRY_YEAR = "Expiry year"
+    const val FIELD_EXPIRY_YEAR_HINT = "YYYY"
+    const val FIELD_SECURITY_CODE = "Security code"
+    const val FIELD_NETWORK = "Network"
+    const val FIELD_LABEL = "Label"
+    const val FIELD_FULL_NAME = "Full name"
+    const val FIELD_PHONE = "Phone"
+    const val SECTION_ADDRESS = "Address"
+    const val FIELD_ADDRESS_1 = "Address line 1"
+    const val FIELD_ADDRESS_2 = "Address line 2"
+    const val FIELD_CITY = "City"
+    const val FIELD_REGION = "Region"
+    const val FIELD_REGION_HINT = "State or province"
+    const val FIELD_POSTAL_CODE = "Postal code"
+    const val FIELD_COUNTRY = "Country"
+    const val FIELD_NOTE_TITLE = "Title"
+    const val FIELD_NOTE_CONTENT = "Content"
+    const val FIELD_NOTE_LOCK = "Ask for my master password to open this note"
+    const val FIELD_NOTE_LOCKED_HINT =
+        "To remove the lock, use Remove the lock on the note's page in the desktop app."
+    const val FIELD_SSID = "Network name (SSID)"
+    const val FIELD_SECURITY_TYPE = "Security type"
+    const val FIELD_SECURITY_TYPE_HINT = "Such as WPA2 or WPA3"
+    const val FIELD_KEY_TYPE = "Key type"
+    const val FIELD_KEY_TYPE_HINT = "Such as ed25519"
+    const val FIELD_PRIVATE_KEY = "Private key"
+    const val FIELD_PUBLIC_KEY = "Public key"
+    const val FIELD_PASSPHRASE = "Passphrase"
+    const val FIELD_PRODUCT = "Product"
+    const val FIELD_LICENCE_KEY = "Licence key"
+    const val FIELD_PURCHASED_FROM = "Purchased from"
+    const val FIELD_PURCHASE_DATE = "Purchase date"
+    const val FIELD_DOCUMENT_TYPE = "Document type"
+    const val FIELD_DOCUMENT_TYPE_HINT = "Such as Passport"
+    const val FIELD_DOCUMENT_NUMBER = "Document number"
+    const val FIELD_ISSUER = "Issuing authority"
+    const val FIELD_ISSUE_DATE = "Issue date"
+    const val FIELD_EXPIRY_DATE = "Expiry date"
+    const val SECTION_FIELDS = "Fields"
+    const val SECTION_FIELDS_HINT =
+        "Your own labelled values. A secret field stays masked until you reveal it, like a password."
+    const val FIELD_CUSTOM_LABEL = "Label"
+    const val FIELD_CUSTOM_VALUE = "Value"
+    const val FIELD_CUSTOM_KIND = "Kind"
+    const val CUSTOM_KIND_TEXT = "Text"
+    const val CUSTOM_KIND_SECRET = "Secret"
+    const val CUSTOM_KIND_DATE = "Date"
+    const val CUSTOM_DATE_HINT = "Such as 2026-10-28"
+    const val ADD_FIELD = "Add field"
+    const val REMOVE_FIELD = "Remove field"
+    const val FAVOURITE_ADD = "Add to favourites"
+    const val FAVOURITE_REMOVE = "Remove from favourites"
+    const val TAGS = "Tags"
+    const val ADD_TAG = "Add a tag"
+    const val REMOVE = "Remove"
+    const val MOVE_TO_FOLDER = "Move to folder"
+    const val CURRENT = "Current"
+    const val NO_FOLDERS = "You have no folders yet. Create one in Settings."
+    const val HISTORY = "History"
+    const val HISTORY_EMPTY = "No saved versions yet. Editing an item keeps its earlier version here for 30 days."
+    const val HISTORY_NO_CHANGE = "No field changed"
+    const val RESTORE = "Restore"
+    const val RESTORE_VERSION_TITLE = "Restore this version?"
+    const val RESTORE_VERSION_BODY = "Your current version is kept in History, so you can undo this."
+    const val RESTORE_VERSION = "Restore this version"
+    const val DELETE = "Delete"
+    const val DELETE_BODY = "It moves to Trash and stays there for 30 days. You can restore it from Settings."
+    const val TRASH = "Trash"
+    const val TRASH_BODY = "Deleted items stay here for 30 days, then Sesame removes them for good."
+    const val TRASH_EMPTY = "Trash is empty."
+    const val FOLDERS = "Folders"
+    const val FOLDERS_EMPTY = "No folders yet."
+    const val FOLDER_NAME = "Folder name"
+    const val FOLDER_CREATE = "Create"
+    const val FOLDER_RENAME = "Rename"
+    const val FOLDER_DELETE_BODY = "Items in this folder move out of it. The items stay in your vault."
 
     fun setupProblem(problem: SetupProblem): String = when (problem) {
         is SetupProblem.Vault -> errorMessage(problem.kind)
@@ -196,7 +318,7 @@ object Copy {
         "email" -> "Email"
         "password" -> "Password"
         "url" -> "Website"
-        "urls" -> "More websites"
+        "urls" -> "Additional websites"
         "recoveryEmail" -> "Recovery email"
         "recoveryPhone" -> "Recovery phone"
         "recoveryNotApplicable" -> "Recovery"
@@ -270,6 +392,85 @@ object Copy {
         ItemKind.SoftwareLicense -> "Licences"
         ItemKind.Document -> "Documents"
         ItemKind.CustomRecord -> "Custom records"
+    }
+
+    fun newItemTitle(kind: ItemKind) = "New ${kindNoun(kind)}"
+
+    fun editItemTitle(kind: ItemKind) = "Edit ${kindNoun(kind)}"
+
+    private fun kindNoun(kind: ItemKind): String = when (kind) {
+        ItemKind.Login -> "login"
+        ItemKind.Card -> "card"
+        ItemKind.SecureNote -> "note"
+        ItemKind.Identity -> "identity"
+        ItemKind.WifiNetwork -> "Wi-Fi network"
+        ItemKind.SshKey -> "SSH key"
+        ItemKind.SoftwareLicense -> "licence"
+        ItemKind.Document -> "document"
+        ItemKind.CustomRecord -> "custom record"
+    }
+
+    fun titleFieldLabel(kind: ItemKind): String = when (kind) {
+        ItemKind.Login -> "Login name"
+        ItemKind.SecureNote -> FIELD_NOTE_TITLE
+        ItemKind.Identity -> FIELD_LABEL
+        else -> FIELD_TITLE
+    }
+
+    fun customFieldRowLabel(position: Int, part: String) = "Field $position $part"
+
+    fun customKindLabel(kind: String): String = when (kind) {
+        "secret" -> CUSTOM_KIND_SECRET
+        "date" -> CUSTOM_KIND_DATE
+        else -> CUSTOM_KIND_TEXT
+    }
+
+    fun validationMessage(reason: ValidationReason, key: String, label: String): String = when {
+        key == "totp" && reason == ValidationReason.Invalid ->
+            "The two-factor secret is not valid. Paste a base32 secret or an otpauth:// link."
+        key == "url" && reason == ValidationReason.Invalid -> "Enter a valid http or https website address."
+        key == "urls" && reason == ValidationReason.Invalid -> "Each website address must use http or https."
+        reason == ValidationReason.Required -> "Enter a value for $label."
+        reason == ValidationReason.TooLong -> "$label is too long."
+        reason == ValidationReason.TooMany -> "$label has too many entries."
+        reason == ValidationReason.Invalid -> "$label is not valid."
+        reason == ValidationReason.Duplicate -> "$label is already used."
+        reason == ValidationReason.FolderMissing -> "That folder no longer exists."
+        reason == ValidationReason.KindMismatch -> "This item is a different kind now. Open it again to edit."
+        reason == ValidationReason.VaultFull -> "This vault is full, so Sesame cannot save more."
+        else -> "$label has something Sesame does not accept."
+    }
+
+    fun errorLabel(key: String): String = when (key) {
+        "fields" -> "One of the fields"
+        "secrets" -> "One of the secret fields"
+        else -> "This item"
+    }
+
+    fun secretStoredHint(removed: Boolean) = if (removed) SECRET_REMOVED_HINT else SECRET_STORED_HINT
+
+    fun removeTagAction(tag: String) = "Remove tag $tag"
+
+    fun deleteTitle(title: String) = "Delete $title?"
+
+    fun deletedAt(time: String) = "Deleted $time"
+
+    fun restoredNotice(title: String) = "Restored $title."
+
+    fun folderDeleteTitle(name: String) = "Delete $name?"
+
+    fun renameFolderAction(name: String) = "Rename $name"
+
+    fun deleteFolderAction(name: String) = "Delete $name"
+
+    fun historyChange(changed: List<String>): String {
+        if (changed.isEmpty()) return HISTORY_NO_CHANGE
+        val words = changed.map { it.replaceFirstChar { first -> first.uppercase() } }
+        return when (words.size) {
+            1 -> "${words[0]} changed"
+            2 -> "${words[0]} and ${words[1].replaceFirstChar { it.lowercase() }} changed"
+            else -> "${words[0]}, ${words[1].replaceFirstChar { it.lowercase() }} and ${words.size - 2} more changed"
+        }
     }
 
     fun errorMessage(kind: VaultErrorKind): String = when (kind) {

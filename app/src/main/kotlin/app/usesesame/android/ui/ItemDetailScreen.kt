@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -39,6 +40,13 @@ class DetailActions(
     val onCopySecret: (DetailRow.Secret) -> Unit,
     val onCopyText: (label: String, value: String) -> Unit,
     val onCopyCode: () -> Unit,
+    val onEdit: () -> Unit = {},
+    val onToggleFavourite: () -> Unit = {},
+    val onMove: () -> Unit = {},
+    val onHistory: () -> Unit = {},
+    val onAddTag: () -> Unit = {},
+    val onRemoveTag: (String) -> Unit = {},
+    val onDelete: () -> Unit = {},
 )
 
 class DetailUi(
@@ -48,12 +56,22 @@ class DetailUi(
     val codeUnavailable: Boolean,
     val notice: String?,
     val failure: VaultErrorKind?,
+    val tagInput: TextFieldState = TextFieldState(),
+    val tagError: String? = null,
+    val working: Boolean = false,
 )
 
 @Composable
 fun ItemDetailScreen(ui: DetailUi, actions: DetailActions) {
     TabFrame(scrolls = true) {
-        TextAction(Copy.BACK, actions.onBack)
+        val loaded = ui.content as? DetailContent.Loaded
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            TextAction(Copy.BACK, actions.onBack)
+            Spacer(Modifier.weight(1f))
+            if (loaded != null && loaded.detail.kind in editableKinds) {
+                TextAction(Copy.EDIT, actions.onEdit, enabled = !ui.working)
+            }
+        }
         when (val content = ui.content) {
             DetailContent.Loading -> MetaText(Copy.LOADING, Modifier.padding(vertical = Spacing.s4))
             is DetailContent.Failed -> ErrorText(
@@ -76,9 +94,11 @@ private fun LoadedDetail(content: DetailContent.Loaded, ui: DetailUi, actions: D
     val layout = content.layout
     ScreenTitle(detail.title)
     MetaText(Copy.kindLabel(detail.kind), Modifier.padding(top = Spacing.s1))
-    if (detail.tags.isNotEmpty()) {
-        MetaText(detail.tags.joinToString(", "), Modifier.padding(top = Spacing.s1))
-    }
+    TextAction(
+        if (detail.favourite) Copy.FAVOURITE_REMOVE else Copy.FAVOURITE_ADD,
+        actions.onToggleFavourite,
+        enabled = !ui.working,
+    )
     ErrorText(ui.failure?.let(Copy::errorMessage), Modifier.padding(top = Spacing.s2))
     ui.notice?.let {
         Text(
@@ -94,7 +114,7 @@ private fun LoadedDetail(content: DetailContent.Loaded, ui: DetailUi, actions: D
     HorizontalDivider(color = SesameTheme.colors.borderSoft)
     if (detail.hasTotp) CodeRowView(ui.code, ui.codeUnavailable, actions.onCopyCode)
     layout.rows.forEach { RowView(it, ui.revealed[it.key], actions) }
-    detail.folderName?.let { RowView(DetailRow.Plain("folder", Copy.COLLECTION, it), null, actions) }
+    ValueRow(Copy.COLLECTION, detail.folderName ?: Copy.NO_FOLDER, actions.onMove)
     layout.blocks.forEach { BlockView(it, ui.revealed[it.key], actions) }
     layout.notes?.let { notes ->
         SectionLabel(Copy.NOTES, Modifier.padding(top = Spacing.s5, bottom = Spacing.s2))
@@ -104,7 +124,36 @@ private fun LoadedDetail(content: DetailContent.Loaded, ui: DetailUi, actions: D
         SectionLabel(Copy.LEGACY_DATA, Modifier.padding(top = Spacing.s5))
         layout.legacy.forEach { RowView(it, ui.revealed[it.key], actions) }
     }
+    TagsSection(detail.tags, ui, actions)
+    NavigationRow(Copy.HISTORY, actions.onHistory, Modifier.padding(top = Spacing.s4))
+    TextAction(Copy.DELETE, actions.onDelete, enabled = !ui.working, destructive = true)
 }
+
+@Composable
+private fun TagsSection(tags: List<String>, ui: DetailUi, actions: DetailActions) {
+    SectionLabel(Copy.TAGS, Modifier.padding(top = Spacing.s5, bottom = Spacing.s1))
+    HorizontalDivider(color = SesameTheme.colors.borderSoft)
+    tags.forEach { tag ->
+        Column(modifier = Modifier.fillMaxWidth()) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                BodyText(tag, Modifier.weight(1f))
+                TextAction(
+                    Copy.REMOVE,
+                    { actions.onRemoveTag(tag) },
+                    Modifier.semantics { contentDescription = Copy.removeTagAction(tag) },
+                    enabled = !ui.working,
+                )
+            }
+            HorizontalDivider(color = SesameTheme.colors.borderSoft)
+        }
+    }
+    Spacer(Modifier.height(Spacing.s3))
+    TextInputField(ui.tagInput, Copy.ADD_TAG, error = ui.tagError, maxLength = MAX_TAG_LENGTH)
+    Spacer(Modifier.height(Spacing.s2))
+    SecondaryButton(Copy.ADD, actions.onAddTag, enabled = !ui.working)
+}
+
+const val MAX_TAG_LENGTH = 50
 
 @Composable
 private fun monoStyle(): TextStyle =
