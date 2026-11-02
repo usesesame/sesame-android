@@ -41,9 +41,13 @@ import app.usesesame.android.ui.GeneratorViewModel
 import app.usesesame.android.ui.ImportIntroScreen
 import app.usesesame.android.ui.HealthRoute
 import app.usesesame.android.ui.ItemDetailRoute
+import app.usesesame.android.ui.KitFile
 import app.usesesame.android.ui.MainFrame
 import app.usesesame.android.ui.PasswordScreen
 import app.usesesame.android.ui.SettingsScreen
+import app.usesesame.android.ui.SetupCheckingScreen
+import app.usesesame.android.ui.SetupRoute
+import app.usesesame.android.ui.SetupViewModel
 import app.usesesame.android.ui.VaultScreen
 import app.usesesame.android.ui.VaultViewModel
 import app.usesesame.android.ui.applySecureWindow
@@ -56,6 +60,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.io.IOException
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -102,6 +107,11 @@ private fun MainRoot() {
     var error by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
     val password = rememberPasswordInput()
+    val setup: SetupViewModel = viewModel(
+        factory = viewModelFactory {
+            initializer { SetupViewModel(app.repository, app.sessions, HandlerSearchScheduler()) }
+        },
+    )
 
     fun refreshStatus() {
         unlocked = app.sessions.isUnlocked()
@@ -119,6 +129,10 @@ private fun MainRoot() {
         onDispose { remove() }
     }
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { refreshStatus() }
+    LaunchedEffect(setup.step) { refreshStatus() }
+    LaunchedEffect(unlocked, setup.step) {
+        if (unlocked && setup.step == null) setup.inspect()
+    }
 
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
@@ -127,6 +141,17 @@ private fun MainRoot() {
             password.clear()
         }
     }
+
+    val kitSaver = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument(KitFile.MIME_TYPE),
+    ) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        setup.saveKit { bytes ->
+            val stream = context.contentResolver.openOutputStream(uri, "wt") ?: throw IOException()
+            stream.use { it.write(bytes) }
+        }
+    }
+    BackHandler(enabled = setup.step != null) { setup.back() }
 
     fun unlock(bytes: ByteArray) {
         scope.launch {
@@ -143,6 +168,10 @@ private fun MainRoot() {
     }
 
     when {
+        setup.step != null -> SetupRoute(setup, onSaveKit = { kitSaver.launch(KitFile.NAME) })
+
+        unlocked && !setup.inspected -> SetupCheckingScreen()
+
         unlocked -> UnlockedRoot(
             destination = destination,
             onSelect = {
@@ -168,6 +197,10 @@ private fun MainRoot() {
         !hasVault && pickedFile == null -> ImportIntroScreen(
             error = error,
             onChooseFile = { picker.launch(arrayOf("*/*")) },
+            onCreate = {
+                error = null
+                setup.start()
+            },
         )
 
         !hasVault -> PasswordScreen(

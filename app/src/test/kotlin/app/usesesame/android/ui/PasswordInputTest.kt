@@ -36,6 +36,17 @@ class PasswordInputTest {
     }
 
     @Test
+    fun copyBytesReturnsTheTextAndLeavesTheFieldFilled() {
+        val input = PasswordInput()
+        val text = FakePasswordText("päss€")
+        input.attach(text)
+        assertArrayEquals("päss€".toByteArray(Charsets.UTF_8), input.copyBytes())
+        assertFalse(input.isEmpty)
+        assertEquals(0, text.wipes)
+        assertEquals(0, PasswordInput().copyBytes().size)
+    }
+
+    @Test
     fun consumeTwiceReturnsNothingTheSecondTime() {
         val input = PasswordInput()
         input.attach(FakePasswordText("fictional"))

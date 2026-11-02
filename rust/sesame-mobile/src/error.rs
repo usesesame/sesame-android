@@ -3,6 +3,9 @@ use std::fmt;
 use sesame_core::storage::MAX_ITEM_TAG_LENGTH;
 use sesame_core::VAULT_SIZE_LIMIT_MESSAGE;
 
+use crate::health::PolicyRule;
+use crate::setup::policy_message;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, uniffi::Enum)]
 pub enum ValidationReason {
     Required,
@@ -32,6 +35,13 @@ pub enum MobileError {
     UnknownSlot,
     EmptySlot,
     CodeUnavailable,
+    DestinationExists,
+    PolicyFailed {
+        rule: PolicyRule,
+    },
+    WrongRecoveryKit,
+    SetupAlreadyComplete,
+    SetupNotResumable,
     Internal,
     RevisionConflict,
     IdTaken,
@@ -67,6 +77,11 @@ impl fmt::Display for MobileError {
             Self::UnknownSlot => "That item has no such secret field.",
             Self::EmptySlot => "Nothing is saved in that field for this item.",
             Self::CodeUnavailable => "That login has no verification code.",
+            Self::DestinationExists => "A vault already exists in that place.",
+            Self::PolicyFailed { rule } => policy_message(*rule),
+            Self::WrongRecoveryKit => "That recovery kit is not correct.",
+            Self::SetupAlreadyComplete => "This vault has already finished recovery setup.",
+            Self::SetupNotResumable => "This unfinished vault cannot restart setup.",
             Self::Internal => "Sesame hit an internal problem.",
             Self::RevisionConflict => "The item changed since it was opened.",
             Self::IdTaken => "An item with that id already exists.",

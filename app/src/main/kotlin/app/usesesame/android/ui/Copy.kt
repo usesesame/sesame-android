@@ -5,6 +5,7 @@ import app.usesesame.android.autofill.RefusalReason
 import app.usesesame.android.generator.Separator
 import app.usesesame.android.generator.Strength
 import app.usesesame.android.vault.ItemKind
+import app.usesesame.android.vault.PolicyRule
 import app.usesesame.android.vault.VaultErrorKind
 
 object Copy {
@@ -16,6 +17,47 @@ object Copy {
     const val IMPORT_PASSWORD_BODY = "Enter the master password for the vault file you chose."
     const val IMPORT_CONFIRM = "Import"
     const val IMPORT_CHOOSE_ANOTHER = "Choose another file"
+    const val CREATE_VAULT = "Create a new vault"
+    const val CREATE_TITLE = "Create your vault"
+    const val CREATE_BODY =
+        "Choose a master password. You will get a one-time recovery kit to write down."
+    const val CREATE_HINT = "Use at least 12 characters. A memorable passphrase is usually best."
+    const val VAULT_NAME = "Vault name"
+    const val DEFAULT_VAULT_NAME = "My Sesame vault"
+    const val CONFIRM_MASTER_PASSWORD = "Confirm master password"
+    const val CREATE_ACTION = "Create vault"
+    const val KIT_TITLE = "Write this down"
+    const val KIT_BODY =
+        "You need this kit if you forget your master password. Sesame will not show it again."
+    const val KIT_DESCRIPTION =
+        "Recovery kit, five groups of five characters. It is drawn on the screen and not read aloud."
+    const val KIT_READABLE = "Let my screen reader read the kit"
+    const val KIT_READABLE_OFF = "Stop letting my screen reader read the kit"
+    const val KIT_READABLE_NOTE =
+        "Apps with accessibility access can read the kit while this is on."
+    const val KIT_SAVE = "Save as file"
+    const val KIT_SAVED = "Saved the file. Move it somewhere Sesame cannot reach."
+    const val KIT_NOT_IN_VAULT = "Do not save the kit in this vault."
+    const val KIT_CONTINUE = "Continue"
+    const val VERIFY_TITLE = "Verify your kit"
+    const val VERIFY_BODY = "Enter the groups Sesame asks for to prove you saved the kit."
+    const val VERIFY_ACTION = "Verify"
+    const val VERIFY_SHOW_KIT = "Show my kit again"
+    const val DONE_TITLE = "Your vault is ready"
+    const val DONE_BODY = "Setup is finished. Your new vault is empty."
+    const val DONE_ACTION = "Open my vault"
+    const val STUCK_TITLE = "This vault is not finished"
+    const val STUCK_BODY =
+        "Sesame cannot show a new recovery kit for this vault. Lock it and restore a backup instead."
+    const val RETRY = "Try again"
+    const val SETUP_PASSWORDS_DIFFER = "Those master passwords do not match."
+    const val SETUP_GROUPS_DIFFER = "One or more groups do not match. Check your written kit and try again."
+    const val SETUP_GROUPS_STILL_DIFFER =
+        "These groups still do not match. Look at your written kit again before trying once more."
+    const val SETUP_SAVE_FAILED =
+        "Sesame could not save the recovery kit to a file. Try again, or write it down instead."
+    const val SETUP_NAME_INVALID = "Choose a vault name of 1 to 64 characters without line breaks."
+    const val SETUP_CHECKING = "Checking your vault"
     const val UNLOCK_TITLE = "Unlock your vault"
     const val UNLOCK = "Unlock"
     const val MASTER_PASSWORD = "Master password"
@@ -84,6 +126,31 @@ object Copy {
     const val GENERATOR_NUMBER_HINT = "Adds one digit to a random word."
     const val GENERATOR_FAILED = "Sesame could not generate a value. Try again."
     const val GENERATOR_VALUE = "Generated value"
+
+    fun setupProblem(problem: SetupProblem): String = when (problem) {
+        is SetupProblem.Vault -> errorMessage(problem.kind)
+        is SetupProblem.Policy -> policyMessage(problem.rule)
+        SetupProblem.NameInvalid -> SETUP_NAME_INVALID
+        SetupProblem.PasswordsDiffer -> SETUP_PASSWORDS_DIFFER
+        SetupProblem.GroupsDiffer -> SETUP_GROUPS_DIFFER
+        SetupProblem.GroupsStillDiffer -> SETUP_GROUPS_STILL_DIFFER
+        SetupProblem.SaveFailed -> SETUP_SAVE_FAILED
+    }
+
+    fun kitSpelled(kit: ByteArray): String =
+        String(kit, Charsets.US_ASCII).split('-').mapIndexed { index, group ->
+            "${kitGroup(index + 1)}: ${group.map { it.toString() }.joinToString(", ")}"
+        }.joinToString(". ")
+
+    fun kitGroup(number: Int) = "Group $number"
+
+    fun policyMessage(rule: PolicyRule): String = when (rule) {
+        PolicyRule.TooShort -> "Use a master password with at least 12 characters."
+        PolicyRule.KnownPattern ->
+            "That master password follows a pattern attackers try first. Choose another one, or use a generated passphrase."
+        PolicyRule.TooWeak ->
+            "That master password is too easy to guess. Add more words or characters, or use a generated passphrase."
+    }
 
     fun generatorCopied(seconds: Int) =
         "Copied. It clears from the clipboard after $seconds seconds if nothing else was copied."
@@ -220,6 +287,12 @@ object Copy {
         VaultErrorKind.WrongKind, VaultErrorKind.UnknownSlot -> "Sesame cannot show that field."
         VaultErrorKind.EmptySlot -> "Nothing is saved in that field."
         VaultErrorKind.CodeUnavailable -> CODE_UNAVAILABLE
+        VaultErrorKind.DestinationExists -> "A vault already exists on this phone."
+        VaultErrorKind.PolicyFailed -> "That master password does not meet the rules."
+        VaultErrorKind.WrongRecoveryKit -> "That recovery kit is not correct."
+        VaultErrorKind.SetupAlreadyComplete -> "This vault has already finished recovery setup."
+        VaultErrorKind.SetupNotResumable ->
+            "This unfinished vault already holds data, so Sesame cannot restart its setup."
         VaultErrorKind.Internal -> "Something went wrong inside Sesame."
         VaultErrorKind.RevisionConflict -> "This item changed after you opened it. Open it again to edit."
         VaultErrorKind.IdTaken -> "An item with that id already exists."

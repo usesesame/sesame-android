@@ -20,6 +20,7 @@ mod presence;
 mod records;
 mod search;
 mod session;
+mod setup;
 mod site;
 mod target;
 #[cfg(test)]
@@ -46,6 +47,7 @@ pub use health::{
 pub use import::{import_vault, ImportedVault};
 pub use search::{Home, ItemKind, ItemSummary};
 pub use session::{LoginSummary, ReleasedLogin, VaultSession};
+pub use setup::{create_vault, NewVault};
 pub use target::FillTarget;
 pub use versions::{HistoryEntry, VersionOperation};
 pub use write::TrashEntry;
