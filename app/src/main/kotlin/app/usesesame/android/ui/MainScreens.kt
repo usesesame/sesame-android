@@ -277,6 +277,7 @@ fun SettingsScreen(
     onOpenTrash: () -> Unit = {},
     onOpenHealth: () -> Unit = {},
     onOpenImport: () -> Unit = {},
+    onOpenPasswordChange: () -> Unit = {},
 ) {
     TabFrame(scrolls = true) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -288,6 +289,7 @@ fun SettingsScreen(
         NavigationRow(ImportCopy.OPEN_ACTION, onOpenImport)
         NavigationRow(Copy.FOLDERS, onOpenFolders)
         NavigationRow(Copy.TRASH, onOpenTrash)
+        NavigationRow(PasswordChangeCopy.TITLE, onOpenPasswordChange)
         Spacer(Modifier.height(Spacing.s4))
         SectionLabel(Copy.AUTOFILL)
         Spacer(Modifier.height(Spacing.s1))
