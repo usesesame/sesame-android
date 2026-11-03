@@ -59,7 +59,7 @@ class PasswordChangeViewModel(
         private set
     var confirmGroups by mutableStateOf<List<Int>>(emptyList())
         private set
-    var safetyCopiesRemaining by mutableStateOf(0u)
+    var safetyCopiesRemaining by mutableStateOf<UInt?>(0u)
         private set
 
     var recoveryUnlockFlow by mutableStateOf(false)

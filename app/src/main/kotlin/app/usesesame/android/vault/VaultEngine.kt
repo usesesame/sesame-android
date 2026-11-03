@@ -152,7 +152,7 @@ data class ImportedVault(
 
 class ChangedMasterPassword(
     val recoveryKit: ByteArray,
-    val safetyCopiesRemaining: UInt,
+    val safetyCopiesRemaining: UInt?,
 )
 
 class NewVault(

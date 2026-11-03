@@ -419,6 +419,18 @@ class PasswordChangeViewModelTest {
     }
 
     @Test
+    fun unknownSafetyCopyStatusShowsAWarning() {
+        session().safetyCopiesRemaining = null
+        reachConfirm()
+        confirmCorrectly()
+        assertNull(model.safetyCopiesRemaining)
+        assertEquals(
+            "Sesame could not check whether it removed the safety copies on this phone. Any remaining copies may still open with your old master password.",
+            PasswordChangeCopy.leftoverCopies(model.safetyCopiesRemaining),
+        )
+    }
+
+    @Test
     fun backStepsThroughTheFlowAndNeverLeavesTheKitStep() {
         assertFalse(model.back())
         reachNewPassword()
@@ -651,6 +663,7 @@ class PasswordChangeViewModelTest {
             PasswordChangeCopy.NEW_PASSWORD_HINT,
             PasswordChangeCopy.KIT_BODY,
             PasswordChangeCopy.DONE_BODY,
+            PasswordChangeCopy.leftoverCopies(null),
             PasswordChangeCopy.leftoverCopies(1u),
             PasswordChangeCopy.leftoverCopies(3u),
         )
