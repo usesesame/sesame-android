@@ -56,7 +56,7 @@ const val MAX_CUSTOM_FIELDS = 50
 
 object EditorSpecs {
     fun parts(kind: ItemKind): List<EditorPart> {
-        val title = EditorPart.Text(TITLE_KEY, Copy.titleFieldLabel(kind), MAX_TITLE_LENGTH)
+        val title = EditorPart.Text(TITLE_KEY, Copy.titleFieldLabel(kind), MAX_TITLE_LENGTH, Copy.titleFieldHint(kind))
         val notes = EditorPart.Text(NOTES_FIELD_KEY, Copy.FIELD_NOTES, MAX_NOTE_LENGTH, multiline = true)
         return when (kind) {
             ItemKind.Login -> listOf(

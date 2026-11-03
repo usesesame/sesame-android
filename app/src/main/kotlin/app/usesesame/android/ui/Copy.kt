@@ -146,6 +146,18 @@ object Copy {
     const val GENERATED_NOTICE = "A generated password is filled in."
     const val FIELD_TITLE = "Name"
     const val FIELD_TAGS = "Tags"
+    fun titleFieldHint(kind: ItemKind): String = when (kind) {
+        ItemKind.Login -> "How this login appears in your list"
+        ItemKind.Card -> "How this card appears in your list, e.g. Everyday card"
+        ItemKind.Identity -> "How this identity appears in your list, e.g. Personal or Work"
+        ItemKind.SecureNote -> "How this note appears in your list, e.g. Home Wi-Fi"
+        ItemKind.WifiNetwork -> "How this network appears in your list, e.g. Home Wi-Fi"
+        ItemKind.SshKey -> "How this key appears in your list, e.g. Deploy key"
+        ItemKind.SoftwareLicense -> "How this licence appears in your list, e.g. Office suite"
+        ItemKind.Document -> "How this document appears in your list, e.g. Passport"
+        ItemKind.CustomRecord -> "How this record appears in your list"
+    }
+
     const val FIELD_TAGS_HINT = "Optional. Separate tags with commas."
     const val FIELD_FOLDER = "Folder"
     const val NO_FOLDER = "Unfiled"
@@ -196,7 +208,7 @@ object Copy {
     const val FIELD_SECURITY_TYPE = "Security type"
     const val FIELD_SECURITY_TYPE_HINT = "Such as WPA2 or WPA3"
     const val FIELD_KEY_TYPE = "Key type"
-    const val FIELD_KEY_TYPE_HINT = "Such as ed25519"
+    const val FIELD_KEY_TYPE_HINT = "Read from the key you paste"
     const val FIELD_PRIVATE_KEY = "Private key"
     const val FIELD_PUBLIC_KEY = "Public key"
     const val FIELD_PASSPHRASE = "Passphrase"
