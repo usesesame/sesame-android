@@ -62,6 +62,42 @@ class RecoveryReplacementViewModelTest {
     }
 
     @Test
+    fun queuedCancelCannotAffectAReplacementSession() {
+        scheduler.deferMain = true
+        model.cancel()
+        sessions.lock()
+        sessions.unlock("/v", engine.correctPassword.copyOf())
+        val next = engine.sessions.last()
+        next.replacementStatus = RecoveryReplacementStatus(true, 12uL, false)
+        scheduler.settle()
+        assertTrue(next.replacementStatus.pending)
+    }
+
+    @Test
+    fun queuedAuthorizationCannotGrantPresenceInANewSession() {
+        scheduler.deferMain = true
+        model.request(engine.correctPassword.copyOf())
+        sessions.lock()
+        sessions.unlock("/v", engine.correctPassword.copyOf())
+        val next = engine.sessions.last()
+        scheduler.settle()
+        assertTrue(next.grantedWith.isEmpty())
+        assertFalse(next.replacementStatus.pending)
+    }
+
+    @Test
+    fun staleCompletionIsNotPublishedAfterLockAndUnlock() {
+        scheduler.deferMain = true
+        engine.sessions.single().replacementStatus = RecoveryReplacementStatus(true, 0uL, true)
+        model.complete(engine.correctPassword.copyOf())
+        scheduler.runBackground()
+        sessions.lock()
+        sessions.unlock("/v", engine.correctPassword.copyOf())
+        scheduler.runMain()
+        assertEquals(null, model.result)
+    }
+
+    @Test
     fun completionAfterLockWipesReturnedKit() {
         engine.sessions.single().replacementStatus = RecoveryReplacementStatus(true, 0uL, true)
         val password = engine.correctPassword.copyOf()

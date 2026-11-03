@@ -23,7 +23,7 @@ fun RecoveryReplacementRoute(
 ) {
     var authorizing by remember { mutableStateOf(false) }
     val close = { model.leave(); onClose() }
-    BackHandler { if (authorizing) authorizing = false else close() }
+    BackHandler { if (!model.busy) { if (authorizing) authorizing = false else close() } }
     LaunchedEffect(model) { model.open() }
     LaunchedEffect(model.result) { model.takeResult()?.let(onKit) }
     val status = model.status
