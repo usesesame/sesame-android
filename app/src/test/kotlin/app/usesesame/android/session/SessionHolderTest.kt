@@ -219,6 +219,30 @@ class SessionHolderTest {
     }
 
     @Test
+    fun everyExpiryPathNotifiesOnce() {
+        val expire: List<(SessionHolder, FakeScheduler) -> Unit> = listOf(
+            { session, _ -> session.isUnlocked() },
+            { session, _ -> assertLocked { session.withSession { it.vaultName() } } },
+            { session, _ -> session.onUserInteraction() },
+            { session, _ -> session.setIdleTimeoutMs(60_000) },
+            { _, idle -> idle.action!!.invoke() },
+        )
+        expire.forEach { trigger ->
+            var time = 0L
+            val idle = FakeScheduler()
+            val session = SessionHolder(FakeVaultEngine(), { time }, idle, 60_000)
+            var calls = 0
+            session.addLockListener { calls++ }
+            session.unlock("/v", "correct horse".toByteArray())
+            time = 60_000
+            trigger(session, idle)
+            session.lock()
+            assertEquals(1, calls)
+            assertFalse(session.isUnlocked())
+        }
+    }
+
+    @Test
     fun aFailingLockListenerDoesNotPreventOtherListenersOrCleanup() {
         unlock()
         var called = false
