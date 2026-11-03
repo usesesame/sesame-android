@@ -34,20 +34,26 @@ class RecoveryReplacementViewModel(
     }
 
     fun show() { active = true }
-    fun open() = run { it.recoveryReplacementStatus() }
+    fun open() = run(touch = false) { it.recoveryReplacementStatus() }
     fun cancel() = run { it.cancelRecoveryReplacement(); it.recoveryReplacementStatus() }
     fun request(password: ByteArray) = authorize(password, false)
     fun complete(password: ByteArray) = authorize(password, true)
 
-    private fun run(action: (app.usesesame.android.vault.VaultSessionHandle) -> RecoveryReplacementStatus) {
+    private fun run(touch: Boolean = true, action: (app.usesesame.android.vault.VaultSessionHandle) -> RecoveryReplacementStatus) {
         if (busy || closed) return
         busy = true
         error = null
         val id = ++generation
+        val epoch = sessions.currentEpoch()
         scheduler.runInBackground {
-            val outcome = runCatching { sessions.withSession { action(it) } }
+            val outcome = runCatching {
+                sessions.withSession(touch = touch) {
+                    if (sessions.currentEpoch() != epoch) throw VaultException(VaultErrorKind.Locked)
+                    action(it)
+                }
+            }
             scheduler.runOnMain {
-                if (id != generation || closed) return@runOnMain
+                if (id != generation || closed || sessions.currentEpoch() != epoch) return@runOnMain
                 busy = false
                 outcome.fold({ status = it }, { error = (it as? VaultException)?.kind ?: VaultErrorKind.Internal })
             }
@@ -59,11 +65,13 @@ class RecoveryReplacementViewModel(
         busy = true
         error = null
         val id = ++generation
+        val epoch = sessions.currentEpoch()
         pendingPassword = password
         scheduler.runInBackground {
             val outcome = try {
                 runCatching {
                     sessions.withSession {
+                        if (sessions.currentEpoch() != epoch) throw VaultException(VaultErrorKind.Locked)
                         val copy = password.copyOf()
                         try { it.grantPresence(copy) } finally { copy.fill(0) }
                         if (complete) Pair(null, it.completeRecoveryReplacement(password))
@@ -73,7 +81,7 @@ class RecoveryReplacementViewModel(
             } finally { password.fill(0) }
             scheduler.runOnMain {
                 val value = outcome.getOrNull()
-                if (id != generation || closed) {
+                if (id != generation || closed || sessions.currentEpoch() != epoch) {
                     value?.second?.recoveryKit?.fill(0)
                     return@runOnMain
                 }
