@@ -86,6 +86,22 @@ class ItemEditorViewModelTest {
     private val generator = FakeGeneratorEngine()
     private val sessions = SessionHolder(engine, { 1_000L }, NoIdleScheduler())
 
+    @Test
+    fun sshDetectionKeepsManualTypeAndDoesNotConsumePrivateKey() {
+        val model = editor(ItemKind.SshKey)
+        val privateKey = TypedText("-----BEGIN RSA PRIVATE KEY-----")
+        model.secrets.getValue("privateKey").attach(privateKey)
+        model.detectKeyType()
+        assertEquals("rsa", model.texts.getValue("keyType").text.toString())
+        assertEquals("-----BEGIN RSA PRIVATE KEY-----", privateKey.text())
+        model.texts.getValue("keyType").setTextAndPlaceCursorAtEnd("manual")
+        model.texts.getValue("publicKey").setTextAndPlaceCursorAtEnd("ssh-ed25519 fictional")
+        model.detectKeyType()
+        assertEquals("manual", model.texts.getValue("keyType").text.toString())
+        model.secrets.getValue("privateKey").detach(privateKey)
+        assertEquals(1, privateKey.wipes)
+    }
+
     private fun session(): FakeSession = engine.sessions.single()
 
     private fun editor(kind: ItemKind, existing: ItemDetail? = null): ItemEditorViewModel {

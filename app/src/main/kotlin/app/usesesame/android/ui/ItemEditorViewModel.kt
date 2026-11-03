@@ -170,6 +170,16 @@ class ItemEditorViewModel(
         if (kind == ItemKind.SecureNote) secrets[CONTENT_KEY] = PasswordInput()
     }
 
+    fun detectKeyType() {
+        if (kind != ItemKind.SshKey) return
+        val type = texts.getValue("keyType")
+        if (type.text.isNotBlank()) return
+        val publicKey = texts.getValue("publicKey").text
+        val detected = secrets.getValue("privateKey").inspect { detectSshKeyType(publicKey, it) }
+            ?: detectSshKeyType(publicKey, "")
+        if (detected != null) type.setTextAndPlaceCursorAtEnd(detected)
+    }
+
     fun open() {
         if (closed || phase !is EditorPhase.Loading) return
         load(null)

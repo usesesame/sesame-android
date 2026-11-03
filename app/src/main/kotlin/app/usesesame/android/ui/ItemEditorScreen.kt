@@ -9,8 +9,11 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.key
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -86,6 +89,11 @@ private fun DiscardScreen(model: ItemEditorViewModel) {
 
 @Composable
 private fun EditorForm(model: ItemEditorViewModel) {
+    if (model.kind == ItemKind.SshKey) {
+        LaunchedEffect(model) {
+            snapshotFlow { model.texts.getValue("publicKey").text.toString() }.collect { model.detectKeyType() }
+        }
+    }
     AnchoredScreenFrame(
         bottom = {
             PrimaryButton(if (model.saving) Copy.SAVING else Copy.SAVE, model::save, enabled = !model.saving)
@@ -127,16 +135,23 @@ private fun EditorNotices(model: ItemEditorViewModel) {
 @Composable
 private fun PartView(model: ItemEditorViewModel, part: EditorPart) {
     when (part) {
-        is EditorPart.Text -> TextInputField(
-            state = model.texts.getValue(part.key),
-            label = part.label,
-            hint = part.hint,
-            error = model.errors[part.key]?.let { Copy.validationMessage(it, part.key, part.label) },
-            maxLength = part.maxLength,
-            multiline = part.multiline,
-            monospace = part.monospace,
-            entry = part.entry,
-        )
+        is EditorPart.Text -> Column {
+            TextInputField(
+                state = model.texts.getValue(part.key),
+                label = part.label,
+                hint = part.hint,
+                error = model.errors[part.key]?.let { Copy.validationMessage(it, part.key, part.label) },
+                maxLength = part.maxLength,
+                multiline = part.multiline,
+                monospace = part.monospace,
+                entry = part.entry,
+            )
+            if (model.kind == ItemKind.WifiNetwork && part.key == "securityType") {
+                wifiSecuritySuggestions.forEach { suggestion ->
+                    TextAction(suggestion, { model.texts.getValue(part.key).setTextAndPlaceCursorAtEnd(suggestion) })
+                }
+            }
+        }
         is EditorPart.Secret -> SecretEntry(
             model = model,
             key = part.key,
@@ -205,6 +220,7 @@ private fun SecretEntry(
                 multiline = multiline,
                 autoFocus = false,
                 invalid = reason != null,
+                onChanged = if (model.kind == ItemKind.SshKey && key == "privateKey") model::detectKeyType else null,
             )
         }
         ErrorText(reason?.let { Copy.validationMessage(it, key, label) })
