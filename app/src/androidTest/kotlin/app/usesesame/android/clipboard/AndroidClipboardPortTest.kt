@@ -6,10 +6,12 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.os.Build
 import android.os.SystemClock
+import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import app.usesesame.android.MainActivity
 import app.usesesame.android.session.HandlerIdleScheduler
 import java.util.UUID
-import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
@@ -27,10 +29,18 @@ class AndroidClipboardPortTest {
     private lateinit var context: Context
     private lateinit var manager: ClipboardManager
     private lateinit var clipboard: SensitiveClipboard
+    private var activity: ActivityScenario<MainActivity>? = null
 
     @Before
     fun setUp() {
         context = InstrumentationRegistry.getInstrumentation().targetContext
+        check(context.packageName == "app.usesesame.android.journey")
+        activity = ActivityScenario.launch(MainActivity::class.java)
+        assertTrue(waitUntil {
+            var focused = false
+            activity?.onActivity { focused = it.hasWindowFocus() }
+            focused
+        })
         manager = context.getSystemService(ClipboardManager::class.java)
         InstrumentationRegistry.getInstrumentation().runOnMainSync {
             clipboard = SensitiveClipboard(
@@ -45,7 +55,8 @@ class AndroidClipboardPortTest {
 
     @After
     fun tearDown() {
-        manager.clearPrimaryClip()
+        if (::manager.isInitialized) manager.clearPrimaryClip()
+        activity?.close()
     }
 
     private fun waitUntil(condition: () -> Boolean): Boolean {
