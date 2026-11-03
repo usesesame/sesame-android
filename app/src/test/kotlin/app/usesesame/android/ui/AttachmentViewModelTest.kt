@@ -104,4 +104,48 @@ class AttachmentViewModelTest {
         assertEquals(0, engine.sessions.last().attachmentRemoveCalls)
     }
 
+    @Test fun lockWipesQueuedPasswordBeforeMainThreadRuns() {
+        scheduler.deferMain = true
+        model.requestExport(attachment)
+        val password = engine.correctPassword.copyOf()
+        model.grant(password)
+        sessions.lock()
+        assertTrue(password.all { it == 0.toByte() })
+        scheduler.settle()
+    }
+
+    @Test fun queuedListResultCannotPublishAfterLockAndUnlock() {
+        scheduler.deferMain = true
+        engine.sessions.single().attachmentList = listOf(attachment)
+        model.load()
+        scheduler.runBackground()
+        sessions.lock()
+        sessions.unlock("/fictional", engine.correctPassword.copyOf())
+        scheduler.runMain()
+        assertTrue(model.attachments.isEmpty())
+    }
+
+    @Test fun queuedPresenceResultCannotPublishAfterLockAndUnlock() {
+        scheduler.deferMain = true
+        model.requestExport(attachment)
+        model.grant(engine.correctPassword.copyOf())
+        scheduler.runBackground()
+        sessions.lock()
+        sessions.unlock("/fictional", engine.correctPassword.copyOf())
+        scheduler.runMain()
+        assertNull(model.export)
+    }
+
+    @Test fun oldPromptCannotGrantPresenceInNewSession() {
+        scheduler.deferMain = true
+        model.requestExport(attachment)
+        sessions.lock()
+        sessions.unlock("/fictional", engine.correctPassword.copyOf())
+        val password = engine.correctPassword.copyOf()
+        model.grant(password)
+        assertTrue(password.all { it == 0.toByte() })
+        scheduler.settle()
+        assertNull(model.export)
+    }
+
 }
