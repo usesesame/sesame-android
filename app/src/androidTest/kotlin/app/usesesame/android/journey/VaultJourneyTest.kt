@@ -1,0 +1,90 @@
+package app.usesesame.android.journey
+
+import androidx.test.core.app.ActivityScenario
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import androidx.test.uiautomator.By
+import androidx.test.uiautomator.UiDevice
+import androidx.test.uiautomator.Until
+import app.usesesame.android.MainActivity
+import app.usesesame.android.sesame
+import app.usesesame.android.ui.BackupCopy
+import app.usesesame.android.ui.Copy
+import app.usesesame.android.ui.ImportCopy
+import app.usesesame.android.ui.PasswordChangeCopy
+import org.junit.After
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+
+private const val TIMEOUT = 30_000L
+
+@RunWith(AndroidJUnit4::class)
+class VaultJourneyTest {
+    private val instrumentation = InstrumentationRegistry.getInstrumentation()
+    private val device = UiDevice.getInstance(instrumentation)
+    private val app = instrumentation.targetContext.sesame
+    private val vault = VaultFixture(instrumentation)
+
+    @Before
+    fun setUp() {
+        vault.restore()
+        device.wakeUp()
+    }
+
+    @After
+    fun tearDown() {
+        vault.restore()
+    }
+
+    @Test
+    fun newVaultRejectsMismatchedPasswordsBeforeCreatingAFile() {
+        ActivityScenario.launch(MainActivity::class.java).use {
+            click(Copy.CREATE_VAULT)
+            field(Copy.MASTER_PASSWORD, MASTER_PASSWORD)
+            field(Copy.CONFIRM_MASTER_PASSWORD, "fictional-wrong-value-0")
+            click(Copy.CREATE_ACTION)
+            await(Copy.SETUP_PASSWORDS_DIFFER)
+            assertFalse(app.sessions.isUnlocked())
+            assertFalse(java.io.File(app.repository.vaultPath).exists())
+        }
+    }
+
+    @Test
+    fun settingsRoutesReturnAndLockTheVault() {
+        vault.replaceWithFictionalVault()
+        ActivityScenario.launch(MainActivity::class.java).use {
+            field(Copy.MASTER_PASSWORD, MASTER_PASSWORD)
+            click(Copy.UNLOCK)
+            click(Copy.SETTINGS)
+            click(ImportCopy.OPEN_ACTION)
+            await(ImportCopy.CHOOSE_FILE)
+            device.pressBack()
+            click(BackupCopy.OPEN_ACTION)
+            await(BackupCopy.CREATE_ACTION)
+            device.pressBack()
+            click(PasswordChangeCopy.TITLE)
+            await(PasswordChangeCopy.STEP_CREDENTIALS)
+            device.pressBack()
+            click(Copy.LOCK)
+            await(Copy.UNLOCK_TITLE)
+            assertFalse(app.sessions.isUnlocked())
+        }
+    }
+
+    private fun await(text: String) {
+        assertTrue("Did not see $text", device.wait(Until.hasObject(By.text(text)), TIMEOUT))
+    }
+
+    private fun click(text: String) {
+        device.wait(Until.findObject(By.text(text)), TIMEOUT)?.click()
+            ?: throw AssertionError("Did not see $text")
+    }
+
+    private fun field(label: String, value: String) {
+        device.wait(Until.findObject(By.desc(label)), TIMEOUT)?.setText(value)
+            ?: throw AssertionError("Did not see $label")
+    }
+}
