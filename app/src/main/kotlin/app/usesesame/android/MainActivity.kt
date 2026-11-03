@@ -34,6 +34,7 @@ import app.usesesame.android.theme.SesameTheme
 import app.usesesame.android.session.HandlerSearchScheduler
 import app.usesesame.android.ui.BackupsRoute
 import app.usesesame.android.ui.BackupsViewModel
+import app.usesesame.android.ui.AppSettingsRoute
 import app.usesesame.android.ui.CodesScreen
 import app.usesesame.android.ui.CodesViewModel
 import app.usesesame.android.ui.Copy
@@ -92,6 +93,11 @@ class MainActivity : ComponentActivity() {
     override fun onPause() {
         endAutofillSession()
         super.onPause()
+    }
+
+    override fun onUserInteraction() {
+        super.onUserInteraction()
+        applicationContext.sesame.sessions.onUserInteraction()
     }
 
     override fun finish() {
@@ -296,6 +302,11 @@ private fun UnlockedRoot(
 ) {
     val app = LocalContext.current.sesame
     val sessions = app.sessions
+    var appSettingsOpen by remember { mutableStateOf(false) }
+    if (appSettingsOpen) {
+        AppSettingsRoute { appSettingsOpen = false }
+        return
+    }
     val vault: VaultViewModel = viewModel(
         factory = viewModelFactory {
             initializer { VaultViewModel(sessions, HandlerSearchScheduler()) }
@@ -410,6 +421,7 @@ private fun UnlockedRoot(
                         onOpenImport = { onSetImportOpen(true) },
                         onOpenPasswordChange = { passwordChangeOpen = true },
                         onOpenBackups = { onSetBackupsOpen(true) },
+                        onOpenAppSettings = { appSettingsOpen = true },
                     )
                 }
             }

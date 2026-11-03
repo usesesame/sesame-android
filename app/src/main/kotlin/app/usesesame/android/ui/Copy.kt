@@ -84,7 +84,6 @@ object Copy {
     const val NOT_APPLICABLE = "Not applicable"
     const val ITEM_GONE = "That item is no longer in the vault."
     const val CODE_UNAVAILABLE = "Sesame cannot make a code from the saved seed."
-    const val SETTINGS_LATER = "More settings come in a later version of Sesame."
     const val SEARCH = "Search this vault"
     const val FAVOURITES = "Favourites"
     const val RECENT = "Recent"

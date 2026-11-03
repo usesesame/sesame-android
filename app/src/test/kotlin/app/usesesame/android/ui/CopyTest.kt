@@ -45,8 +45,8 @@ class CopyTest {
     }
 
     @Test
-    fun placeholderSentencesEndInAFullStopAndHaveNoDashes() {
-        listOf(Copy.NO_CODES, Copy.SETTINGS_LATER, Copy.NO_RESULTS, Copy.NO_ITEMS, Copy.NO_ITEMS_OF_KIND).forEach {
+    fun emptyStateSentencesEndInAFullStopAndHaveNoDashes() {
+        listOf(Copy.NO_CODES, Copy.NO_RESULTS, Copy.NO_ITEMS, Copy.NO_ITEMS_OF_KIND).forEach {
             assertTrue(it.endsWith("."))
             assertFalse(it.contains("\u2014") || it.contains("\u2013"))
         }

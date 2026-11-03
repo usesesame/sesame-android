@@ -17,7 +17,7 @@ class SessionHolder(
     private val engine: VaultEngine,
     private val clock: () -> Long,
     private val scheduler: IdleScheduler,
-    private val idleTimeoutMs: Long = IDLE_TIMEOUT_MS,
+    private var idleTimeoutMs: Long = IDLE_TIMEOUT_MS,
 ) {
     private val monitor = Any()
     private val listeners = CopyOnWriteArrayList<() -> Unit>()
@@ -36,6 +36,30 @@ class SessionHolder(
     }
 
     fun currentEpoch(): Long = synchronized(monitor) { epoch }
+
+    fun onUserInteraction() {
+        var expired = false
+        synchronized(monitor) {
+            expired = expireIfIdleLocked()
+            if (session != null) touchLocked()
+        }
+        if (expired) notifyLocked()
+    }
+
+    fun setIdleTimeoutMs(timeoutMs: Long) {
+        require(timeoutMs in 1..900_000)
+        val expired: Boolean
+        synchronized(monitor) {
+            idleTimeoutMs = timeoutMs
+            expired = expireIfIdleLocked()
+            if (session != null) {
+                scheduler.cancel()
+                val remaining = (timeoutMs - (clock() - lastUse).coerceAtLeast(0)).coerceAtLeast(0)
+                scheduler.postDelayed(remaining) { checkIdle() }
+            }
+        }
+        if (expired) notifyLocked()
+    }
 
     fun adopt(opened: VaultSessionHandle, startEpoch: Long) {
         install(opened, startEpoch)

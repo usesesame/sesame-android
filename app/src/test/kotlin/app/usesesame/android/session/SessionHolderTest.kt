@@ -53,6 +53,38 @@ class SessionHolderTest {
     }
 
     @Test
+    fun shorteningTheIdleDelayLocksAnAlreadyExpiredSession() {
+        unlock()
+        now += 60_000
+        holder.setIdleTimeoutMs(60_000)
+        assertFalse(holder.isUnlocked())
+        assertTrue(engine.sessions.single().locked)
+    }
+
+    @Test
+    fun changingTheIdleDelayPreservesElapsedIdleTime() {
+        unlock()
+        now += 30_000
+        holder.setIdleTimeoutMs(60_000)
+        assertEquals(30_000L, scheduler.delay)
+        now += 30_000
+        scheduler.action!!.invoke()
+        assertFalse(holder.isUnlocked())
+    }
+
+    @Test
+    fun realInteractionExtendsTheIdleDeadlineWithoutReopeningAnExpiredSession() {
+        unlock()
+        now += IDLE_TIMEOUT_MS - 1
+        holder.onUserInteraction()
+        now += 2
+        assertTrue(holder.isUnlocked())
+        now += IDLE_TIMEOUT_MS
+        holder.onUserInteraction()
+        assertFalse(holder.isUnlocked())
+    }
+
+    @Test
     fun unlockOpensOneSessionAndSchedulesTheIdleCheck() {
         unlock()
         assertTrue(holder.isUnlocked())

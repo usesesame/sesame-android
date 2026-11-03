@@ -12,6 +12,7 @@ import app.usesesame.android.clipboard.SensitiveClipboard
 import app.usesesame.android.generator.GeneratorEngine
 import app.usesesame.android.session.HandlerIdleScheduler
 import app.usesesame.android.session.SessionHolder
+import app.usesesame.android.settings.AppSettings
 import app.usesesame.android.vault.VaultRepository
 import app.usesesame.android.vault.createGeneratorEngine
 import app.usesesame.android.vault.createVaultEngine
@@ -20,6 +21,8 @@ import java.util.UUID
 
 class SesameApp : Application() {
     lateinit var sessions: SessionHolder
+        private set
+    lateinit var settings: AppSettings
         private set
     lateinit var repository: VaultRepository
         private set
@@ -31,7 +34,12 @@ class SesameApp : Application() {
     override fun onCreate() {
         super.onCreate()
         val engine = createVaultEngine()
-        sessions = SessionHolder(engine, SystemClock::elapsedRealtime, HandlerIdleScheduler())
+        val preferences = getSharedPreferences("app-settings", MODE_PRIVATE)
+        settings = AppSettings(
+            { if (preferences.contains("auto-lock-ms")) preferences.getLong("auto-lock-ms", 300_000) else null },
+            { preferences.edit().putLong("auto-lock-ms", it).commit() },
+        )
+        sessions = SessionHolder(engine, SystemClock::elapsedRealtime, HandlerIdleScheduler(), settings.choice.milliseconds)
         repository = VaultRepository(File(filesDir, "vault"), engine)
         generator = createGeneratorEngine()
         clipboard = SensitiveClipboard(

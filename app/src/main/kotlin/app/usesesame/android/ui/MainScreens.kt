@@ -279,6 +279,7 @@ fun SettingsScreen(
     onOpenImport: () -> Unit = {},
     onOpenPasswordChange: () -> Unit = {},
     onOpenBackups: () -> Unit = {},
+    onOpenAppSettings: () -> Unit = {},
 ) {
     TabFrame(scrolls = true) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -292,6 +293,7 @@ fun SettingsScreen(
         NavigationRow(Copy.FOLDERS, onOpenFolders)
         NavigationRow(Copy.TRASH, onOpenTrash)
         NavigationRow(PasswordChangeCopy.TITLE, onOpenPasswordChange)
+        NavigationRow("App settings", onOpenAppSettings)
         Spacer(Modifier.height(Spacing.s4))
         SectionLabel(Copy.AUTOFILL)
         Spacer(Modifier.height(Spacing.s1))
@@ -299,6 +301,5 @@ fun SettingsScreen(
         Spacer(Modifier.height(Spacing.s3))
         SecondaryButton(Copy.AUTOFILL_SETTINGS, onOpenAutofillSettings)
         Spacer(Modifier.height(Spacing.s5))
-        BodyText(Copy.SETTINGS_LATER)
     }
 }
