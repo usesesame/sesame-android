@@ -514,6 +514,9 @@ object Copy {
         VaultErrorKind.BackupStale -> "That backup is no longer waiting. Choose it again."
         VaultErrorKind.BackupCaseMismatch -> "The backup check changed. Check the backup again."
         VaultErrorKind.SafetyCopyNotFound -> "That safety copy is no longer on this phone."
+        VaultErrorKind.RecoveryClockUnavailable -> "Sesame could not read the phone's time since reboot. Try again before requesting a recovery kit."
+        VaultErrorKind.RecoveryRequestInvalid -> "Cancel this recovery kit request and request a new one."
+        VaultErrorKind.RecoveryNotReady -> "The new recovery kit is not ready yet."
     }
 
     fun refusalMessage(refusal: FillRefusal): String = when (refusal) {

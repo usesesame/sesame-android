@@ -47,6 +47,9 @@ pub enum MobileError {
     IdTaken,
     RecoveryKitRequired,
     CurrentPasswordRequired,
+    RecoveryClockUnavailable,
+    RecoveryRequestInvalid,
+    RecoveryNotReady,
     BackupUnreadable,
     BackupWrongSecret,
     BackupNewerFormat,
@@ -100,6 +103,13 @@ impl fmt::Display for MobileError {
             Self::IdTaken => "An item with that id already exists.",
             Self::RecoveryKitRequired => "Enter your recovery kit to change the master password.",
             Self::CurrentPasswordRequired => "Enter your current master password to change it.",
+            Self::RecoveryClockUnavailable => {
+                "Sesame could not read the phone's time since reboot."
+            }
+            Self::RecoveryRequestInvalid => {
+                "Cancel this recovery kit request and request a new one."
+            }
+            Self::RecoveryNotReady => "The new recovery kit is not ready yet.",
             Self::BackupUnreadable => "That file is not a Sesame backup Sesame can read.",
             Self::BackupWrongSecret => {
                 "That master password or recovery kit does not open this backup."

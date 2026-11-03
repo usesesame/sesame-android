@@ -3,6 +3,7 @@
     deny(clippy::unwrap_used, clippy::expect_used, clippy::panic)
 )]
 
+mod attachments;
 mod backups;
 mod codes;
 mod detail;
@@ -20,6 +21,7 @@ mod logins;
 mod password;
 mod presence;
 mod records;
+mod recovery;
 mod rotation;
 mod search;
 mod session;
@@ -34,6 +36,7 @@ mod write;
 mod write_support;
 mod zeroing_allocator;
 
+pub use attachments::DocumentAttachment;
 pub use backups::{BackupInspection, BackupStatus, ReplaceCase, ReplaceOutcome, SafetyCopy};
 pub use codes::{CodeSummary, CurrentCode};
 pub use detail::{ItemDetail, ItemField, SecretSlot};
@@ -53,6 +56,7 @@ pub use imports::{
     import_formats, FidelityCounts, ImportAccounting, ImportFidelity, ImportFormat, ImportPreview,
     ImportReason, ImportReasonCount, ImportResult,
 };
+pub use recovery::RecoveryReplacementStatus;
 pub use rotation::ChangedMasterPassword;
 pub use search::{Home, ItemKind, ItemSummary};
 pub use session::{LoginSummary, ReleasedLogin, VaultSession};

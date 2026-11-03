@@ -135,6 +135,33 @@ impl SessionCore {
         self.vault()
     }
 
+    pub(crate) fn require_presence(&self, now: Instant) -> Result<(), MobileError> {
+        self.vault()?;
+        self.presence.require(now, self.epoch)
+    }
+
+    pub(crate) fn complete_recovery_replacement(
+        &mut self,
+        now: Instant,
+        clock: &crate::recovery::BootClock,
+        password: &[u8],
+    ) -> Result<ChangedMasterPassword, MobileError> {
+        self.require_presence(now)?;
+        self.presence.ensure_not_cooling(now)?;
+        let vault = self.vault.as_mut().ok_or(MobileError::Locked)?;
+        match crate::recovery::complete(vault, clock, password) {
+            Ok(changed) => {
+                self.advance_epoch();
+                Ok(changed)
+            }
+            Err(Refusal::Credential(error)) => {
+                self.presence.record_failure(now)?;
+                Err(error)
+            }
+            Err(Refusal::Other(error)) => Err(error),
+        }
+    }
+
     pub(crate) fn setup_complete(&self) -> Result<bool, MobileError> {
         Ok(self.vault()?.setup_complete)
     }
@@ -397,6 +424,26 @@ impl VaultSession {
     pub fn unlock(path: String, master_password: Vec<u8>) -> Result<Arc<Self>, MobileError> {
         let master_password = Zeroizing::new(master_password);
         let core = SessionCore::open(&path, &master_password)?;
+        Ok(Self::from_core(core))
+    }
+
+    #[uniffi::constructor]
+    pub fn unlock_recovery(path: String, recovery_kit: Vec<u8>) -> Result<Arc<Self>, MobileError> {
+        let kit = Zeroizing::new(recovery_kit);
+        if kit.is_empty() || kit.len() > 256 {
+            return Err(MobileError::InvalidInput);
+        }
+        let text = std::str::from_utf8(&kit).map_err(|_| MobileError::InvalidInput)?;
+        let bytes =
+            VaultLoader::read_bytes(Path::new(&path)).map_err(|_| MobileError::UnlockFailed)?;
+        let opened = VaultLoader::load(&bytes, Credential::RecoveryKit(text))
+            .map_err(|_| MobileError::WrongRecoveryKit)?;
+        let vault = UnlockedVault::from_opened(PathBuf::from(path), &opened)
+            .map_err(|_| MobileError::UnlockFailed)?;
+        drop(opened);
+        drop(bytes);
+        let mut core = SessionCore::from_vault(vault)?;
+        core.presence.revoke();
         Ok(Self::from_core(core))
     }
 

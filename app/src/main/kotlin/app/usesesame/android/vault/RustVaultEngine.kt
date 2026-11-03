@@ -336,6 +336,9 @@ private fun MobileException.toKind(): VaultErrorKind = when (this) {
     is MobileException.WrongRecoveryKit -> VaultErrorKind.WrongRecoveryKit
     is MobileException.RecoveryKitRequired -> VaultErrorKind.RecoveryKitRequired
     is MobileException.CurrentPasswordRequired -> VaultErrorKind.CurrentPasswordRequired
+    is MobileException.RecoveryClockUnavailable -> VaultErrorKind.RecoveryClockUnavailable
+    is MobileException.RecoveryRequestInvalid -> VaultErrorKind.RecoveryRequestInvalid
+    is MobileException.RecoveryNotReady -> VaultErrorKind.RecoveryNotReady
     is MobileException.SetupAlreadyComplete -> VaultErrorKind.SetupAlreadyComplete
     is MobileException.SetupNotResumable -> VaultErrorKind.SetupNotResumable
     is MobileException.Internal -> VaultErrorKind.Internal
