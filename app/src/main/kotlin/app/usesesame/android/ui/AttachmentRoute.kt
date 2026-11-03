@@ -84,23 +84,46 @@ fun AttachmentRoute(detail: ItemDetail, onBack: () -> Unit) {
         }
         return
     }
+    AttachmentListScreen(
+        attachments = model.attachments,
+        error = model.error,
+        busy = model.busy,
+        onBack = onBack,
+        onRefresh = model::refresh,
+        onSave = model::requestExport,
+        onRemove = { deleting = it },
+        onAdd = { inputEpoch = context.sesame.sessions.currentEpoch(); input.launch(arrayOf("*/*")) },
+    )
+}
+
+@Composable
+internal fun AttachmentListScreen(
+    attachments: List<DocumentAttachment>,
+    error: VaultErrorKind?,
+    busy: Boolean,
+    onBack: () -> Unit,
+    onRefresh: () -> Unit,
+    onSave: (DocumentAttachment) -> Unit,
+    onRemove: (DocumentAttachment) -> Unit,
+    onAdd: () -> Unit,
+) {
     TabFrame(scrolls = true) {
         TextAction(Copy.BACK, onBack)
         ScreenTitle("Attachments")
         MetaText("Up to 5 files, 5 MiB each", Modifier.padding(top = Spacing.s2))
-        ErrorText(model.error?.let(Copy::errorMessage), Modifier.padding(top = Spacing.s2))
-        if (model.error == VaultErrorKind.RevisionConflict) TextAction("Refresh", model::refresh, enabled = !model.busy)
+        ErrorText(error?.let(Copy::errorMessage), Modifier.padding(top = Spacing.s2))
+        if (error == VaultErrorKind.RevisionConflict) TextAction("Refresh", onRefresh, enabled = !busy)
         Spacer(Modifier.height(Spacing.s4))
-        model.attachments.forEach { attachment ->
+        attachments.forEach { attachment ->
             Column {
                 BodyText(attachment.filename)
                 MetaText("${attachment.sizeBytes} bytes")
-                TextAction("Save file", { model.requestExport(attachment) }, enabled = !model.busy)
-                TextAction("Remove", { deleting = attachment }, enabled = !model.busy, destructive = true)
+                TextAction("Save file", { onSave(attachment) }, enabled = !busy)
+                TextAction("Remove", { onRemove(attachment) }, enabled = !busy, destructive = true)
                 HorizontalDivider(color = SesameTheme.colors.borderSoft)
             }
         }
         Spacer(Modifier.height(Spacing.s3))
-        PrimaryButton("Add attachment", { inputEpoch = context.sesame.sessions.currentEpoch(); input.launch(arrayOf("*/*")) }, enabled = !model.busy && model.attachments.size < 5)
+        PrimaryButton("Add attachment", onAdd, enabled = !busy && attachments.size < 5)
     }
 }

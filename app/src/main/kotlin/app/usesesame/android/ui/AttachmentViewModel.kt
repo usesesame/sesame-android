@@ -28,19 +28,29 @@ class AttachmentViewModel(
         private set
     var export by mutableStateOf<DocumentAttachment?>(null)
         private set
+    private val sessionEpoch = sessions.currentEpoch()
     @Volatile private var generation = 0
     @Volatile private var closed = false
-    @Volatile private var pendingPassword: ByteArray? = null
-    private val removeLockListener = sessions.addLockListener { scheduler.runOnMain { clear() } }
+    private val passwordLock = Any()
+    private var pendingPassword: ByteArray? = null
+    private val removeLockListener = sessions.addLockListener {
+        wipePendingPassword()
+        scheduler.runOnMain { clear() }
+    }
+
+    private fun wipePendingPassword() = synchronized(passwordLock) {
+        pendingPassword?.fill(0)
+        pendingPassword = null
+    }
 
     fun load() = run({ session -> session.documentAttachments(documentId) }) { attachments = it }
 
     private fun <T> run(work: (app.usesesame.android.vault.VaultSessionHandle) -> T, done: (T) -> Unit = {}) {
-        if (closed || busy) return
+        if (closed || busy || sessions.currentEpoch() != sessionEpoch) return
         busy = true
         error = null
         val expected = generation
-        val epoch = sessions.currentEpoch()
+        val epoch = sessionEpoch
         scheduler.runInBackground {
             val result = try {
                 Result.success(sessions.withSession { session ->
@@ -48,12 +58,11 @@ class AttachmentViewModel(
                     work(session)
                 })
             } catch (e: Exception) {
-                pendingPassword?.fill(0)
-                pendingPassword = null
+                wipePendingPassword()
                 Result.failure(e)
             }
             scheduler.runOnMain {
-                if (closed || generation != expected) return@runOnMain
+                if (closed || generation != expected || sessions.currentEpoch() != epoch) return@runOnMain
                 busy = false
                 result.fold(onSuccess = { value ->
                     done(value)
@@ -63,11 +72,11 @@ class AttachmentViewModel(
     }
 
     fun add(filename: String, contentType: String, read: () -> ByteArray) {
-        if (closed || busy) return
+        if (closed || busy || sessions.currentEpoch() != sessionEpoch) return
         busy = true
         error = null
         val expected = generation
-        val epoch = sessions.currentEpoch()
+        val epoch = sessionEpoch
         val currentRevision = revision
         scheduler.runInBackground {
             val result = try {
@@ -82,7 +91,7 @@ class AttachmentViewModel(
                 } finally { bytes.fill(0) }
             } catch (e: Exception) { Result.failure(e) }
             scheduler.runOnMain {
-                if (closed || generation != expected) return@runOnMain
+                if (closed || generation != expected || sessions.currentEpoch() != epoch) return@runOnMain
                 busy = false
                 result.fold(onSuccess = { refresh() }, onFailure = { error = (it as? VaultException)?.kind ?: VaultErrorKind.StorageFailed })
             }
@@ -98,13 +107,17 @@ class AttachmentViewModel(
         run({ it.itemDetail(documentId) }) { detail -> revision = detail.revision; load() }
     }
 
-    fun requestExport(attachment: DocumentAttachment) { if (!busy && !closed) prompt = attachment }
+    fun requestExport(attachment: DocumentAttachment) { if (!busy && !closed && sessions.currentEpoch() == sessionEpoch) prompt = attachment }
     fun cancelPrompt() { if (!busy) prompt = null }
     fun grant(password: ByteArray) {
         val selected = prompt
-        if (selected == null || busy || closed) { password.fill(0); return }
-        pendingPassword = password
-        run({ session -> try { session.grantPresence(password) } finally { password.fill(0); pendingPassword = null } }) {
+        if (selected == null || busy || closed || sessions.currentEpoch() != sessionEpoch) { password.fill(0); return }
+        val epoch = sessionEpoch
+        synchronized(passwordLock) {
+            pendingPassword = password
+            if (sessions.currentEpoch() != epoch) { password.fill(0); pendingPassword = null }
+        }
+        run({ session -> try { session.grantPresence(password) } finally { wipePendingPassword() } }) {
             prompt = null
             export = selected
         }
@@ -112,12 +125,12 @@ class AttachmentViewModel(
     fun cancelExport() { export = null }
     fun save(open: () -> OutputStream?) {
         val selected = export ?: return
-        if (closed || busy) return
+        if (closed || busy || sessions.currentEpoch() != sessionEpoch) return
         export = null
         busy = true
         error = null
         val expected = generation
-        val epoch = sessions.currentEpoch()
+        val epoch = sessionEpoch
         val currentRevision = revision
         scheduler.runInBackground {
             val result = try {
@@ -143,7 +156,7 @@ class AttachmentViewModel(
                 Result.success(Unit)
             } catch (e: Exception) { Result.failure(e) }
             scheduler.runOnMain {
-                if (closed || generation != expected) return@runOnMain
+                if (closed || generation != expected || sessions.currentEpoch() != epoch) return@runOnMain
                 busy = false
                 result.onFailure { error = (it as? VaultException)?.kind ?: VaultErrorKind.StorageFailed }
             }
@@ -152,8 +165,7 @@ class AttachmentViewModel(
 
     private fun clear() {
         generation++
-        pendingPassword?.fill(0)
-        pendingPassword = null
+        wipePendingPassword()
         attachments = emptyList()
         prompt = null
         export = null
