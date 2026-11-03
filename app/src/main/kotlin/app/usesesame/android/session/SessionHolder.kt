@@ -35,6 +35,16 @@ class SessionHolder(
         install(opened, startEpoch)
     }
 
+    fun unlockRecovery(path: String, recoveryKit: ByteArray) {
+        val startEpoch = currentEpoch()
+        val opened = try {
+            engine.unlockRecovery(path, recoveryKit)
+        } finally {
+            recoveryKit.fill(0)
+        }
+        install(opened, startEpoch)
+    }
+
     fun currentEpoch(): Long = synchronized(monitor) { epoch }
 
     fun onUserInteraction() {

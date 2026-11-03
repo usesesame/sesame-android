@@ -278,6 +278,7 @@ fun SettingsScreen(
     onOpenHealth: () -> Unit = {},
     onOpenImport: () -> Unit = {},
     onOpenPasswordChange: () -> Unit = {},
+    onOpenRecovery: () -> Unit = {},
     onOpenBackups: () -> Unit = {},
     onOpenAppSettings: () -> Unit = {},
 ) {
@@ -294,6 +295,7 @@ fun SettingsScreen(
         NavigationRow(Copy.TRASH, onOpenTrash)
         NavigationRow(PasswordChangeCopy.TITLE, onOpenPasswordChange)
         NavigationRow("App settings", onOpenAppSettings)
+        NavigationRow("Recovery kit", onOpenRecovery)
         Spacer(Modifier.height(Spacing.s4))
         SectionLabel(Copy.AUTOFILL)
         Spacer(Modifier.height(Spacing.s1))

@@ -211,6 +211,8 @@ class VaultException(
     val rule: PolicyRule? = null,
 ) : Exception(kind.name, cause)
 
+data class RecoveryReplacementStatus(val pending: Boolean, val secondsRemaining: ULong, val ready: Boolean)
+
 interface VaultSessionHandle : AutoCloseable, ImportOps, BackupOps {
     fun isLocked(): Boolean
     fun vaultName(): String
@@ -222,6 +224,10 @@ interface VaultSessionHandle : AutoCloseable, ImportOps, BackupOps {
     fun home(): VaultHome
     fun search(query: String, kind: ItemKind?, limit: Int): List<ItemSummary>
     fun itemDetail(id: String): ItemDetail
+    fun recoveryReplacementStatus(): RecoveryReplacementStatus
+    fun requestRecoveryReplacement(): RecoveryReplacementStatus
+    fun cancelRecoveryReplacement()
+    fun completeRecoveryReplacement(masterPassword: ByteArray): ChangedMasterPassword
     fun grantPresence(masterPassword: ByteArray)
     fun changeMasterPassword(
         currentPassword: ByteArray?,
@@ -262,6 +268,8 @@ interface VaultEngine {
     fun createVault(destination: String, vaultName: String, masterPassword: ByteArray): NewVault
 
     fun unlock(path: String, masterPassword: ByteArray): VaultSessionHandle
+
+    fun unlockRecovery(path: String, recoveryKit: ByteArray): VaultSessionHandle
 
     fun passwordStrength(password: ByteArray): PasswordStrength
 

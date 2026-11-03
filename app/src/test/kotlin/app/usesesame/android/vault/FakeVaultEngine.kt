@@ -85,6 +85,11 @@ class FakeVaultEngine : VaultEngine {
         }
     }
 
+    override fun unlockRecovery(path: String, recoveryKit: ByteArray): VaultSessionHandle {
+        if (!recoveryKit.contentEquals(SETUP_KIT.toByteArray())) throw VaultException(VaultErrorKind.WrongRecoveryKit)
+        return unlock(path, correctPassword.copyOf()).also { (it as FakeSession).presenceGranted = false }
+    }
+
     override fun passwordStrength(password: ByteArray): PasswordStrength {
         strengthCalls.add(password)
         return strength
@@ -478,6 +483,19 @@ class FakeSession(
             throw VaultException(VaultErrorKind.PasswordIncorrect)
         }
         presenceGranted = true
+    }
+
+    var replacementStatus = RecoveryReplacementStatus(false, 0uL, false)
+    override fun recoveryReplacementStatus(): RecoveryReplacementStatus = replacementStatus
+    override fun requestRecoveryReplacement(): RecoveryReplacementStatus {
+        if (!presenceGranted) throw VaultException(VaultErrorKind.PresenceRequired)
+        return RecoveryReplacementStatus(true, 259200uL, false).also { replacementStatus = it }
+    }
+    override fun cancelRecoveryReplacement() { replacementStatus = RecoveryReplacementStatus(false, 0uL, false) }
+    override fun completeRecoveryReplacement(masterPassword: ByteArray): ChangedMasterPassword {
+        if (!presenceGranted) throw VaultException(VaultErrorKind.PresenceRequired)
+        if (!replacementStatus.ready) throw VaultException(VaultErrorKind.RecoveryNotReady)
+        return ChangedMasterPassword(ROTATED_KIT.toByteArray(), 0u)
     }
 
     override fun changeMasterPassword(

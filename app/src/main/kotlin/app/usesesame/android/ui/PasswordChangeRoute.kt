@@ -53,6 +53,7 @@ fun PasswordChangeRoute(model: PasswordChangeViewModel, onClose: () -> Unit) {
         }
         PasswordChangeStep.Kit -> PasswordChangeKitScreen(
             kit = model.kit,
+            replacement = model.replacement,
             readable = model.kitReadable,
             saved = model.kitSaved,
             problem = model.problem,
@@ -72,6 +73,6 @@ fun PasswordChangeRoute(model: PasswordChangeViewModel, onClose: () -> Unit) {
                 onShowKit = { model.back() },
             )
         }
-        PasswordChangeStep.Done -> PasswordChangeDoneScreen(model.safetyCopiesRemaining, close)
+        PasswordChangeStep.Done -> PasswordChangeDoneScreen(model.safetyCopiesRemaining, close, model.replacement)
     }
 }

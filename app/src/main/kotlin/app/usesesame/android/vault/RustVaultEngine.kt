@@ -46,6 +46,14 @@ class RustVaultEngine : VaultEngine {
         RustSession(VaultSession.unlock(path, masterPassword))
     }
 
+    override fun unlockRecovery(path: String, recoveryKit: ByteArray): VaultSessionHandle = guarded {
+        try {
+            RustSession(VaultSession.unlockRecovery(path, recoveryKit))
+        } finally {
+            recoveryKit.fill(0)
+        }
+    }
+
     override fun passwordStrength(password: ByteArray): PasswordStrength = guarded {
         val strength = rustPasswordStrength(password)
         PasswordStrength(strength.score.toInt(), strength.kinds.map { it.toDomain() })
@@ -89,6 +97,26 @@ private class RustSession(private val session: VaultSession) :
     }
 
     override fun itemDetail(id: String): ItemDetail = guarded { session.itemDetail(id).toDomain() }
+
+    override fun recoveryReplacementStatus(): RecoveryReplacementStatus = guarded {
+        session.recoveryReplacementStatus().let { RecoveryReplacementStatus(it.pending, it.secondsRemaining, it.ready) }
+    }
+
+    override fun requestRecoveryReplacement(): RecoveryReplacementStatus = guarded {
+        session.requestRecoveryReplacement().let { RecoveryReplacementStatus(it.pending, it.secondsRemaining, it.ready) }
+    }
+
+    override fun cancelRecoveryReplacement() = guarded { session.cancelRecoveryReplacement() }
+
+    override fun completeRecoveryReplacement(masterPassword: ByteArray): ChangedMasterPassword = guarded {
+        try {
+            session.completeRecoveryReplacement(masterPassword).let {
+                ChangedMasterPassword(it.recoveryKit, it.safetyCopiesRemaining)
+            }
+        } finally {
+            masterPassword.fill(0)
+        }
+    }
 
     override fun grantPresence(masterPassword: ByteArray) = guarded {
         session.grantPresence(masterPassword)

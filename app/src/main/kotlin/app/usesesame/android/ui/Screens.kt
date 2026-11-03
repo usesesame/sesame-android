@@ -41,6 +41,7 @@ fun PasswordScreen(
     secondaryLabel: String?,
     onSecondary: () -> Unit,
     header: @Composable () -> Unit = { ScreenTitle(title) },
+    fieldLabel: String = Copy.MASTER_PASSWORD,
 ) {
     ScrollingScreenFrame {
         header()
@@ -51,7 +52,7 @@ fun PasswordScreen(
         Spacer(Modifier.height(Spacing.s5))
         PasswordField(
             input = password,
-            label = Copy.MASTER_PASSWORD,
+            label = fieldLabel,
             enabled = !busy,
             onSubmit = { if (!busy) onAction() },
         )

@@ -57,6 +57,8 @@ enum class PreviewScreen {
     PasswordChangeKit,
     PasswordChangeConfirm,
     PasswordChangeDone,
+    RecoveryUnlock,
+    ReplacementKit,
     ImportPassword,
     Unlock,
     Vault,
@@ -474,6 +476,28 @@ fun PreviewGallery(screen: PreviewScreen, dark: Boolean = false, fontScale: Floa
                     onShowKit = {},
                 )
                 PreviewScreen.PasswordChangeDone -> PasswordChangeDoneScreen(safetyCopiesRemaining = 2u, onDone = {})
+                PreviewScreen.ReplacementKit -> PasswordChangeKitScreen(
+                    kit = previewKit,
+                    replacement = true,
+                    readable = false,
+                    saved = false,
+                    problem = null,
+                    onToggleReadable = {},
+                    onSave = {},
+                    onContinue = {},
+                )
+                PreviewScreen.RecoveryUnlock -> PasswordScreen(
+                    title = "Use recovery kit",
+                    body = "Enter your recovery kit to open the vault and choose a new master password.",
+                    actionLabel = Copy.UNLOCK,
+                    password = password,
+                    error = null,
+                    busy = false,
+                    onAction = {},
+                    secondaryLabel = "Use master password",
+                    onSecondary = {},
+                    fieldLabel = "Recovery kit",
+                )
                 PreviewScreen.ImportPassword -> PasswordScreen(
                     title = Copy.IMPORT_PASSWORD_TITLE,
                     body = Copy.IMPORT_PASSWORD_BODY,
