@@ -21,6 +21,15 @@ class RecoveryReplacementViewModelTest {
     init { sessions.unlock("/v", engine.correctPassword.copyOf()) }
 
     @Test
+    fun waitHoursRoundUpWithinTheDisplayedLimit() {
+        assertEquals(1uL, recoveryWaitHours(0uL))
+        assertEquals(1uL, recoveryWaitHours(3600uL))
+        assertEquals(2uL, recoveryWaitHours(3601uL))
+        assertEquals(72uL, recoveryWaitHours(259201uL))
+        assertEquals(72uL, recoveryWaitHours(ULong.MAX_VALUE))
+    }
+
+    @Test
     fun requestRequiresPasswordAndWipesIt() {
         val password = engine.correctPassword.copyOf()
         model.request(password)
