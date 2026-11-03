@@ -50,7 +50,7 @@ fun AttachmentRoute(detail: ItemDetail, onBack: () -> Unit) {
         }
     }
     val output = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("*/*")) { uri ->
-        if (uri == null) model.cancelExport() else model.save { resolver.openOutputStream(uri, "w") }
+        if (uri == null) model.cancelExport() else model.save { resolver.openOutputStream(uri, "wt") }
     }
     val selected = model.export
     LaunchedEffect(selected) { if (selected != null) output.launch("sesame-attachment") }
