@@ -31,6 +31,11 @@ android {
     }
 
     buildTypes {
+        debug {
+            if (providers.gradleProperty("sesameIsolatedTest").orNull == "true") {
+                applicationIdSuffix = ".journey"
+            }
+        }
         release {
             isMinifyEnabled = true
             isShrinkResources = true

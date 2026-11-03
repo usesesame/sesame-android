@@ -29,7 +29,6 @@ import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 
-private const val SESAME_PACKAGE = "app.usesesame.android"
 private const val FIELD_CLASS = "android.widget.EditText"
 private const val UI_TIMEOUT_MS = 10_000L
 private const val POLL_INTERVAL_MS = 100L
@@ -259,7 +258,7 @@ class MasterPasswordExposureTest {
         val deadline = SystemClock.uptimeMillis() + UI_TIMEOUT_MS
         var focused = focusedWindow()
         while (SystemClock.uptimeMillis() < deadline) {
-            if (focused == null || focused.contains("$SESAME_PACKAGE/")) return
+            if (focused == null || focused.contains("${instrumentation.targetContext.packageName}/")) return
             SystemClock.sleep(POLL_INTERVAL_MS)
             focused = focusedWindow()
         }
