@@ -222,6 +222,13 @@ private fun RustFindingKind.toDomain(): FindingKind = when (this) {
     RustFindingKind.WEAK -> FindingKind.Weak
     RustFindingKind.COMMON -> FindingKind.Common
     RustFindingKind.OLD -> FindingKind.Old
+    RustFindingKind.DUPLICATE -> FindingKind.Duplicate
+    RustFindingKind.MISSING_WEBSITE -> FindingKind.MissingWebsite
+    RustFindingKind.MISSING_TWO_FACTOR -> FindingKind.MissingTwoFactor
+    RustFindingKind.MISSING_RECOVERY -> FindingKind.MissingRecovery
+    RustFindingKind.EXPIRED_CARD -> FindingKind.ExpiredCard
+    RustFindingKind.EXPIRING_CARD -> FindingKind.ExpiringCard
+    RustFindingKind.TWO_FACTOR_SITE -> FindingKind.TwoFactorSite
 }
 
 private fun RustPolicyRule.toDomain(): PolicyRule = when (this) {
@@ -238,7 +245,7 @@ private fun RustHealthReport.toDomain() = HealthReport(
             kind = category.kind.toDomain(),
             count = category.count.toInt(),
             items = category.items.map { item ->
-                HealthItem(item.id, item.title, item.subtitle, item.kinds.map { it.toDomain() })
+                HealthItem(item.id, item.title, item.subtitle, item.kinds.map { it.toDomain() }, item.itemKind.toDomain())
             },
         )
     },

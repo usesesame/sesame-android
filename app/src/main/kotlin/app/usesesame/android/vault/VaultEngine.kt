@@ -94,6 +94,13 @@ enum class FindingKind {
     Weak,
     Common,
     Old,
+    Duplicate,
+    MissingWebsite,
+    MissingTwoFactor,
+    MissingRecovery,
+    ExpiredCard,
+    ExpiringCard,
+    TwoFactorSite,
 }
 
 data class HealthItem(
@@ -101,6 +108,7 @@ data class HealthItem(
     val title: String,
     val subtitle: String,
     val kinds: List<FindingKind>,
+    val itemKind: ItemKind = ItemKind.Login,
 )
 
 data class HealthCategory(
