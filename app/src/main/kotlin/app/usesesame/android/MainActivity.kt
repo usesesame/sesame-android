@@ -58,6 +58,8 @@ import app.usesesame.android.ui.KitFile
 import app.usesesame.android.ui.MainFrame
 import app.usesesame.android.ui.PasswordChangeRoute
 import app.usesesame.android.ui.PasswordChangeViewModel
+import app.usesesame.android.ui.RecoveryReplacementViewModel
+import app.usesesame.android.ui.RecoveryReplacementRoute
 import app.usesesame.android.ui.PasswordScreen
 import app.usesesame.android.ui.SettingsScreen
 import app.usesesame.android.ui.SetupCheckingScreen
@@ -123,10 +125,17 @@ private fun MainRoot() {
     var backupsOpen by rememberSaveable { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
+    var recoveryUnlock by remember { mutableStateOf(false) }
     val password = rememberPasswordInput()
     val setup: SetupViewModel = viewModel(
         factory = viewModelFactory {
             initializer { SetupViewModel(app.repository, app.sessions, HandlerSearchScheduler()) }
+        },
+    )
+
+    val passwordChange: PasswordChangeViewModel = viewModel(
+        factory = viewModelFactory {
+            initializer { PasswordChangeViewModel(app.repository, app.sessions, HandlerSearchScheduler()) }
         },
     )
 
@@ -186,6 +195,25 @@ private fun MainRoot() {
         }
     }
 
+    fun unlockWithRecovery(bytes: ByteArray) {
+        val held = bytes.copyOf()
+        scope.launch {
+            try {
+                withContext(Dispatchers.Default) { app.sessions.unlockRecovery(app.repository.vaultPath, bytes) }
+                if (app.sessions.isUnlocked()) {
+                    passwordChange.beginRecovery(held.copyOf())
+                    unlocked = true
+                    error = null
+                }
+            } catch (failure: Exception) {
+                error = Copy.errorMessage(errorKind(failure))
+            } finally {
+                held.fill(0)
+                busy = false
+            }
+        }
+    }
+
     when {
         setup.step != null -> SetupRoute(setup, onSaveKit = { kitSaver.launch(KitFile.NAME) })
 
@@ -193,6 +221,8 @@ private fun MainRoot() {
 
         unlocked -> UnlockedRoot(
             destination = destination,
+            passwordChange = passwordChange,
+            recoveryReset = passwordChange.recoveryUnlockFlow,
             onSelect = {
                 generatorOpen = false
                 destination = it
@@ -261,8 +291,8 @@ private fun MainRoot() {
         )
 
         else -> PasswordScreen(
-            title = Copy.UNLOCK_TITLE,
-            body = null,
+            title = if (recoveryUnlock) "Use recovery kit" else Copy.UNLOCK_TITLE,
+            body = if (recoveryUnlock) "Enter your recovery kit to open the vault and choose a new master password." else null,
             actionLabel = Copy.UNLOCK,
             password = password,
             error = error,
@@ -271,11 +301,12 @@ private fun MainRoot() {
                 if (!password.isEmpty && !busy) {
                     busy = true
                     error = null
-                    unlock(password.consume())
+                    if (recoveryUnlock) unlockWithRecovery(password.consume()) else unlock(password.consume())
                 }
             },
-            secondaryLabel = null,
-            onSecondary = {},
+            secondaryLabel = if (recoveryUnlock) "Use master password" else "Use recovery kit",
+            onSecondary = { password.clear(); error = null; recoveryUnlock = !recoveryUnlock },
+            fieldLabel = if (recoveryUnlock) "Recovery kit" else Copy.MASTER_PASSWORD,
         )
     }
 }
@@ -283,6 +314,8 @@ private fun MainRoot() {
 @Composable
 private fun UnlockedRoot(
     destination: Destination,
+    passwordChange: PasswordChangeViewModel,
+    recoveryReset: Boolean,
     onSelect: (Destination) -> Unit,
     generatorOpen: Boolean,
     onSetGeneratorOpen: (Boolean) -> Unit,
@@ -332,12 +365,10 @@ private fun UnlockedRoot(
             initializer { ImportViewModel(sessions, HandlerSearchScheduler()) }
         },
     )
-    val passwordChange: PasswordChangeViewModel = viewModel(
-        factory = viewModelFactory {
-            initializer { PasswordChangeViewModel(app.repository, sessions, HandlerSearchScheduler()) }
-        },
-    )
     var passwordChangeOpen by rememberSaveable { mutableStateOf(false) }
+    val recovery: RecoveryReplacementViewModel = viewModel(
+        factory = viewModelFactory { initializer { RecoveryReplacementViewModel(sessions, HandlerSearchScheduler()) } },
+    )
     val backups: BackupsViewModel = viewModel(
         factory = viewModelFactory {
             initializer { BackupsViewModel(sessions, HandlerSearchScheduler()) }
@@ -347,8 +378,16 @@ private fun UnlockedRoot(
         ImportRoute(importer) { onSetImportOpen(false) }
         return
     }
-    if (passwordChangeOpen) {
+    if (passwordChangeOpen || recoveryReset) {
         PasswordChangeRoute(passwordChange) { passwordChangeOpen = false }
+        return
+    }
+    if (recovery.active) {
+        RecoveryReplacementRoute(recovery, onKit = {
+            recovery.leave()
+            passwordChange.acceptReplacement(it)
+            passwordChangeOpen = true
+        }, onClose = {})
         return
     }
     if (backupsOpen) {
@@ -409,6 +448,7 @@ private fun UnlockedRoot(
                         onOpenHealth = { healthOpen = true },
                         onOpenImport = { onSetImportOpen(true) },
                         onOpenPasswordChange = { passwordChangeOpen = true },
+                        onOpenRecovery = recovery::show,
                         onOpenBackups = { onSetBackupsOpen(true) },
                     )
                 }

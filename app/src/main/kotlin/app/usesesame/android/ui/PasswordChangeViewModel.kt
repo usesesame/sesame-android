@@ -62,6 +62,11 @@ class PasswordChangeViewModel(
     var safetyCopiesRemaining by mutableStateOf(0u)
         private set
 
+    var recoveryUnlockFlow by mutableStateOf(false)
+        private set
+    var replacement by mutableStateOf(false)
+        private set
+
     var kit: ByteArray? = null
         private set
 
@@ -74,6 +79,24 @@ class PasswordChangeViewModel(
     private var heldKit: ByteArray? = null
     private var cancelReadable: (() -> Unit)? = null
     private val removeLockListener = sessions.addLockListener { scheduler.runOnMain { reset() } }
+
+    fun beginRecovery(recoveryKit: ByteArray) {
+        if (closed || busy || step != PasswordChangeStep.Credentials) {
+            recoveryKit.fill(0)
+            return
+        }
+        continueFromCredentials(ByteArray(0), recoveryKit)
+        if (step == PasswordChangeStep.NewPassword) recoveryUnlockFlow = true
+    }
+
+    fun acceptReplacement(value: ChangedMasterPassword) {
+        if (closed || busy) { value.recoveryKit.fill(0); return }
+        reset()
+        replacement = true
+        kit = value.recoveryKit
+        safetyCopiesRemaining = value.safetyCopiesRemaining
+        step = PasswordChangeStep.Kit
+    }
 
     fun continueFromCredentials(currentPassword: ByteArray, recoveryKit: ByteArray) {
         if (closed || busy || step != PasswordChangeStep.Credentials) {
@@ -292,6 +315,8 @@ class PasswordChangeViewModel(
         kitSaved = false
         confirmGroups = emptyList()
         safetyCopiesRemaining = 0u
+        replacement = false
+        recoveryUnlockFlow = false
         attempts = 0
     }
 

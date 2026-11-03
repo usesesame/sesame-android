@@ -91,6 +91,30 @@ class PasswordChangeViewModelTest {
     }
 
     @Test
+    fun recoveryUnlockKeepsRouteUntilLockAndWipesKit() {
+        val kit = SETUP_KIT.toByteArray()
+        model.beginRecovery(kit)
+        assertTrue(model.recoveryUnlockFlow)
+        assertEquals(PasswordChangeStep.NewPassword, model.step)
+        sessions.lock()
+        scheduler.settle()
+        assertFalse(model.recoveryUnlockFlow)
+        assertArrayEquals(ByteArray(kit.size), kit)
+    }
+
+    @Test
+    fun replacementKitIsWipedOnLock() {
+        val kit = ROTATED_KIT.toByteArray()
+        model.acceptReplacement(app.usesesame.android.vault.ChangedMasterPassword(kit, 0u))
+        assertEquals(PasswordChangeStep.Kit, model.step)
+        assertTrue(model.replacement)
+        sessions.lock()
+        scheduler.settle()
+        assertArrayEquals(ByteArray(kit.size), kit)
+        assertNull(model.kit)
+    }
+
+    @Test
     fun theFlowStartsOnTheCredentialsStep() {
         assertEquals(PasswordChangeStep.Credentials, model.step)
         assertFalse(model.busy)

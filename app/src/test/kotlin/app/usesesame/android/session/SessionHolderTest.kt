@@ -47,6 +47,38 @@ class SessionHolderTest {
     }
 
     @Test
+    fun recoveryUnlockWipesKitAndRejectsStaleSession() {
+        val kit = app.usesesame.android.vault.SETUP_KIT.toByteArray()
+        engine.onUnlock = { holder.lock() }
+        assertLocked { holder.unlockRecovery("/v", kit) }
+        assertArrayEquals(ByteArray(kit.size), kit)
+        assertFalse(holder.isUnlocked())
+        assertTrue(engine.sessions.single().closed)
+    }
+
+    @Test
+    fun recoveryUnlockInstallsSessionWithoutPresence() {
+        val kit = app.usesesame.android.vault.SETUP_KIT.toByteArray()
+        holder.unlockRecovery("/v", kit)
+        assertArrayEquals(ByteArray(kit.size), kit)
+        assertTrue(holder.isUnlocked())
+        assertFalse(engine.sessions.single().presenceGranted)
+    }
+
+    @Test
+    fun recoveryUnlockWipesWrongKit() {
+        val kit = "fictional-wrong-kit".toByteArray()
+        try {
+            holder.unlockRecovery("/v", kit)
+            fail("expected a failure")
+        } catch (error: VaultException) {
+            assertEquals(VaultErrorKind.WrongRecoveryKit, error.kind)
+        }
+        assertArrayEquals(ByteArray(kit.size), kit)
+        assertFalse(holder.isUnlocked())
+    }
+
+    @Test
     fun startsLocked() {
         assertFalse(holder.isUnlocked())
         assertLocked { holder.withSession { it.logins() } }

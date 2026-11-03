@@ -95,6 +95,7 @@ fun PasswordChangeNewPasswordScreen(
 @Composable
 fun PasswordChangeKitScreen(
     kit: ByteArray?,
+    replacement: Boolean = false,
     readable: Boolean,
     saved: Boolean,
     problem: PasswordChangeProblem?,
@@ -104,7 +105,7 @@ fun PasswordChangeKitScreen(
 ) {
     KitPage(
         title = PasswordChangeCopy.KIT_TITLE,
-        body = PasswordChangeCopy.KIT_BODY,
+        body = if (replacement) "This kit replaces your old one. Sesame will not show it again." else PasswordChangeCopy.KIT_BODY,
         kit = kit,
         readable = readable,
         saved = saved,
@@ -136,11 +137,11 @@ fun PasswordChangeConfirmScreen(
 }
 
 @Composable
-fun PasswordChangeDoneScreen(safetyCopiesRemaining: UInt, onDone: () -> Unit) {
+fun PasswordChangeDoneScreen(safetyCopiesRemaining: UInt, onDone: () -> Unit, replacement: Boolean = false) {
     AnchoredScreenFrame(bottom = { PrimaryButton(PasswordChangeCopy.DONE_ACTION, onDone) }) {
-        ScreenTitle(PasswordChangeCopy.DONE_TITLE)
+        ScreenTitle(if (replacement) "Recovery kit replaced" else PasswordChangeCopy.DONE_TITLE)
         Spacer(Modifier.height(Spacing.s3))
-        BodyText(PasswordChangeCopy.DONE_BODY)
+        BodyText(if (replacement) "Your new recovery kit is the only one that works now." else PasswordChangeCopy.DONE_BODY)
         PasswordChangeCopy.leftoverCopies(safetyCopiesRemaining)?.let {
             Spacer(Modifier.height(Spacing.s3))
             ErrorText(it)

@@ -81,6 +81,10 @@ private class PreviewSession : VaultSessionHandle {
     override fun home(): VaultHome = unused()
     override fun search(query: String, kind: ItemKind?, limit: Int): List<ItemSummary> = unused()
     override fun itemDetail(id: String): ItemDetail = previewEditorCard
+    override fun recoveryReplacementStatus(): app.usesesame.android.vault.RecoveryReplacementStatus = unused()
+    override fun requestRecoveryReplacement(): app.usesesame.android.vault.RecoveryReplacementStatus = unused()
+    override fun cancelRecoveryReplacement() = unused()
+    override fun completeRecoveryReplacement(masterPassword: ByteArray): app.usesesame.android.vault.ChangedMasterPassword = unused()
     override fun grantPresence(masterPassword: ByteArray) = unused()
     override fun changeMasterPassword(
         currentPassword: ByteArray?,
@@ -128,6 +132,7 @@ private class PreviewEngine : VaultEngine {
     override fun importVault(source: ByteArray, masterPassword: ByteArray, destination: String): ImportedVault = unused()
     override fun createVault(destination: String, vaultName: String, masterPassword: ByteArray): NewVault = unused()
     override fun unlock(path: String, masterPassword: ByteArray): VaultSessionHandle = unused()
+    override fun unlockRecovery(path: String, recoveryKit: ByteArray): VaultSessionHandle = unused()
     override fun passwordStrength(password: ByteArray): PasswordStrength = unused()
     override fun checkMasterPassword(password: ByteArray): PolicyResult = unused()
 }
