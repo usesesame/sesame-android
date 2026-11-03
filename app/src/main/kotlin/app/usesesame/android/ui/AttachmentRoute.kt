@@ -107,7 +107,7 @@ internal fun AttachmentListScreen(
     onRemove: (DocumentAttachment) -> Unit,
     onAdd: () -> Unit,
 ) {
-    TabFrame(scrolls = true) {
+    ScrollingScreenFrame {
         TextAction(Copy.BACK, onBack)
         ScreenTitle("Attachments")
         MetaText("Up to 5 files, 5 MiB each", Modifier.padding(top = Spacing.s2))

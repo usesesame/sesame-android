@@ -34,7 +34,7 @@ fun AppSettingsRoute(onBack: () -> Unit) {
             runCatching { app.assets.open("licenses/${selected.second}").bufferedReader().use { it.readText() } }
                 .getOrDefault("Sesame could not open this licence.")
         }
-        TabFrame(scrolls = true) {
+        ScrollingScreenFrame {
             TextAction(Copy.BACK, back)
             ScreenTitle(selected.first)
             Spacer(Modifier.height(Spacing.s4))
@@ -43,7 +43,7 @@ fun AppSettingsRoute(onBack: () -> Unit) {
         }
         return
     }
-    TabFrame(scrolls = true) {
+    ScrollingScreenFrame {
         TextAction(Copy.BACK, back)
         ScreenTitle("App settings")
         Spacer(Modifier.height(Spacing.s4))
