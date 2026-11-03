@@ -20,7 +20,7 @@ class AttachmentViewModel(
         private set
     var attachments by mutableStateOf<List<DocumentAttachment>>(emptyList())
         private set
-    var error by mutableStateOf<VaultErrorKind?>(null)
+    var problem by mutableStateOf<AttachmentProblem?>(null)
         private set
     var busy by mutableStateOf(false)
         private set
@@ -48,7 +48,7 @@ class AttachmentViewModel(
     private fun <T> run(work: (app.usesesame.android.vault.VaultSessionHandle) -> T, done: (T) -> Unit = {}) {
         if (closed || busy || sessions.currentEpoch() != sessionEpoch) return
         busy = true
-        error = null
+        problem = null
         val expected = generation
         val epoch = sessionEpoch
         scheduler.runInBackground {
@@ -66,7 +66,7 @@ class AttachmentViewModel(
                 busy = false
                 result.fold(onSuccess = { value ->
                     done(value)
-                }, onFailure = { error = (it as? VaultException)?.kind ?: VaultErrorKind.Internal })
+                }, onFailure = { problem = attachmentProblem(it) })
             }
         }
     }
@@ -74,7 +74,7 @@ class AttachmentViewModel(
     fun add(filename: String, contentType: String, read: () -> ByteArray) {
         if (closed || busy || sessions.currentEpoch() != sessionEpoch) return
         busy = true
-        error = null
+        problem = null
         val expected = generation
         val epoch = sessionEpoch
         val currentRevision = revision
@@ -93,7 +93,7 @@ class AttachmentViewModel(
             scheduler.runOnMain {
                 if (closed || generation != expected || sessions.currentEpoch() != epoch) return@runOnMain
                 busy = false
-                result.fold(onSuccess = { refresh() }, onFailure = { error = (it as? VaultException)?.kind ?: VaultErrorKind.StorageFailed })
+                result.fold(onSuccess = { refresh() }, onFailure = { problem = attachmentProblem(it, VaultErrorKind.StorageFailed) })
             }
         }
     }
@@ -131,7 +131,7 @@ class AttachmentViewModel(
         if (closed || busy || sessions.currentEpoch() != sessionEpoch) return
         export = null
         busy = true
-        error = null
+        problem = null
         val expected = generation
         val epoch = sessionEpoch
         val currentRevision = revision
@@ -161,7 +161,7 @@ class AttachmentViewModel(
             scheduler.runOnMain {
                 if (closed || generation != expected || sessions.currentEpoch() != epoch) return@runOnMain
                 busy = false
-                result.onFailure { error = (it as? VaultException)?.kind ?: VaultErrorKind.StorageFailed }
+                result.onFailure { problem = attachmentProblem(it, VaultErrorKind.StorageFailed) }
             }
         }
     }
@@ -172,7 +172,7 @@ class AttachmentViewModel(
         attachments = emptyList()
         prompt = null
         export = null
-        error = null
+        problem = null
         busy = false
     }
     fun release() { closed = true; removeLockListener(); clear(); scheduler.shutdown() }

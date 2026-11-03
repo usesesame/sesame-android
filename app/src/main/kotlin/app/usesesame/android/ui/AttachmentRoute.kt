@@ -68,7 +68,7 @@ fun AttachmentRoute(detail: ItemDetail, onBack: () -> Unit) {
             body = Copy.presenceBody(prompt.filename),
             actionLabel = Copy.PRESENCE_CONFIRM,
             password = password,
-            error = model.error?.let(Copy::errorMessage),
+            error = model.problem?.let(AttachmentCopy::message),
             busy = model.busy,
             onAction = { if (!model.busy && !password.isEmpty) model.grant(password.consume()) },
             secondaryLabel = Copy.CANCEL,
@@ -78,7 +78,7 @@ fun AttachmentRoute(detail: ItemDetail, onBack: () -> Unit) {
     }
     val remove = deleting
     if (remove != null) {
-        ConfirmFrame(title = "Remove attachment?", body = "Remove ${remove.filename} from this document?", error = model.error?.let(Copy::errorMessage)) {
+        ConfirmFrame(title = "Remove attachment?", body = "Remove ${remove.filename} from this document?", error = model.problem?.let(AttachmentCopy::message)) {
             PrimaryButton("Remove", { model.remove(remove); deleting = null }, enabled = !model.busy)
             SecondaryButton(Copy.CANCEL, { deleting = null }, enabled = !model.busy)
         }
@@ -86,7 +86,7 @@ fun AttachmentRoute(detail: ItemDetail, onBack: () -> Unit) {
     }
     AttachmentListScreen(
         attachments = model.attachments,
-        error = model.error,
+        error = model.problem,
         busy = model.busy,
         onBack = onBack,
         onRefresh = model::refresh,
@@ -99,7 +99,7 @@ fun AttachmentRoute(detail: ItemDetail, onBack: () -> Unit) {
 @Composable
 internal fun AttachmentListScreen(
     attachments: List<DocumentAttachment>,
-    error: VaultErrorKind?,
+    error: AttachmentProblem?,
     busy: Boolean,
     onBack: () -> Unit,
     onRefresh: () -> Unit,
@@ -111,8 +111,8 @@ internal fun AttachmentListScreen(
         TextAction(Copy.BACK, onBack)
         ScreenTitle("Attachments")
         MetaText("Up to 5 files, 5 MiB each", Modifier.padding(top = Spacing.s2))
-        ErrorText(error?.let(Copy::errorMessage), Modifier.padding(top = Spacing.s2))
-        if (error == VaultErrorKind.RevisionConflict) TextAction("Refresh", onRefresh, enabled = !busy)
+        ErrorText(error?.let(AttachmentCopy::message), Modifier.padding(top = Spacing.s2))
+        if (error?.kind == VaultErrorKind.RevisionConflict) TextAction("Refresh", onRefresh, enabled = !busy)
         Spacer(Modifier.height(Spacing.s4))
         attachments.forEach { attachment ->
             Column {

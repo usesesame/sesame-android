@@ -5,13 +5,16 @@ import app.usesesame.android.session.NoIdleScheduler
 import app.usesesame.android.session.SessionHolder
 import app.usesesame.android.vault.DocumentAttachment
 import app.usesesame.android.vault.FakeVaultEngine
+import app.usesesame.android.vault.ValidationReason
 import app.usesesame.android.vault.VaultErrorKind
+import app.usesesame.android.vault.VaultException
 import java.io.IOException
 import java.io.OutputStream
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import kotlin.concurrent.thread
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -56,7 +59,7 @@ class AttachmentViewModelTest {
         model.add("example.txt", "text/plain") { bytes }
         scheduler.settle()
         assertTrue(bytes.all { it == 0.toByte() })
-        assertEquals(VaultErrorKind.RevisionConflict, model.error)
+        assertEquals(VaultErrorKind.RevisionConflict, model.problem?.kind)
     }
 
     @Test fun lockingBeforeReadFinishesWipesBytesAndDoesNotWrite() {
@@ -73,7 +76,7 @@ class AttachmentViewModelTest {
         model.grant(wrong)
         scheduler.settle()
         assertTrue(wrong.all { it == 0.toByte() })
-        assertEquals(VaultErrorKind.PasswordIncorrect, model.error)
+        assertEquals(VaultErrorKind.PasswordIncorrect, model.problem?.kind)
         model.cancelPrompt()
         model.requestExport(attachment)
         model.grant(engine.correctPassword.copyOf())
@@ -89,8 +92,33 @@ class AttachmentViewModelTest {
         scheduler.settle()
         model.save { object : OutputStream() { override fun write(b: Int) { throw IOException() } } }
         scheduler.settle()
-        assertEquals(VaultErrorKind.StorageFailed, model.error)
+        assertEquals(VaultErrorKind.StorageFailed, model.problem?.kind)
+        assertEquals(AttachmentCopy.IO_FAILED, AttachmentCopy.message(model.problem!!))
         assertTrue(engine.sessions.single().attachmentOutputs.single().all { it == 0.toByte() })
+    }
+
+    @Test fun anOversizedAttachmentDoesNotReportTheVaultImportLimit() {
+        model.add("example.txt", "text/plain") { throw VaultException(VaultErrorKind.TooLarge) }
+        scheduler.settle()
+        assertEquals(VaultErrorKind.TooLarge, model.problem?.kind)
+        assertEquals(AttachmentCopy.TOO_LARGE, AttachmentCopy.message(model.problem!!))
+        assertFalse(AttachmentCopy.message(model.problem!!).contains("64 MiB"))
+    }
+
+    @Test fun anInputReadFailureUsesTheAttachmentMessage() {
+        model.add("example.txt", "text/plain") { throw IOException() }
+        scheduler.settle()
+        assertEquals(VaultErrorKind.StorageFailed, model.problem?.kind)
+        assertEquals(AttachmentCopy.IO_FAILED, AttachmentCopy.message(model.problem!!))
+    }
+
+    @Test fun aValidationFailureKeepsItsAttachmentContext() {
+        model.add("example.txt", "text/plain") {
+            throw VaultException(VaultErrorKind.Validation, reason = ValidationReason.TooMany, fieldKey = "attachments")
+        }
+        scheduler.settle()
+        assertEquals("attachments", model.problem?.fieldKey)
+        assertEquals(AttachmentCopy.TOO_MANY, AttachmentCopy.message(model.problem!!))
     }
 
     @Test fun releaseWipesAQueuedPassword() {

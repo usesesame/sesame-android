@@ -49,7 +49,7 @@ private fun AttachmentPreview(
             } else {
                 AttachmentListScreen(
                     attachments = if (mode == AttachmentPreviewMode.List) listOf(DocumentAttachment("fictional", "example.txt", "text/plain", 128uL)) else emptyList(),
-                    error = if (mode == AttachmentPreviewMode.Failure) VaultErrorKind.RevisionConflict else null,
+                    error = if (mode == AttachmentPreviewMode.Failure) AttachmentProblem(VaultErrorKind.RevisionConflict) else null,
                     busy = false, onBack = {}, onRefresh = {}, onSave = {}, onRemove = {}, onAdd = {},
                 )
             }
