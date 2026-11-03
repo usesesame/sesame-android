@@ -103,6 +103,19 @@ class PasswordChangeViewModelTest {
     }
 
     @Test
+    fun deferredLockResetRunsBeforeNewRecoveryContinuation() {
+        scheduler.deferMain = true
+        sessions.lock()
+        val epoch = sessions.unlockRecovery("/vault/vault.sesame", SETUP_KIT.toByteArray())
+        scheduler.runOnMain {
+            sessions.withSessionAtEpoch(epoch) { model.beginRecovery(SETUP_KIT.toByteArray()) }
+        }
+        scheduler.runMain()
+        assertTrue(model.recoveryUnlockFlow)
+        assertEquals(PasswordChangeStep.NewPassword, model.step)
+    }
+
+    @Test
     fun replacementKitIsWipedOnLock() {
         val kit = ROTATED_KIT.toByteArray()
         model.acceptReplacement(app.usesesame.android.vault.ChangedMasterPassword(kit, 0u))

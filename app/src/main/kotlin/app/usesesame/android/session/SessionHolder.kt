@@ -24,6 +24,7 @@ class SessionHolder(
     private var session: VaultSessionHandle? = null
     private var lastUse = 0L
     private var epoch = 0L
+    private var notifyingLock = false
 
     fun unlock(path: String, masterPassword: ByteArray) {
         val startEpoch = currentEpoch()
@@ -48,27 +49,23 @@ class SessionHolder(
     fun currentEpoch(): Long = synchronized(monitor) { epoch }
 
     fun onUserInteraction() {
-        var expired = false
         synchronized(monitor) {
-            expired = expireIfIdleLocked()
+            expireIfIdleLocked()
             if (session != null) touchLocked()
         }
-        if (expired) notifyLocked()
     }
 
     fun setIdleTimeoutMs(timeoutMs: Long) {
         require(timeoutMs in 1..900_000)
-        val expired: Boolean
         synchronized(monitor) {
             idleTimeoutMs = timeoutMs
-            expired = expireIfIdleLocked()
+            expireIfIdleLocked()
             if (session != null) {
                 scheduler.cancel()
                 val remaining = (timeoutMs - (clock() - lastUse).coerceAtLeast(0)).coerceAtLeast(0)
                 scheduler.postDelayed(remaining) { checkIdle() }
             }
         }
-        if (expired) notifyLocked()
     }
 
     fun adopt(opened: VaultSessionHandle, startEpoch: Long) {
@@ -79,7 +76,7 @@ class SessionHolder(
         var replaced: VaultSessionHandle? = null
         var discard = false
         synchronized(monitor) {
-            if (epoch != startEpoch) {
+            if (epoch != startEpoch || notifyingLock) {
                 discard = true
             } else {
                 replaced = session
@@ -96,29 +93,16 @@ class SessionHolder(
         return startEpoch + 1
     }
 
-    fun isUnlocked(): Boolean {
-        val expired: Boolean
-        val unlocked: Boolean
-        synchronized(monitor) {
-            expired = expireIfIdleLocked()
-            unlocked = session != null
-        }
-        if (expired) notifyLocked()
-        return unlocked
+    fun isUnlocked(): Boolean = synchronized(monitor) {
+        expireIfIdleLocked()
+        session != null
     }
 
-    fun <T> withSession(touch: Boolean = true, block: (VaultSessionHandle) -> T): T {
-        var expired = false
-        try {
-            return synchronized(monitor) {
-                expired = expireIfIdleLocked()
-                val active = session ?: throw VaultException(VaultErrorKind.Locked)
-                if (touch) touchLocked()
-                block(active)
-            }
-        } finally {
-            if (expired) notifyLocked()
-        }
+    fun <T> withSession(touch: Boolean = true, block: (VaultSessionHandle) -> T): T = synchronized(monitor) {
+        expireIfIdleLocked()
+        val active = session ?: throw VaultException(VaultErrorKind.Locked)
+        if (touch) touchLocked()
+        block(active)
     }
 
     fun <T> withSessionAtEpoch(expectedEpoch: Long, block: (VaultSessionHandle) -> T): T =
@@ -128,8 +112,7 @@ class SessionHolder(
         }
 
     fun lock() {
-        val changed = synchronized(monitor) { lockLocked() }
-        if (changed) notifyLocked()
+        synchronized(monitor) { lockLocked() }
     }
 
     fun addLockListener(listener: () -> Unit): () -> Unit {
@@ -138,8 +121,7 @@ class SessionHolder(
     }
 
     private fun checkIdle() {
-        val expired = synchronized(monitor) { expireIfIdleLocked() }
-        if (expired) notifyLocked()
+        synchronized(monitor) { expireIfIdleLocked() }
     }
 
     private fun touchLocked() {
@@ -161,11 +143,13 @@ class SessionHolder(
         scheduler.cancel()
         runCatching { active.lock() }
         closeQuietly(active)
+        notifyingLock = true
+        try {
+            listeners.forEach { runCatching { it() } }
+        } finally {
+            notifyingLock = false
+        }
         return true
-    }
-
-    private fun notifyLocked() {
-        listeners.forEach { it() }
     }
 
     private fun closeQuietly(handle: VaultSessionHandle) {
