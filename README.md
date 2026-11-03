@@ -1,6 +1,8 @@
 # Sesame Android
 
-This is the Android app for Sesame. It is a Kotlin and Jetpack Compose shell around a Rust library, `sesame-mobile`, which links `sesame-core` from the desktop repository and exposes it to Kotlin through UniFFI. The app currently shows one screen with the core API version. It is licensed under AGPL-3.0-or-later.
+Sesame Android is an offline, writable vault app. It can create a vault, import items, search and edit records, generate passwords, show codes, and fill logins through Android Autofill. It also supports encrypted backups, recovery kits, document attachments, folders, tags, trash, history and an offline password checkup.
+
+The Kotlin and Jetpack Compose app calls the Rust library `sesame-mobile` through UniFFI. The library links `sesame-core` from the desktop repository. The source stays local and is licensed under AGPL-3.0-or-later.
 
 ## Prerequisites
 
@@ -28,3 +30,17 @@ scripts/check-16k.sh app/build/outputs/apk/release/app-release-unsigned.apk
 `scripts/build-rust.sh` builds the release library for `arm64-v8a` and `x86_64` and generates the Kotlin bindings under `app/build/generated`. Gradle runs it before every build, so you only call it by hand to check the Rust side alone. `scripts/check-16k.sh` fails if a native library in the APK has a segment aligned below 16 KiB or if `zipalign` rejects the APK.
 
 Gradle dependency verification is on. After you change a dependency, run `./gradlew --write-verification-metadata sha256 help assembleDebug assembleRelease lintDebug testDebugUnitTest` and commit the updated `gradle/verification-metadata.xml`.
+
+## Isolated instrumented tests
+
+Use the isolated debug build for device tests. Its application ID is `app.usesesame.android.journey`, and the test APK is `app.usesesame.android.journey.test`. Journey fixtures check the application ID before clearing their disposable vault data. They refuse to clear the normal `app.usesesame.android` package.
+
+Replace `DEVICE_SERIAL` with the target device serial. These commands install both isolated APKs and the Example Login test app, then run the instrumented suite. The provider tests temporarily change the selected autofill service and restore its previous value afterward.
+
+```sh
+source scripts/env.sh && ./gradlew -PsesameIsolatedTest=true :app:assembleDebug :app:assembleDebugAndroidTest :filltarget:assembleDebug
+source scripts/env.sh && adb -s DEVICE_SERIAL install -r app/build/outputs/apk/debug/app-debug.apk
+source scripts/env.sh && adb -s DEVICE_SERIAL install -r app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+source scripts/env.sh && adb -s DEVICE_SERIAL install -r filltarget/build/outputs/apk/debug/filltarget-debug.apk
+source scripts/env.sh && adb -s DEVICE_SERIAL shell am instrument -w app.usesesame.android.journey.test/androidx.test.runner.AndroidJUnitRunner
+```
