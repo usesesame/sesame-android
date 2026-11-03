@@ -27,6 +27,7 @@ import androidx.compose.ui.unit.dp
 import app.usesesame.android.theme.SesameFonts
 import app.usesesame.android.theme.SesameTheme
 import app.usesesame.android.theme.Spacing
+import app.usesesame.android.vault.ItemKind
 import app.usesesame.android.vault.CurrentCode
 import app.usesesame.android.vault.VaultErrorKind
 
@@ -44,6 +45,7 @@ class DetailActions(
     val onToggleFavourite: () -> Unit = {},
     val onMove: () -> Unit = {},
     val onHistory: () -> Unit = {},
+    val onAttachments: () -> Unit = {},
     val onAddTag: () -> Unit = {},
     val onRemoveTag: (String) -> Unit = {},
     val onDelete: () -> Unit = {},
@@ -125,6 +127,7 @@ private fun LoadedDetail(content: DetailContent.Loaded, ui: DetailUi, actions: D
         layout.legacy.forEach { RowView(it, ui.revealed[it.key], actions) }
     }
     TagsSection(detail.tags, ui, actions)
+    if (detail.kind == ItemKind.Document) NavigationRow("Attachments", actions.onAttachments, Modifier.padding(top = Spacing.s4))
     NavigationRow(Copy.HISTORY, actions.onHistory, Modifier.padding(top = Spacing.s4))
     TextAction(Copy.DELETE, actions.onDelete, enabled = !ui.working, destructive = true)
 }

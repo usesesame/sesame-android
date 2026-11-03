@@ -1,0 +1,106 @@
+package app.usesesame.android.ui
+
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import app.usesesame.android.sesame
+import app.usesesame.android.session.HandlerSearchScheduler
+import app.usesesame.android.theme.SesameTheme
+import app.usesesame.android.theme.Spacing
+import app.usesesame.android.vault.DocumentAttachment
+import app.usesesame.android.vault.ItemDetail
+import app.usesesame.android.vault.VaultErrorKind
+import app.usesesame.android.vault.VaultException
+import app.usesesame.android.vault.displayNameOf
+
+@Composable
+fun AttachmentRoute(detail: ItemDetail, onBack: () -> Unit) {
+    val context = LocalContext.current
+    val resolver = context.contentResolver
+    val model = remember(detail.id) { AttachmentViewModel(context.sesame.sessions, HandlerSearchScheduler(), detail.id, detail.revision) }
+    DisposableEffect(model) { onDispose { model.release() } }
+    LaunchedEffect(model) { model.load() }
+    var deleting by remember { mutableStateOf<DocumentAttachment?>(null) }
+    var inputEpoch by remember { mutableStateOf<Long?>(null) }
+    val password = rememberPasswordInput()
+    val input = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        val expected = inputEpoch
+        inputEpoch = null
+        if (uri != null && expected != null && expected == context.sesame.sessions.currentEpoch()) {
+            val name = displayNameOf(resolver, uri).ifBlank { "Attachment" }
+            val type = runCatching { resolver.getType(uri) }.getOrNull().orEmpty()
+            model.add(name, type) {
+                val stream = resolver.openInputStream(uri) ?: throw VaultException(VaultErrorKind.StorageFailed)
+                stream.use { readAttachment(it) }
+            }
+        }
+    }
+    val output = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("*/*")) { uri ->
+        if (uri == null) model.cancelExport() else model.save { resolver.openOutputStream(uri, "w") }
+    }
+    val selected = model.export
+    LaunchedEffect(selected) { if (selected != null) output.launch("sesame-attachment") }
+    BackHandler {
+        when {
+            model.prompt != null -> model.cancelPrompt()
+            deleting != null -> deleting = null
+            else -> onBack()
+        }
+    }
+    val prompt = model.prompt
+    if (prompt != null) {
+        PasswordScreen(
+            title = Copy.PRESENCE_TITLE,
+            body = Copy.presenceBody(prompt.filename),
+            actionLabel = Copy.PRESENCE_CONFIRM,
+            password = password,
+            error = model.error?.let(Copy::errorMessage),
+            busy = model.busy,
+            onAction = { if (!model.busy && !password.isEmpty) model.grant(password.consume()) },
+            secondaryLabel = Copy.CANCEL,
+            onSecondary = model::cancelPrompt,
+        )
+        return
+    }
+    val remove = deleting
+    if (remove != null) {
+        ConfirmFrame(title = "Remove attachment?", body = "Remove ${remove.filename} from this document?", error = model.error?.let(Copy::errorMessage)) {
+            PrimaryButton("Remove", { model.remove(remove); deleting = null }, enabled = !model.busy)
+            SecondaryButton(Copy.CANCEL, { deleting = null }, enabled = !model.busy)
+        }
+        return
+    }
+    TabFrame(scrolls = true) {
+        TextAction(Copy.BACK, onBack)
+        ScreenTitle("Attachments")
+        MetaText("Up to 5 files, 5 MiB each", Modifier.padding(top = Spacing.s2))
+        ErrorText(model.error?.let(Copy::errorMessage), Modifier.padding(top = Spacing.s2))
+        if (model.error == VaultErrorKind.RevisionConflict) TextAction("Refresh", model::refresh, enabled = !model.busy)
+        Spacer(Modifier.height(Spacing.s4))
+        model.attachments.forEach { attachment ->
+            Column {
+                BodyText(attachment.filename)
+                MetaText("${attachment.sizeBytes} bytes")
+                TextAction("Save file", { model.requestExport(attachment) }, enabled = !model.busy)
+                TextAction("Remove", { deleting = attachment }, enabled = !model.busy, destructive = true)
+                HorizontalDivider(color = SesameTheme.colors.borderSoft)
+            }
+        }
+        Spacer(Modifier.height(Spacing.s3))
+        PrimaryButton("Add attachment", { inputEpoch = context.sesame.sessions.currentEpoch(); input.launch(arrayOf("*/*")) }, enabled = !model.busy && model.attachments.size < 5)
+    }
+}

@@ -213,7 +213,7 @@ class VaultException(
 
 data class RecoveryReplacementStatus(val pending: Boolean, val secondsRemaining: ULong, val ready: Boolean)
 
-interface VaultSessionHandle : AutoCloseable, ImportOps, BackupOps {
+interface VaultSessionHandle : AutoCloseable, ImportOps, BackupOps, AttachmentOps {
     fun isLocked(): Boolean
     fun vaultName(): String
     fun setupComplete(): Boolean

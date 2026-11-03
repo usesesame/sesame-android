@@ -174,6 +174,12 @@ class FakeSession(
     val completedWith = mutableListOf<ByteArray>()
     val resumedKits = mutableListOf<ByteArray>()
     var healthReport = HealthReport(0, 0, emptyList(), emptyList())
+    var attachmentFailure: VaultErrorKind? = null
+    var attachmentRemoveCalls = 0
+    var attachmentRead = byteArrayOf(1, 2, 3)
+    val attachmentInputs = mutableListOf<ByteArray>()
+    val attachmentOutputs = mutableListOf<ByteArray>()
+    var attachmentList = listOf<DocumentAttachment>()
     var healthCalls = 0
     var healthFailure: VaultErrorKind? = null
     var currentKit = SETUP_KIT.toByteArray()
@@ -472,6 +478,27 @@ class FakeSession(
         detailCalls += 1
         val stored = details[id] ?: throw VaultException(VaultErrorKind.ItemNotFound)
         return stored.copy(revision = revisionOf(id))
+    }
+
+    override fun documentAttachments(id: String): List<DocumentAttachment> {
+        attachmentFailure?.let { throw VaultException(it) }
+        return attachmentList
+    }
+
+    override fun addDocumentAttachment(id: String, revision: UInt, filename: String, contentType: String, content: ByteArray) {
+        attachmentInputs.add(content)
+        attachmentFailure?.let { throw VaultException(it) }
+    }
+
+    override fun removeDocumentAttachment(id: String, attachmentId: String, revision: UInt) {
+        attachmentRemoveCalls++
+        attachmentFailure?.let { throw VaultException(it) }
+    }
+
+    override fun readDocumentAttachment(id: String, attachmentId: String, revision: UInt): ByteArray {
+        attachmentFailure?.let { throw VaultException(it) }
+        if (!presenceGranted) throw VaultException(VaultErrorKind.PresenceRequired)
+        return attachmentRead.copyOf().also { attachmentOutputs.add(it) }
     }
 
     override fun grantPresence(masterPassword: ByteArray) {

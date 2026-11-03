@@ -92,6 +92,8 @@ class ItemDetailViewModel(
         load()
     }
 
+    fun refresh() { if (!closed) load() }
+
     private fun load() {
         val expected = generation
         scheduler.runInBackground {
