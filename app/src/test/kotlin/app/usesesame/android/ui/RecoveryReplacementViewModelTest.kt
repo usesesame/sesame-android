@@ -13,6 +13,12 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class RecoveryReplacementViewModelTest {
+    @Test
+    fun waitMessageUsesTheRightHourForm() {
+        assertEquals("About 1 hour remains.", recoveryWaitMessage(1uL))
+        assertEquals("About 2 hours remain.", recoveryWaitMessage(3601uL))
+        assertEquals("About 72 hours remain.", recoveryWaitMessage(259201uL))
+    }
     private val engine = FakeVaultEngine()
     private val scheduler = ManualScheduler()
     private val sessions = SessionHolder(engine, { 0L }, NoIdleScheduler())

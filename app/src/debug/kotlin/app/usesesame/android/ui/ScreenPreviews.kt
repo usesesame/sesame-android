@@ -1070,3 +1070,35 @@ fun ReplacementKitLight() {
 fun ReplacementKitDark() {
     PreviewGallery(PreviewScreen.ReplacementKit, dark = true, fontScale = 1f)
 }
+
+@Preview
+@Composable
+fun RecoveryUnlockLarge() = PreviewGallery(PreviewScreen.RecoveryUnlock, dark = false, fontScale = 2f)
+
+@Preview
+@Composable
+fun ReplacementStatusLarge() = PreviewGallery(PreviewScreen.ReplacementStatus, dark = false, fontScale = 2f)
+
+@Preview
+@Composable
+fun ReplacementWaitLarge() = PreviewGallery(PreviewScreen.ReplacementWait, dark = false, fontScale = 2f)
+
+@Preview
+@Composable
+fun ReplacementReadyLarge() = PreviewGallery(PreviewScreen.ReplacementReady, dark = false, fontScale = 2f)
+
+@Preview
+@Composable
+fun ReplacementKitLarge() = PreviewGallery(PreviewScreen.ReplacementKit, dark = false, fontScale = 2f)
+
+@Preview
+@Composable
+fun ReplacementAuthorizationLight() = PreviewGallery(PreviewScreen.ReplacementAuthorization, dark = false, fontScale = 1f)
+
+@Preview
+@Composable
+fun ReplacementAuthorizationDark() = PreviewGallery(PreviewScreen.ReplacementAuthorization, dark = true, fontScale = 1f)
+
+@Preview
+@Composable
+fun ReplacementAuthorizationLarge() = PreviewGallery(PreviewScreen.ReplacementAuthorization, dark = false, fontScale = 2f)
