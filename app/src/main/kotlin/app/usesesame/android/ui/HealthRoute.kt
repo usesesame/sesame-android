@@ -10,7 +10,6 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 import app.usesesame.android.session.HandlerSearchScheduler
 import app.usesesame.android.sesame
 import app.usesesame.android.vault.HealthItem
-import app.usesesame.android.vault.ItemKind
 import app.usesesame.android.vault.ItemSummary
 
 @Composable
@@ -33,4 +32,4 @@ fun HealthRoute(onBack: () -> Unit, onOpenItem: (ItemSummary) -> Unit) {
     )
 }
 
-private fun HealthItem.toSummary() = ItemSummary(id, ItemKind.Login, title, subtitle, false, null)
+internal fun HealthItem.toSummary() = ItemSummary(id, itemKind, title, subtitle, false, null)

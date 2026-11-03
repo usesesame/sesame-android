@@ -23,7 +23,7 @@ class HealthViewModelTest {
     private lateinit var model: HealthViewModel
 
     private fun item(id: String, title: String, vararg kinds: FindingKind) =
-        HealthItem(id, title, "$id.person", kinds.toList())
+        HealthItem(id, title, "$id.person", kinds.toList(), app.usesesame.android.vault.ItemKind.Login)
 
     private val mail = item("mail", "Example mail", FindingKind.Reused)
     private val shop = item("shop", "Example shop", FindingKind.Reused, FindingKind.Old)
@@ -194,5 +194,11 @@ class HealthViewModelTest {
             }
         }
     }
+    @Test
+    fun cardFindingsOpenTheCardKind() {
+        val card = HealthItem("fictional-card", "Example card", "Example", listOf(FindingKind.ExpiredCard), app.usesesame.android.vault.ItemKind.Card)
+        assertEquals(app.usesesame.android.vault.ItemKind.Card, card.toSummary().kind)
+    }
+
 }
 

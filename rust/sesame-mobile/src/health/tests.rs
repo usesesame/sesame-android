@@ -40,6 +40,8 @@ fn entry(id: &str, title: &str, username: &str, password: &str) -> VaultEntry {
     entry.username = username.to_string();
     entry.url = "https://service.example.test".to_string();
     entry.password = password.to_string();
+    entry.totp = Some("JBSWY3DPEHPK3PXP".into());
+    entry.recovery_not_applicable = true;
     entry.revision = 1;
     entry.password_updated_at = unix_timestamp();
     entry
@@ -99,7 +101,7 @@ fn ids(category: &HealthCategory) -> Vec<&str> {
 }
 
 #[test]
-fn the_report_lists_five_categories_in_the_desktop_order() {
+fn the_report_lists_categories_in_order() {
     let report = report();
     let order: Vec<FindingKind> = report.categories.iter().map(|c| c.kind).collect();
     assert_eq!(
@@ -110,6 +112,13 @@ fn the_report_lists_five_categories_in_the_desktop_order() {
             FindingKind::Weak,
             FindingKind::Common,
             FindingKind::Old,
+            FindingKind::Duplicate,
+            FindingKind::MissingWebsite,
+            FindingKind::MissingTwoFactor,
+            FindingKind::MissingRecovery,
+            FindingKind::ExpiredCard,
+            FindingKind::ExpiringCard,
+            FindingKind::TwoFactorSite,
         ]
     );
     for category in &report.categories {
@@ -147,6 +156,7 @@ fn items_carry_the_title_the_username_and_every_kind_they_have() {
         common.items,
         vec![HealthItem {
             id: "common-1".to_string(),
+            item_kind: ItemKind::Login,
             title: "Glacier Common".to_string(),
             subtitle: "glacier.person".to_string(),
             kinds: vec![FindingKind::Weak, FindingKind::Common],
@@ -270,7 +280,7 @@ fn the_session_reports_health_and_refuses_after_lock() {
 }
 
 #[test]
-fn an_empty_vault_has_five_empty_categories() {
+fn an_empty_vault_has_empty_categories() {
     let directory = TestDir::new();
     let path = directory.path("empty.sesame");
     build_vault(&path, |payload| payload.entries.clear()).expect("vault");
@@ -279,7 +289,7 @@ fn an_empty_vault_has_five_empty_categories() {
     assert_eq!(report.login_count, 0);
     assert_eq!(report.clean_count, 0);
     assert!(report.reuse_groups.is_empty());
-    assert_eq!(report.categories.len(), 5);
+    assert_eq!(report.categories.len(), 12);
     assert!(report
         .categories
         .iter()
@@ -433,4 +443,99 @@ fn the_policy_returns_nothing_that_holds_the_password() {
     let text = format!("{:?}", check_master_password(PATTERN.as_bytes().to_vec())).to_lowercase();
     assert!(!text.contains("needle"));
     assert!(!text.contains("qwerty-"));
+}
+
+#[test]
+fn checkup_flags_missing_details_but_excludes_code_only_entries() {
+    let mut payload = VaultPayload::default();
+    let mut missing = entry("missing", "Missing", "person", CLEAN);
+    missing.url.clear();
+    missing.totp = None;
+    missing.recovery_not_applicable = false;
+    let mut codes = entry("codes", "Codes", "", "");
+    codes.url.clear();
+    codes.totp = Some("JBSWY3DPEHPK3PXP".into());
+    payload.entries.extend([missing, codes]);
+    let report = report_for(&payload).expect("report");
+    assert_eq!(
+        ids(category(&report, FindingKind::MissingWebsite)),
+        vec!["missing"]
+    );
+    assert_eq!(
+        ids(category(&report, FindingKind::MissingTwoFactor)),
+        vec!["missing"]
+    );
+    assert_eq!(
+        ids(category(&report, FindingKind::MissingRecovery)),
+        vec!["missing"]
+    );
+}
+
+#[test]
+fn duplicates_catalog_sites_and_card_expiry_use_core_rules() {
+    let mut payload = VaultPayload::default();
+    let mut first = entry("first", "First", "fictional", CLEAN);
+    first.url = "https://github.com".into();
+    let mut second = entry("second", "Second", "fictional", UNMIGRATED);
+    second.url = "https://github.com".into();
+    second.urls.push("https://github.com".into());
+    payload.entries.extend([first, second]);
+    let mut expired = Card::default();
+    expired.id = "expired".into();
+    expired.title = "Old card".into();
+    expired.expiry_month = "01".into();
+    expired.expiry_year = "2001".into();
+    let mut malformed = Card::default();
+    malformed.id = "malformed".into();
+    malformed.expiry_month = "13".into();
+    malformed.expiry_year = "not a year".into();
+    payload.cards.extend([expired, malformed]);
+    let report = report_for(&payload).expect("report");
+    assert_eq!(
+        ids(category(&report, FindingKind::Duplicate)),
+        vec!["first", "second"]
+    );
+    assert_eq!(
+        ids(category(&report, FindingKind::TwoFactorSite)),
+        vec!["first", "second"]
+    );
+    let cards = category(&report, FindingKind::ExpiredCard);
+    assert_eq!(ids(cards), vec!["expired"]);
+    assert_eq!(cards.items[0].item_kind, ItemKind::Card);
+    assert!(category(&report, FindingKind::ExpiringCard)
+        .items
+        .is_empty());
+}
+
+#[test]
+fn expiring_cards_match_the_core_for_dates_near_today() {
+    let seconds = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .expect("clock after epoch")
+        .as_secs();
+    let approximate_year = 1970 + seconds / 31_556_952;
+    let mut payload = VaultPayload::default();
+    let mut expected = Vec::new();
+    for year in approximate_year - 1..=approximate_year + 1 {
+        for month in 1..=12 {
+            let mut card = Card::default();
+            card.id = format!("{year}-{month}");
+            card.title = card.id.clone();
+            card.expiry_year = year.to_string();
+            card.expiry_month = month.to_string();
+            let mut isolated = VaultPayload::default();
+            let mut expiry = Card::default();
+            expiry.expiry_month.clone_from(&card.expiry_month);
+            expiry.expiry_year.clone_from(&card.expiry_year);
+            isolated.cards.push(expiry);
+            if security_summary(&isolated).expiring_cards > 0 {
+                expected.push(card.id.clone());
+            }
+            payload.cards.push(card);
+        }
+    }
+    assert!(!expected.is_empty());
+    expected.sort();
+    let report = report_for(&payload).expect("report");
+    assert_eq!(ids(category(&report, FindingKind::ExpiringCard)), expected);
 }

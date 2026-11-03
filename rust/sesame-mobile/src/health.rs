@@ -1,11 +1,15 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::OnceLock;
 
+use crate::search::ItemKind;
 use sesame_core::password_analysis::{
     analyse_password, analyse_password_value, check_new_master_password,
     MIN_MASTER_PASSWORD_CHARACTERS,
 };
-use sesame_core::types::{VaultEntry, VaultPayload};
+use sesame_core::snapshot::{duplicate_key, duplicate_key_counts, security_summary};
+use sesame_core::two_factor::site_offers_two_factor;
+use sesame_core::types::{Card, VaultEntry, VaultPayload};
+use sesame_core::util::domain_from_url;
 use sesame_core::UnlockedVault;
 use zeroize::Zeroizing;
 
@@ -19,15 +23,29 @@ pub enum FindingKind {
     Weak,
     Common,
     Old,
+    Duplicate,
+    MissingWebsite,
+    MissingTwoFactor,
+    MissingRecovery,
+    ExpiredCard,
+    ExpiringCard,
+    TwoFactorSite,
 }
 
 impl FindingKind {
-    const ORDER: [FindingKind; 5] = [
+    const ORDER: [FindingKind; 12] = [
         FindingKind::Reused,
         FindingKind::CompromisedPattern,
         FindingKind::Weak,
         FindingKind::Common,
         FindingKind::Old,
+        FindingKind::Duplicate,
+        FindingKind::MissingWebsite,
+        FindingKind::MissingTwoFactor,
+        FindingKind::MissingRecovery,
+        FindingKind::ExpiredCard,
+        FindingKind::ExpiringCard,
+        FindingKind::TwoFactorSite,
     ];
 
     fn from_core(kind: &str) -> Option<Self> {
@@ -45,6 +63,7 @@ impl FindingKind {
 #[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
 pub struct HealthItem {
     pub id: String,
+    pub item_kind: ItemKind,
     pub title: String,
     pub subtitle: String,
     pub kinds: Vec<FindingKind>,
@@ -130,6 +149,7 @@ pub(crate) fn report_for(payload: &VaultPayload) -> Result<HealthReport, MobileE
         });
     }
 
+    let duplicate_keys = duplicate_key_counts(payload);
     let mut entries: Vec<&VaultEntry> = payload.entries.iter().collect();
     entries.sort_by_cached_key(|entry| sort_key(entry));
 
@@ -142,14 +162,55 @@ pub(crate) fn report_for(payload: &VaultPayload) -> Result<HealthReport, MobileE
             .iter()
             .filter_map(|issue| FindingKind::from_core(issue.kind))
             .collect();
+        if duplicate_keys
+            .get(&duplicate_key(entry))
+            .copied()
+            .unwrap_or(0)
+            > 1
+        {
+            kinds.push(FindingKind::Duplicate);
+        }
+        let code_only =
+            entry.password.is_empty() && !entry.totp.as_deref().unwrap_or_default().is_empty();
+        if entry.url.is_empty() && !code_only {
+            kinds.push(FindingKind::MissingWebsite);
+        }
+        if entry.totp.as_deref().unwrap_or_default().is_empty() {
+            kinds.push(FindingKind::MissingTwoFactor);
+        }
+        if !code_only
+            && !entry.recovery_not_applicable
+            && entry.backup_codes.is_empty()
+            && entry
+                .recovery_email
+                .as_deref()
+                .unwrap_or_default()
+                .is_empty()
+            && entry
+                .recovery_phone
+                .as_deref()
+                .unwrap_or_default()
+                .is_empty()
+        {
+            kinds.push(FindingKind::MissingRecovery);
+        }
+        if std::iter::once(&entry.url)
+            .chain(entry.urls.iter())
+            .any(|url| site_offers_two_factor(&domain_from_url(url)))
+        {
+            kinds.push(FindingKind::TwoFactorSite);
+        }
         kinds.sort();
         kinds.dedup();
-        if kinds.is_empty() {
+        if kinds.iter().all(|kind| *kind == FindingKind::TwoFactorSite) {
             clean += 1;
+        }
+        if kinds.is_empty() {
             continue;
         }
         let item = HealthItem {
             id: entry.id.clone(),
+            item_kind: ItemKind::Login,
             title: entry.title.clone(),
             subtitle: entry.username.clone(),
             kinds: kinds.clone(),
@@ -161,6 +222,37 @@ pub(crate) fn report_for(payload: &VaultPayload) -> Result<HealthReport, MobileE
         }
     }
 
+    for card in &payload.cards {
+        let mut isolated = VaultPayload::default();
+        let mut expiry = Card::default();
+        expiry.expiry_month.clone_from(&card.expiry_month);
+        expiry.expiry_year.clone_from(&card.expiry_year);
+        isolated.cards.push(expiry);
+        let summary = security_summary(&isolated);
+        let kind = if summary.expired_cards > 0 {
+            Some(FindingKind::ExpiredCard)
+        } else if summary.expiring_cards > 0 {
+            Some(FindingKind::ExpiringCard)
+        } else {
+            None
+        };
+        if let Some(kind) = kind {
+            let position = FindingKind::ORDER
+                .iter()
+                .position(|known| *known == kind)
+                .ok_or(MobileError::Internal)?;
+            buckets[position].push(HealthItem {
+                id: card.id.clone(),
+                item_kind: ItemKind::Card,
+                title: card.title.clone(),
+                subtitle: card.brand.clone(),
+                kinds: vec![kind],
+            });
+        }
+    }
+    for bucket in &mut buckets {
+        bucket.sort_by_cached_key(|item| (item.title.to_lowercase(), item.id.clone()));
+    }
     let mut categories = Vec::with_capacity(buckets.len());
     for (kind, items) in FindingKind::ORDER.iter().zip(buckets) {
         categories.push(HealthCategory {
