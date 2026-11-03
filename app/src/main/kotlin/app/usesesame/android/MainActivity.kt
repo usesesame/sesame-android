@@ -199,8 +199,8 @@ private fun MainRoot() {
         val held = bytes.copyOf()
         scope.launch {
             try {
-                withContext(Dispatchers.Default) { app.sessions.unlockRecovery(app.repository.vaultPath, bytes) }
-                if (app.sessions.isUnlocked()) {
+                val epoch = withContext(Dispatchers.Default) { app.sessions.unlockRecovery(app.repository.vaultPath, bytes) }
+                app.sessions.withSessionAtEpoch(epoch) {
                     passwordChange.beginRecovery(held.copyOf())
                     unlocked = true
                     error = null

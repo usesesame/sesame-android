@@ -66,6 +66,24 @@ class SessionHolderTest {
     }
 
     @Test
+    fun recoveryUnlockTokenRejectsLockAndReplacementSession() {
+        val token = holder.unlockRecovery("/v", app.usesesame.android.vault.SETUP_KIT.toByteArray())
+        var called = false
+        holder.withSessionAtEpoch(token) { called = true }
+        assertTrue(called)
+        holder.lock()
+        unlock()
+        assertLocked { holder.withSessionAtEpoch(token) { fail("stale callback ran") } }
+    }
+
+    @Test
+    fun recoveryUnlockTokenRejectsSessionReplacedWithoutLock() {
+        val token = holder.unlockRecovery("/v", app.usesesame.android.vault.SETUP_KIT.toByteArray())
+        unlock()
+        assertLocked { holder.withSessionAtEpoch(token) { fail("stale callback ran") } }
+    }
+
+    @Test
     fun recoveryUnlockWipesWrongKit() {
         val kit = "fictional-wrong-kit".toByteArray()
         try {

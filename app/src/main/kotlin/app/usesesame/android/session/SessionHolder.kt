@@ -35,14 +35,14 @@ class SessionHolder(
         install(opened, startEpoch)
     }
 
-    fun unlockRecovery(path: String, recoveryKit: ByteArray) {
+    fun unlockRecovery(path: String, recoveryKit: ByteArray): Long {
         val startEpoch = currentEpoch()
         val opened = try {
             engine.unlockRecovery(path, recoveryKit)
         } finally {
             recoveryKit.fill(0)
         }
-        install(opened, startEpoch)
+        return install(opened, startEpoch)
     }
 
     fun currentEpoch(): Long = synchronized(monitor) { epoch }
@@ -51,7 +51,7 @@ class SessionHolder(
         install(opened, startEpoch)
     }
 
-    private fun install(opened: VaultSessionHandle, startEpoch: Long) {
+    private fun install(opened: VaultSessionHandle, startEpoch: Long): Long {
         var replaced: VaultSessionHandle? = null
         var discard = false
         synchronized(monitor) {
@@ -60,6 +60,7 @@ class SessionHolder(
             } else {
                 replaced = session
                 session = opened
+                epoch++
                 touchLocked()
             }
         }
@@ -68,6 +69,7 @@ class SessionHolder(
             throw VaultException(VaultErrorKind.Locked)
         }
         replaced?.let { closeQuietly(it) }
+        return startEpoch + 1
     }
 
     fun isUnlocked(): Boolean {
@@ -94,6 +96,12 @@ class SessionHolder(
             if (expired) notifyLocked()
         }
     }
+
+    fun <T> withSessionAtEpoch(expectedEpoch: Long, block: (VaultSessionHandle) -> T): T =
+        withSession(touch = false) {
+            if (epoch != expectedEpoch) throw VaultException(VaultErrorKind.Locked)
+            block(it)
+        }
 
     fun lock() {
         val changed = synchronized(monitor) { lockLocked() }

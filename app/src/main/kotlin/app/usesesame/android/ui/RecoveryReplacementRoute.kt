@@ -83,7 +83,7 @@ fun RecoveryReplacementScreen(
                 status == null && error == null -> MetaText(Copy.LOADING)
                 status == null -> Unit
                 status.ready -> BodyText("Your new recovery kit is ready.")
-                status.pending -> BodyText("Time remaining: ${((status.secondsRemaining + 3599uL) / 3600uL)} hours. The wait continues while this phone is on.")
+                status.pending -> BodyText("Time remaining: ${recoveryWaitHours(status.secondsRemaining)} hours. The wait continues while this phone is on.")
                 else -> BodyText("There is no recovery kit request.")
             }
             ErrorText(error?.let(Copy::errorMessage), Modifier.padding(top = Spacing.s2))
@@ -99,3 +99,5 @@ fun RecoveryReplacementScreen(
         }
     }
 }
+
+internal fun recoveryWaitHours(seconds: ULong): ULong = (seconds / 3600uL + if (seconds % 3600uL == 0uL) 0uL else 1uL).coerceIn(1uL, 72uL)
