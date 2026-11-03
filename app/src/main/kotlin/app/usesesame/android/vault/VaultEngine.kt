@@ -211,7 +211,7 @@ class VaultException(
     val rule: PolicyRule? = null,
 ) : Exception(kind.name, cause)
 
-interface VaultSessionHandle : AutoCloseable, ImportOps, BackupOps {
+interface VaultSessionHandle : AutoCloseable, ImportOps, BackupOps, AttachmentOps {
     fun isLocked(): Boolean
     fun vaultName(): String
     fun setupComplete(): Boolean

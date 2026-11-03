@@ -4,6 +4,9 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.LifecycleStartEffect
@@ -30,17 +33,23 @@ fun ItemDetailRoute(
         model.onShown()
         onStopOrDispose { model.onLeft() }
     }
+    var showingAttachments by remember(item.id) { mutableStateOf(false) }
     val password = rememberPasswordInput()
     val prompt = model.prompt
     LaunchedEffect(model.deleted) { if (model.deleted) onBack() }
     BackHandler {
         when {
+            showingAttachments -> { showingAttachments = false; model.refresh() }
             prompt != null -> model.dismissPrompt()
             model.confirmingDelete -> model.cancelDelete()
             else -> onBack()
         }
     }
     val loaded = (model.content as? DetailContent.Loaded)?.detail
+    if (showingAttachments && loaded != null) {
+        AttachmentRoute(loaded) { showingAttachments = false; model.refresh() }
+        return
+    }
     if (model.confirmingDelete && loaded != null) {
         ConfirmFrame(
             title = Copy.deleteTitle(loaded.title),
@@ -90,6 +99,7 @@ fun ItemDetailRoute(
                 onToggleFavourite = model::toggleFavourite,
                 onMove = onMove,
                 onHistory = onHistory,
+                onAttachments = { showingAttachments = true },
                 onAddTag = model::addTag,
                 onRemoveTag = model::removeTag,
                 onDelete = model::requestDelete,

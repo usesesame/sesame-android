@@ -60,7 +60,8 @@ class RustVaultEngine : VaultEngine {
 private class RustSession(private val session: VaultSession) :
     VaultSessionHandle,
     ImportOps by RustImportOps(session),
-    BackupOps by RustBackupOps(session) {
+    BackupOps by RustBackupOps(session),
+    AttachmentOps by RustAttachmentOps(session) {
     override fun isLocked(): Boolean = guarded { session.isLocked() }
 
     override fun vaultName(): String = guarded { session.vaultName() }
