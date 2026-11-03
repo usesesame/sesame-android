@@ -172,6 +172,16 @@ internal fun newLoginEditor(): ItemEditorViewModel = previewEditor(ItemKind.Logi
 
 internal fun existingCardEditor(): ItemEditorViewModel = previewEditor(ItemKind.Card, PREVIEW_CARD_ID)
 
+internal fun newWifiEditor(): ItemEditorViewModel = previewEditor(ItemKind.WifiNetwork, null).also { model ->
+    model.texts.getValue(TITLE_KEY).setTextAndPlaceCursorAtEnd("Example home network")
+    model.texts.getValue("ssid").setTextAndPlaceCursorAtEnd("Fictional network")
+}
+
+internal fun newSshEditor(): ItemEditorViewModel = previewEditor(ItemKind.SshKey, null).also { model ->
+    model.texts.getValue(TITLE_KEY).setTextAndPlaceCursorAtEnd("Example deploy key")
+    model.texts.getValue("publicKey").setTextAndPlaceCursorAtEnd("ssh-ed25519 fictional-public-key")
+}
+
 internal fun newCustomEditor(): ItemEditorViewModel = previewEditor(ItemKind.CustomRecord, null).also { model ->
     model.texts.getValue(TITLE_KEY).setTextAndPlaceCursorAtEnd("Example locker")
     model.addRow()

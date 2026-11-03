@@ -104,6 +104,8 @@ enum class PreviewScreen {
     FolderChoiceError,
     EditorLoginNew,
     EditorCardEdit,
+    EditorWifiNew,
+    EditorSshNew,
     EditorCustomNew,
     EditorDiscard,
 }
@@ -822,6 +824,8 @@ fun PreviewGallery(screen: PreviewScreen, dark: Boolean = false, fontScale: Floa
                 )
                 PreviewScreen.EditorLoginNew -> PreviewEditor(::newLoginEditor)
                 PreviewScreen.EditorCardEdit -> PreviewEditor(::existingCardEditor)
+                PreviewScreen.EditorWifiNew -> PreviewEditor(::newWifiEditor)
+                PreviewScreen.EditorSshNew -> PreviewEditor(::newSshEditor)
                 PreviewScreen.EditorCustomNew -> PreviewEditor(::newCustomEditor)
                 PreviewScreen.EditorDiscard -> PreviewEditor(::discardingEditor)
             }

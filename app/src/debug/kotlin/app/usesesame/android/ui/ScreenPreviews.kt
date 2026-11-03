@@ -1102,3 +1102,27 @@ fun ReplacementAuthorizationDark() = PreviewGallery(PreviewScreen.ReplacementAut
 @Preview
 @Composable
 fun ReplacementAuthorizationLarge() = PreviewGallery(PreviewScreen.ReplacementAuthorization, dark = false, fontScale = 2f)
+
+@Preview
+@Composable
+fun EditorWifiNewLight() = PreviewGallery(PreviewScreen.EditorWifiNew, dark = false, fontScale = 1f)
+
+@Preview
+@Composable
+fun EditorWifiNewDark() = PreviewGallery(PreviewScreen.EditorWifiNew, dark = true, fontScale = 1f)
+
+@Preview
+@Composable
+fun EditorWifiNewLarge() = PreviewGallery(PreviewScreen.EditorWifiNew, dark = false, fontScale = 2f)
+
+@Preview
+@Composable
+fun EditorSshNewLight() = PreviewGallery(PreviewScreen.EditorSshNew, dark = false, fontScale = 1f)
+
+@Preview
+@Composable
+fun EditorSshNewDark() = PreviewGallery(PreviewScreen.EditorSshNew, dark = true, fontScale = 1f)
+
+@Preview
+@Composable
+fun EditorSshNewLarge() = PreviewGallery(PreviewScreen.EditorSshNew, dark = false, fontScale = 2f)
