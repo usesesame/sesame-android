@@ -510,6 +510,25 @@ class PasswordChangeViewModelTest {
     }
 
     @Test
+    fun queuedChangeDoesNotRunAfterLockAndUnlock() {
+        reachNewPassword()
+        model.submit(bytes(newPassword), bytes(newPassword))
+        sessions.lock()
+        sessions.unlock("/vault/vault.sesame", engine.correctPassword.copyOf())
+        scheduler.settle()
+        assertTrue(engine.sessions.all { it.changeCalls.isEmpty() })
+    }
+
+    @Test
+    fun queuedChangeDoesNotRunAfterLeaving() {
+        reachNewPassword()
+        model.submit(bytes(newPassword), bytes(newPassword))
+        model.leave()
+        scheduler.settle()
+        assertTrue(session().changeCalls.isEmpty())
+    }
+
+    @Test
     fun submittingAfterLockSendsNothing() {
         reachNewPassword()
         sessions.lock()

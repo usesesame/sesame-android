@@ -14,6 +14,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import app.usesesame.android.theme.Spacing
 import app.usesesame.android.vault.VaultErrorKind
+import app.usesesame.android.vault.RecoveryReplacementStatus
 
 @Composable
 fun RecoveryReplacementRoute(
@@ -28,6 +29,33 @@ fun RecoveryReplacementRoute(
     LaunchedEffect(model.result) { model.takeResult()?.let(onKit) }
     val status = model.status
     LaunchedEffect(status) { if (status?.pending == true) authorizing = false }
+    RecoveryReplacementScreen(
+        status = status,
+        error = model.error,
+        busy = model.busy,
+        authorizing = authorizing,
+        onAuthorize = { authorizing = true },
+        onBackFromAuthorization = { authorizing = false },
+        onPassword = { if (status?.ready == true) model.complete(it) else model.request(it) },
+        onCancelRequest = model::cancel,
+        onRefresh = model::open,
+        onClose = close,
+    )
+}
+
+@Composable
+fun RecoveryReplacementScreen(
+    status: RecoveryReplacementStatus?,
+    error: VaultErrorKind?,
+    busy: Boolean,
+    authorizing: Boolean,
+    onAuthorize: () -> Unit,
+    onBackFromAuthorization: () -> Unit,
+    onPassword: (ByteArray) -> Unit,
+    onCancelRequest: () -> Unit,
+    onRefresh: () -> Unit,
+    onClose: () -> Unit,
+) {
     ScrollingScreenFrame {
         ScreenTitle("Recovery kit")
         Spacer(Modifier.height(Spacing.s3))
@@ -35,39 +63,39 @@ fun RecoveryReplacementRoute(
             BodyText("Enter your master password to continue.")
             Spacer(Modifier.height(Spacing.s4))
             val password = rememberPasswordInput()
-            PasswordField(input = password, label = Copy.MASTER_PASSWORD, enabled = !model.busy, onSubmit = {
-                if (!model.busy && !password.isEmpty) {
-                    if (status?.ready == true) model.complete(password.consume()) else model.request(password.consume())
+            PasswordField(input = password, label = Copy.MASTER_PASSWORD, enabled = !busy, onSubmit = {
+                if (!busy && !password.isEmpty) {
+                    onPassword(password.consume())
                 }
             })
-            ErrorText(model.error?.let(Copy::errorMessage), Modifier.padding(top = Spacing.s2))
+            ErrorText(error?.let(Copy::errorMessage), Modifier.padding(top = Spacing.s2))
             Spacer(Modifier.height(Spacing.s4))
             PrimaryButton("Continue", {
                 if (!password.isEmpty) {
-                    if (status?.ready == true) model.complete(password.consume()) else model.request(password.consume())
+                    onPassword(password.consume())
                 }
-            }, enabled = !model.busy)
-            TextAction(Copy.BACK, { authorizing = false }, Modifier.fillMaxWidth(), enabled = !model.busy)
+            }, enabled = !busy)
+            TextAction(Copy.BACK, onBackFromAuthorization, Modifier.fillMaxWidth(), enabled = !busy)
         } else {
             BodyText("Request a new recovery kit if you have lost yours. The request takes 72 hours of phone uptime. If the phone restarts, the wait starts again.")
             Spacer(Modifier.height(Spacing.s3))
             when {
-                status == null && model.error == null -> MetaText(Copy.LOADING)
+                status == null && error == null -> MetaText(Copy.LOADING)
                 status == null -> Unit
                 status.ready -> BodyText("Your new recovery kit is ready.")
                 status.pending -> BodyText("Time remaining: ${((status.secondsRemaining + 3599uL) / 3600uL)} hours. The wait continues while this phone is on.")
                 else -> BodyText("There is no recovery kit request.")
             }
-            ErrorText(model.error?.let(Copy::errorMessage), Modifier.padding(top = Spacing.s2))
+            ErrorText(error?.let(Copy::errorMessage), Modifier.padding(top = Spacing.s2))
             Spacer(Modifier.height(Spacing.s4))
             if (status != null && (!status.pending || status.ready)) {
-                PrimaryButton(if (status.ready) "Get new recovery kit" else "Request a new recovery kit", { authorizing = true }, enabled = !model.busy)
+                PrimaryButton(if (status.ready) "Get new recovery kit" else "Request a new recovery kit", onAuthorize, enabled = !busy)
             }
-            if (status?.pending == true || model.error == VaultErrorKind.RecoveryRequestInvalid) {
-                SecondaryButton("Cancel request", model::cancel, enabled = !model.busy)
-                TextAction("Refresh", model::open, Modifier.fillMaxWidth(), enabled = !model.busy)
+            if (status?.pending == true || error == VaultErrorKind.RecoveryRequestInvalid) {
+                SecondaryButton("Cancel request", onCancelRequest, enabled = !busy)
+                TextAction("Refresh", onRefresh, Modifier.fillMaxWidth(), enabled = !busy)
             }
-            TextAction(Copy.BACK, close, Modifier.fillMaxWidth(), enabled = !model.busy)
+            TextAction(Copy.BACK, onClose, Modifier.fillMaxWidth(), enabled = !busy)
         }
     }
 }

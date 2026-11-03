@@ -62,6 +62,24 @@ class RecoveryReplacementViewModelTest {
     }
 
     @Test
+    fun queuedRequestDoesNotRunAfterLeaving() {
+        model.request(engine.correctPassword.copyOf())
+        model.leave()
+        scheduler.settle()
+        assertTrue(engine.sessions.single().grantedWith.isEmpty())
+        assertFalse(engine.sessions.single().replacementStatus.pending)
+    }
+
+    @Test
+    fun queuedCancelDoesNotRunAfterLeaving() {
+        engine.sessions.single().replacementStatus = RecoveryReplacementStatus(true, 12uL, false)
+        model.cancel()
+        model.leave()
+        scheduler.settle()
+        assertTrue(engine.sessions.single().replacementStatus.pending)
+    }
+
+    @Test
     fun queuedCancelCannotAffectAReplacementSession() {
         scheduler.deferMain = true
         model.cancel()

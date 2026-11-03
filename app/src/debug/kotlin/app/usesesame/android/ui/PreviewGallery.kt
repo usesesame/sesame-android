@@ -59,6 +59,9 @@ enum class PreviewScreen {
     PasswordChangeDone,
     RecoveryUnlock,
     ReplacementKit,
+    ReplacementStatus,
+    ReplacementWait,
+    ReplacementReady,
     ImportPassword,
     Unlock,
     Vault,
@@ -485,6 +488,22 @@ fun PreviewGallery(screen: PreviewScreen, dark: Boolean = false, fontScale: Floa
                     onToggleReadable = {},
                     onSave = {},
                     onContinue = {},
+                )
+                PreviewScreen.ReplacementStatus, PreviewScreen.ReplacementWait, PreviewScreen.ReplacementReady -> RecoveryReplacementScreen(
+                    status = when (screen) {
+                        PreviewScreen.ReplacementWait -> app.usesesame.android.vault.RecoveryReplacementStatus(true, 172800uL, false)
+                        PreviewScreen.ReplacementReady -> app.usesesame.android.vault.RecoveryReplacementStatus(true, 0uL, true)
+                        else -> app.usesesame.android.vault.RecoveryReplacementStatus(false, 0uL, false)
+                    },
+                    error = null,
+                    busy = false,
+                    authorizing = false,
+                    onAuthorize = {},
+                    onBackFromAuthorization = {},
+                    onPassword = {},
+                    onCancelRequest = {},
+                    onRefresh = {},
+                    onClose = {},
                 )
                 PreviewScreen.RecoveryUnlock -> PasswordScreen(
                     title = "Use recovery kit",
