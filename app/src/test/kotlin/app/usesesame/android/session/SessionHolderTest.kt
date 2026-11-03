@@ -3,6 +3,9 @@ package app.usesesame.android.session
 import app.usesesame.android.vault.FakeVaultEngine
 import app.usesesame.android.vault.VaultErrorKind
 import app.usesesame.android.vault.VaultException
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import kotlin.concurrent.thread
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -183,6 +186,61 @@ class SessionHolderTest {
         holder.lock()
         holder.lock()
         assertEquals(1, notified)
+    }
+
+    @Test
+    fun lockListenersFinishBeforeAnotherSessionIsInstalled() {
+        unlock()
+        val entered = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        val attempted = CountDownLatch(1)
+        val installed = CountDownLatch(1)
+        holder.addLockListener {
+            entered.countDown()
+            check(release.await(5, TimeUnit.SECONDS))
+        }
+        val locking = thread { holder.lock() }
+        assertTrue(entered.await(5, TimeUnit.SECONDS))
+        val unlocking = thread {
+            attempted.countDown()
+            unlock()
+            installed.countDown()
+        }
+        try {
+            assertTrue(attempted.await(5, TimeUnit.SECONDS))
+            assertFalse(installed.await(300, TimeUnit.MILLISECONDS))
+        } finally {
+            release.countDown()
+            locking.join(5_000)
+            unlocking.join(5_000)
+        }
+        assertTrue(installed.await(5, TimeUnit.SECONDS))
+        assertTrue(holder.isUnlocked())
+    }
+
+    @Test
+    fun aFailingLockListenerDoesNotPreventOtherListenersOrCleanup() {
+        unlock()
+        var called = false
+        holder.addLockListener { throw IllegalStateException() }
+        holder.addLockListener { called = true; assertFalse(holder.isUnlocked()) }
+        holder.lock()
+        assertTrue(called)
+        assertTrue(engine.sessions.single().closed)
+        assertFalse(holder.isUnlocked())
+    }
+
+    @Test
+    fun reentrantUnlockCannotInstallDuringLockNotification() {
+        unlock()
+        var refused = false
+        holder.addLockListener {
+            try { unlock() } catch (error: VaultException) { refused = error.kind == VaultErrorKind.Locked }
+        }
+        holder.lock()
+        assertTrue(refused)
+        assertFalse(holder.isUnlocked())
+        assertTrue(engine.sessions.all { it.closed })
     }
 
     @Test

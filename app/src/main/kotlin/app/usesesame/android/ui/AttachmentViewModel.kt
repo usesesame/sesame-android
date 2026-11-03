@@ -115,7 +115,10 @@ class AttachmentViewModel(
         val epoch = sessionEpoch
         synchronized(passwordLock) {
             pendingPassword = password
-            if (sessions.currentEpoch() != epoch) { password.fill(0); pendingPassword = null }
+        }
+        if (sessions.currentEpoch() != epoch) {
+            wipePendingPassword()
+            return
         }
         run({ session -> try { session.grantPresence(password) } finally { wipePendingPassword() } }) {
             prompt = null

@@ -8,6 +8,9 @@ import app.usesesame.android.vault.FakeVaultEngine
 import app.usesesame.android.vault.VaultErrorKind
 import java.io.IOException
 import java.io.OutputStream
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import kotlin.concurrent.thread
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -24,6 +27,27 @@ class AttachmentViewModelTest {
     @Before fun setup() {
         sessions.unlock("/fictional", engine.correctPassword.copyOf())
         model = AttachmentViewModel(sessions, scheduler, "document", 1u)
+    }
+
+    @Test fun concurrentGrantAndLockFinishAndWipeThePassword() {
+        scheduler.deferMain = true
+        model.requestExport(attachment)
+        val password = engine.correctPassword.copyOf()
+        val start = CountDownLatch(1)
+        val finished = CountDownLatch(2)
+        val grant = thread(isDaemon = true) {
+            try { start.await(); model.grant(password) } finally { finished.countDown() }
+        }
+        val lock = thread(isDaemon = true) {
+            try { start.await(); sessions.lock() } finally { finished.countDown() }
+        }
+        start.countDown()
+        assertTrue(finished.await(5, TimeUnit.SECONDS))
+        grant.join(1_000)
+        lock.join(1_000)
+        scheduler.settle()
+        assertTrue(password.all { it == 0.toByte() })
+        assertTrue(engine.sessions.single().locked)
     }
 
     @Test fun importedBytesAreWipedWhenAStaleRevisionIsRefused() {
