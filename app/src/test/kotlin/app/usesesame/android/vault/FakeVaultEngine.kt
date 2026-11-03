@@ -179,7 +179,7 @@ class FakeSession(
     var currentKit = SETUP_KIT.toByteArray()
     var changeFailure: VaultException? = null
     var changeGate: (() -> Unit)? = null
-    var safetyCopiesRemaining = 0u
+    var safetyCopiesRemaining: UInt? = 0u
     val changeCalls = mutableListOf<ChangeCall>()
     val returnedKits = mutableListOf<ByteArray>()
     var formatList = listOf(

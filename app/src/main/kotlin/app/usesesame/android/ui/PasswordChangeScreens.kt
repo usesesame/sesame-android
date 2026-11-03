@@ -137,7 +137,7 @@ fun PasswordChangeConfirmScreen(
 }
 
 @Composable
-fun PasswordChangeDoneScreen(safetyCopiesRemaining: UInt, onDone: () -> Unit, replacement: Boolean = false) {
+fun PasswordChangeDoneScreen(safetyCopiesRemaining: UInt?, onDone: () -> Unit, replacement: Boolean = false) {
     AnchoredScreenFrame(bottom = { PrimaryButton(PasswordChangeCopy.DONE_ACTION, onDone) }) {
         ScreenTitle(if (replacement) "Recovery kit replaced" else PasswordChangeCopy.DONE_TITLE)
         Spacer(Modifier.height(Spacing.s3))

@@ -32,7 +32,9 @@ object PasswordChangeCopy {
     const val INPUT_UNREADABLE = "Sesame could not read what you entered. Check it and try again."
     const val PASSWORD_INCORRECT = "Your current master password is not correct."
 
-    fun leftoverCopies(count: UInt): String? = when {
+    fun leftoverCopies(count: UInt?): String? = when {
+        count == null ->
+            "Sesame could not check whether it removed the safety copies on this phone. Any remaining copies may still open with your old master password."
         count == 0u -> null
         count == 1u ->
             "Sesame could not remove 1 safety copy on this phone. It still opens with your old master password."
