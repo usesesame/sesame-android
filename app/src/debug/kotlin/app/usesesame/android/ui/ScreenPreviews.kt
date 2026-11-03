@@ -1010,3 +1010,63 @@ fun BackupsReviewDifferentDark() {
 fun BackupsReviewDifferentLarge() {
     PreviewGallery(PreviewScreen.BackupsReviewDifferent, dark = false, fontScale = 2f)
 }
+
+@Preview
+@Composable
+fun RecoveryUnlockLight() {
+    PreviewGallery(PreviewScreen.RecoveryUnlock, dark = false, fontScale = 1f)
+}
+
+@Preview
+@Composable
+fun RecoveryUnlockDark() {
+    PreviewGallery(PreviewScreen.RecoveryUnlock, dark = true, fontScale = 1f)
+}
+
+@Preview
+@Composable
+fun ReplacementStatusLight() {
+    PreviewGallery(PreviewScreen.ReplacementStatus, dark = false, fontScale = 1f)
+}
+
+@Preview
+@Composable
+fun ReplacementStatusDark() {
+    PreviewGallery(PreviewScreen.ReplacementStatus, dark = true, fontScale = 1f)
+}
+
+@Preview
+@Composable
+fun ReplacementWaitLight() {
+    PreviewGallery(PreviewScreen.ReplacementWait, dark = false, fontScale = 1f)
+}
+
+@Preview
+@Composable
+fun ReplacementWaitDark() {
+    PreviewGallery(PreviewScreen.ReplacementWait, dark = true, fontScale = 1f)
+}
+
+@Preview
+@Composable
+fun ReplacementReadyLight() {
+    PreviewGallery(PreviewScreen.ReplacementReady, dark = false, fontScale = 1f)
+}
+
+@Preview
+@Composable
+fun ReplacementReadyDark() {
+    PreviewGallery(PreviewScreen.ReplacementReady, dark = true, fontScale = 1f)
+}
+
+@Preview
+@Composable
+fun ReplacementKitLight() {
+    PreviewGallery(PreviewScreen.ReplacementKit, dark = false, fontScale = 1f)
+}
+
+@Preview
+@Composable
+fun ReplacementKitDark() {
+    PreviewGallery(PreviewScreen.ReplacementKit, dark = true, fontScale = 1f)
+}

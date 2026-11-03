@@ -26,7 +26,7 @@ class RecoveryReplacementViewModel(
     var result by mutableStateOf<ChangedMasterPassword?>(null)
         private set
     @Volatile private var pendingPassword: ByteArray? = null
-    private var generation = 0
+    @Volatile private var generation = 0
     private var closed = false
     private val removeLockListener = sessions.addLockListener {
         pendingPassword?.fill(0)
@@ -48,7 +48,7 @@ class RecoveryReplacementViewModel(
         scheduler.runInBackground {
             val outcome = runCatching {
                 sessions.withSession(touch = touch) {
-                    if (sessions.currentEpoch() != epoch) throw VaultException(VaultErrorKind.Locked)
+                    if (id != generation || sessions.currentEpoch() != epoch) throw VaultException(VaultErrorKind.Locked)
                     action(it)
                 }
             }
@@ -71,7 +71,7 @@ class RecoveryReplacementViewModel(
             val outcome = try {
                 runCatching {
                     sessions.withSession {
-                        if (sessions.currentEpoch() != epoch) throw VaultException(VaultErrorKind.Locked)
+                        if (id != generation || sessions.currentEpoch() != epoch) throw VaultException(VaultErrorKind.Locked)
                         val copy = password.copyOf()
                         try { it.grantPresence(copy) } finally { copy.fill(0) }
                         if (complete) Pair(null, it.completeRecoveryReplacement(password))

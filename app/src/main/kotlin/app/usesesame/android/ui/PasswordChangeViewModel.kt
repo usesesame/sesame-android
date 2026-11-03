@@ -160,12 +160,16 @@ class PasswordChangeViewModel(
         problem = null
         checkGeneration += 1
         val id = ++generation
+        val epoch = sessions.currentEpoch()
         val password = heldPassword?.copyOf()
         val recoveryKit = heldKit?.copyOf()
         scheduler.runInBackground {
             val result = try {
                 runCatching {
-                    sessions.withSession { it.changeMasterPassword(password, recoveryKit, newPassword) }
+                    sessions.withSession {
+                        if (id != generation || sessions.currentEpoch() != epoch) throw VaultException(VaultErrorKind.Locked)
+                        it.changeMasterPassword(password, recoveryKit, newPassword)
+                    }
                 }
             } finally {
                 password?.fill(0)
