@@ -46,18 +46,15 @@ fn a_request_waits_the_full_delay_and_repeated_requests_keep_the_start() {
     let requested = core
         .request_recovery_replacement(now, &clock(100))
         .expect("request");
-    assert_eq!(requested.seconds_remaining, RECOVERY_REPLACEMENT_DELAY_SECS);
+    assert_eq!(requested.seconds_remaining, MINIMUM_WAIT_SECS);
     let repeated = core
         .request_recovery_replacement(now, &clock(160))
         .expect("same request");
-    assert_eq!(
-        repeated.seconds_remaining,
-        RECOVERY_REPLACEMENT_DELAY_SECS - 60
-    );
+    assert_eq!(repeated.seconds_remaining, MINIMUM_WAIT_SECS - 60);
     assert!(
         !status(
             core.vault_ref().expect("vault"),
-            &clock(99 + RECOVERY_REPLACEMENT_DELAY_SECS)
+            &clock(99 + MINIMUM_WAIT_SECS)
         )
         .expect("status")
         .ready
@@ -65,7 +62,7 @@ fn a_request_waits_the_full_delay_and_repeated_requests_keep_the_start() {
     assert!(
         status(
             core.vault_ref().expect("vault"),
-            &clock(100 + RECOVERY_REPLACEMENT_DELAY_SECS)
+            &clock(100 + MINIMUM_WAIT_SECS)
         )
         .expect("status")
         .ready
@@ -84,7 +81,7 @@ fn a_reboot_or_reversed_uptime_restarts_the_wait() {
         status(core.vault_ref().expect("vault"), &reboot)
             .expect("reboot")
             .seconds_remaining,
-        RECOVERY_REPLACEMENT_DELAY_SECS
+        MINIMUM_WAIT_SECS
     );
     assert_eq!(
         status(
@@ -96,7 +93,7 @@ fn a_reboot_or_reversed_uptime_restarts_the_wait() {
         )
         .expect("reversed")
         .seconds_remaining,
-        RECOVERY_REPLACEMENT_DELAY_SECS
+        MINIMUM_WAIT_SECS
     );
 }
 
@@ -111,7 +108,7 @@ fn a_completed_request_rotates_the_kit_and_cannot_be_replayed() {
     let changed = core
         .complete_recovery_replacement(
             now,
-            &clock(100 + RECOVERY_REPLACEMENT_DELAY_SECS),
+            &clock(100 + MINIMUM_WAIT_SECS),
             FIXTURE_PASSWORD.as_bytes(),
         )
         .expect("replaced");
@@ -151,7 +148,7 @@ fn early_wrong_password_and_locked_attempts_change_nothing() {
     assert!(matches!(
         core.complete_recovery_replacement(
             now,
-            &clock(100 + RECOVERY_REPLACEMENT_DELAY_SECS),
+            &clock(100 + MINIMUM_WAIT_SECS),
             b"fictional wrong password"
         ),
         Err(MobileError::PasswordIncorrect)
@@ -192,21 +189,16 @@ fn malformed_or_cross_vault_requests_never_become_ready() {
 }
 
 #[test]
-fn clock_parsing_refuses_malformed_or_overflowed_values() {
-    assert!(BootClock::parse("bad", "100.00 0.00").is_err());
+fn clock_reading_uses_the_kernel_and_refuses_malformed_boot_identifiers() {
     for value in [
-        "-1.0",
-        "NaN",
-        "18446744073709551616.00",
-        "1.bad",
-        "1.",
-        ".00",
+        "bad",
+        "12345678-1234-1234-1234-123456789abz",
+        "12345678_1234-1234-1234-123456789abc",
     ] {
-        assert!(
-            BootClock::parse(&clock(0).boot_id, value).is_err(),
-            "{value}"
-        );
+        assert!(BootClock::from_parts(value, 100).is_err(), "{value}");
     }
+    let first = boot_seconds().expect("kernel clock");
+    assert!(boot_seconds().expect("kernel clock") >= first);
 }
 
 #[test]
@@ -225,7 +217,7 @@ fn a_process_restart_keeps_the_request_but_cancel_removes_it() {
         status(reopened.vault_ref().expect("vault"), &clock(200))
             .expect("status")
             .seconds_remaining,
-        RECOVERY_REPLACEMENT_DELAY_SECS - 100
+        MINIMUM_WAIT_SECS - 100
     );
     remove(&directory.path(REQUEST_FILE)).expect("cancel");
     assert!(
@@ -268,7 +260,7 @@ fn failed_storage_preserves_the_vault_and_a_retryable_request() {
     assert!(core
         .complete_recovery_replacement(
             now,
-            &clock(100 + RECOVERY_REPLACEMENT_DELAY_SECS),
+            &clock(100 + MINIMUM_WAIT_SECS),
             FIXTURE_PASSWORD.as_bytes()
         )
         .is_err());
@@ -277,7 +269,7 @@ fn failed_storage_preserves_the_vault_and_a_retryable_request() {
     assert!(
         status(
             core.vault_ref().expect("vault"),
-            &clock(100 + RECOVERY_REPLACEMENT_DELAY_SECS)
+            &clock(100 + MINIMUM_WAIT_SECS)
         )
         .expect("retryable")
         .ready
@@ -292,7 +284,7 @@ fn repeated_wrong_passwords_apply_the_presence_cooldown() {
     let now = Instant::now();
     core.request_recovery_replacement(now, &clock(100))
         .expect("request");
-    let ready = clock(100 + RECOVERY_REPLACEMENT_DELAY_SECS);
+    let ready = clock(100 + MINIMUM_WAIT_SECS);
     for _ in 0..3 {
         assert!(matches!(
             core.complete_recovery_replacement(now, &ready, b"fictional wrong password"),

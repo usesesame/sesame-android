@@ -16,6 +16,7 @@ use crate::session::{SessionCore, VaultSession};
 const REQUEST_FILE: &str = "recovery.request";
 const MAX_REQUEST_BYTES: u64 = 1024;
 const REQUEST_AAD: &[u8] = b"sesame:android:recovery-replacement:v1:";
+const MINIMUM_WAIT_SECS: u64 = RECOVERY_REPLACEMENT_DELAY_SECS + 1;
 
 #[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
 pub struct RecoveryReplacementStatus {
@@ -33,11 +34,10 @@ pub(crate) struct BootClock {
 impl BootClock {
     fn read() -> Result<Self, MobileError> {
         let boot_id = clock_text("/proc/sys/kernel/random/boot_id")?;
-        let uptime = clock_text("/proc/uptime")?;
-        Self::parse(&boot_id, &uptime)
+        Self::from_parts(&boot_id, boot_seconds()?)
     }
 
-    fn parse(boot_id: &str, uptime: &str) -> Result<Self, MobileError> {
+    fn from_parts(boot_id: &str, seconds: u64) -> Result<Self, MobileError> {
         let boot_id = boot_id.trim();
         if boot_id.len() != 36
             || !boot_id.bytes().enumerate().all(|(index, byte)| {
@@ -50,20 +50,49 @@ impl BootClock {
         {
             return Err(MobileError::RecoveryClockUnavailable);
         }
-        let seconds = uptime
-            .split_whitespace()
-            .next()
-            .and_then(|value| value.split_once('.'))
-            .filter(|(_, fraction)| {
-                !fraction.is_empty() && fraction.bytes().all(|byte| byte.is_ascii_digit())
-            })
-            .and_then(|(whole, _)| whole.parse::<u64>().ok())
-            .ok_or(MobileError::RecoveryClockUnavailable)?;
         Ok(Self {
             boot_id: boot_id.to_string(),
             seconds,
         })
     }
+}
+
+#[cfg(all(
+    any(target_os = "linux", target_os = "android"),
+    target_pointer_width = "64"
+))]
+fn boot_seconds() -> Result<u64, MobileError> {
+    use std::ffi::{c_int, c_long};
+    const CLOCK_BOOTTIME: c_int = 7;
+
+    #[repr(C)]
+    struct Timespec {
+        seconds: c_long,
+        nanoseconds: c_long,
+    }
+
+    unsafe extern "C" {
+        fn clock_gettime(clock: c_int, value: *mut Timespec) -> c_int;
+    }
+
+    let mut value = Timespec {
+        seconds: 0,
+        nanoseconds: 0,
+    };
+    if unsafe { clock_gettime(CLOCK_BOOTTIME, &mut value) } != 0
+        || !(0..1_000_000_000).contains(&value.nanoseconds)
+    {
+        return Err(MobileError::RecoveryClockUnavailable);
+    }
+    u64::try_from(value.seconds).map_err(|_| MobileError::RecoveryClockUnavailable)
+}
+
+#[cfg(not(all(
+    any(target_os = "linux", target_os = "android"),
+    target_pointer_width = "64"
+)))]
+fn boot_seconds() -> Result<u64, MobileError> {
+    Err(MobileError::RecoveryClockUnavailable)
 }
 
 fn clock_text(path: &str) -> Result<String, MobileError> {
@@ -135,8 +164,8 @@ fn read(vault: &UnlockedVault) -> Result<Option<BootClock>, MobileError> {
     let seconds = seconds
         .parse::<u64>()
         .map_err(|_| MobileError::RecoveryRequestInvalid)?;
-    let parsed = BootClock::parse(boot_id, &format!("{seconds}.00"))
-        .map_err(|_| MobileError::RecoveryRequestInvalid)?;
+    let parsed =
+        BootClock::from_parts(boot_id, seconds).map_err(|_| MobileError::RecoveryRequestInvalid)?;
     Ok(Some(parsed))
 }
 
@@ -165,8 +194,7 @@ fn status(
 ) -> Result<RecoveryReplacementStatus, MobileError> {
     let request = pending(vault, clock)?;
     let remaining = request.as_ref().map_or(0, |request| {
-        RECOVERY_REPLACEMENT_DELAY_SECS
-            .saturating_sub(clock.seconds.saturating_sub(request.seconds))
+        MINIMUM_WAIT_SECS.saturating_sub(clock.seconds.saturating_sub(request.seconds))
     });
     Ok(RecoveryReplacementStatus {
         pending: request.is_some(),
@@ -183,7 +211,9 @@ pub(crate) fn complete(
     let request = pending(vault, clock)
         .map_err(Refusal::Other)?
         .ok_or(Refusal::Other(MobileError::RecoveryNotReady))?;
-    if !recovery_replacement_ready(request.seconds, clock.seconds) {
+    if clock.seconds.saturating_sub(request.seconds) < MINIMUM_WAIT_SECS
+        || !recovery_replacement_ready(request.seconds, clock.seconds)
+    {
         return Err(Refusal::Other(MobileError::RecoveryNotReady));
     }
     let password = password_text(password).map_err(Refusal::Other)?;
@@ -198,7 +228,7 @@ pub(crate) fn complete(
                 recovery_kit: kit.as_bytes().to_vec(),
                 safety_copies_remaining: rotation
                     .backups_remaining
-                    .map_or(0, |remaining| u32::try_from(remaining).unwrap_or(u32::MAX)),
+                    .map(|remaining| u32::try_from(remaining).unwrap_or(u32::MAX)),
             })
         }
         Err(message) => {

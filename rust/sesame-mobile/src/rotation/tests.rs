@@ -112,9 +112,20 @@ fn a_change_removes_the_local_safety_copies_and_the_previous_file() {
     assert!(ready.path.with_extension("sesame.prev").exists());
     let kit = ready.kit.clone();
     let changed = change(&mut ready, None, Some(&kit), NEW_PASSWORD).expect("changed");
-    assert_eq!(changed.safety_copies_remaining, 0);
+    assert_eq!(changed.safety_copies_remaining, Some(0));
     assert_eq!(std::fs::read_dir(&copies).expect("listing").count(), 0);
     assert!(!ready.path.with_extension("sesame.prev").exists());
+}
+
+#[test]
+fn an_unreadable_safety_copy_folder_reports_an_unknown_count() {
+    let directory = TestDir::new();
+    let mut ready = ready(&directory);
+    std::fs::write(directory.path("backups"), b"fictional obstruction").expect("obstruction");
+    let kit = ready.kit.clone();
+    let changed = change(&mut ready, None, Some(&kit), NEW_PASSWORD).expect("changed");
+    assert!(changed.safety_copies_remaining.is_none());
+    assert!(opens_with_kit(&ready.path, &changed.recovery_kit));
 }
 
 #[test]

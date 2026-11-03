@@ -16,7 +16,7 @@ const PASSWORD_REQUIRED: &str = "Enter your current master password to change it
 #[derive(uniffi::Record)]
 pub struct ChangedMasterPassword {
     pub recovery_kit: Vec<u8>,
-    pub safety_copies_remaining: u32,
+    pub safety_copies_remaining: Option<u32>,
 }
 
 pub(crate) enum Refusal {
@@ -76,7 +76,7 @@ pub(crate) fn change(
         recovery_kit: kit.as_bytes().to_vec(),
         safety_copies_remaining: rotation
             .backups_remaining
-            .map_or(0, |remaining| u32::try_from(remaining).unwrap_or(u32::MAX)),
+            .map(|remaining| u32::try_from(remaining).unwrap_or(u32::MAX)),
     })
 }
 
