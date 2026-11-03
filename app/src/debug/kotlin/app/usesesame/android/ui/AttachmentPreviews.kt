@@ -8,6 +8,7 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.Density
 import app.usesesame.android.theme.SesameTheme
 import app.usesesame.android.vault.DocumentAttachment
+import app.usesesame.android.vault.ValidationReason
 import app.usesesame.android.vault.VaultErrorKind
 
 @Preview(name = "Attachments light", widthDp = 360)
@@ -29,7 +30,15 @@ fun AttachmentPresencePreview() {
     AttachmentPreview(AttachmentPreviewMode.Presence)
 }
 
-private enum class AttachmentPreviewMode { List, Failure, Presence }
+private enum class AttachmentPreviewMode {
+    List,
+    Failure,
+    Presence,
+    TooLarge,
+    StorageFailed,
+    RequiredAttachment,
+    RequiredFilename,
+}
 
 @Composable
 private fun AttachmentPreview(
@@ -49,12 +58,21 @@ private fun AttachmentPreview(
             } else {
                 AttachmentListScreen(
                     attachments = if (mode == AttachmentPreviewMode.List) listOf(DocumentAttachment("fictional", "example.txt", "text/plain", 128uL)) else emptyList(),
-                    error = if (mode == AttachmentPreviewMode.Failure) AttachmentProblem(VaultErrorKind.RevisionConflict) else null,
+                    error = attachmentProblem(mode),
                     busy = false, onBack = {}, onRefresh = {}, onSave = {}, onRemove = {}, onAdd = {},
                 )
             }
         }
     }
+}
+
+private fun attachmentProblem(mode: AttachmentPreviewMode): AttachmentProblem? = when (mode) {
+    AttachmentPreviewMode.Failure -> AttachmentProblem(VaultErrorKind.RevisionConflict)
+    AttachmentPreviewMode.TooLarge -> AttachmentProblem(VaultErrorKind.TooLarge)
+    AttachmentPreviewMode.StorageFailed -> AttachmentProblem(VaultErrorKind.StorageFailed)
+    AttachmentPreviewMode.RequiredAttachment -> AttachmentProblem(VaultErrorKind.Validation, ValidationReason.Required, "attachment")
+    AttachmentPreviewMode.RequiredFilename -> AttachmentProblem(VaultErrorKind.Validation, ValidationReason.Required, "filename")
+    else -> null
 }
 
 @Preview
@@ -80,6 +98,54 @@ fun AttachmentErrorDark() = AttachmentPreview(AttachmentPreviewMode.Failure, tru
 @Preview
 @Composable
 fun AttachmentErrorLarge() = AttachmentPreview(AttachmentPreviewMode.Failure, false, 2f)
+
+@Preview
+@Composable
+fun AttachmentTooLargeLight() = AttachmentPreview(AttachmentPreviewMode.TooLarge, false, 1f)
+
+@Preview
+@Composable
+fun AttachmentTooLargeDark() = AttachmentPreview(AttachmentPreviewMode.TooLarge, true, 1f)
+
+@Preview
+@Composable
+fun AttachmentTooLargeLarge() = AttachmentPreview(AttachmentPreviewMode.TooLarge, false, 2f)
+
+@Preview
+@Composable
+fun AttachmentStorageFailedLight() = AttachmentPreview(AttachmentPreviewMode.StorageFailed, false, 1f)
+
+@Preview
+@Composable
+fun AttachmentStorageFailedDark() = AttachmentPreview(AttachmentPreviewMode.StorageFailed, true, 1f)
+
+@Preview
+@Composable
+fun AttachmentStorageFailedLarge() = AttachmentPreview(AttachmentPreviewMode.StorageFailed, false, 2f)
+
+@Preview
+@Composable
+fun AttachmentEmptyLight() = AttachmentPreview(AttachmentPreviewMode.RequiredAttachment, false, 1f)
+
+@Preview
+@Composable
+fun AttachmentEmptyDark() = AttachmentPreview(AttachmentPreviewMode.RequiredAttachment, true, 1f)
+
+@Preview
+@Composable
+fun AttachmentEmptyLarge() = AttachmentPreview(AttachmentPreviewMode.RequiredAttachment, false, 2f)
+
+@Preview
+@Composable
+fun AttachmentNameMissingLight() = AttachmentPreview(AttachmentPreviewMode.RequiredFilename, false, 1f)
+
+@Preview
+@Composable
+fun AttachmentNameMissingDark() = AttachmentPreview(AttachmentPreviewMode.RequiredFilename, true, 1f)
+
+@Preview
+@Composable
+fun AttachmentNameMissingLarge() = AttachmentPreview(AttachmentPreviewMode.RequiredFilename, false, 2f)
 
 @Preview
 @Composable

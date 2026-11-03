@@ -381,6 +381,41 @@ private val previewHealth = HealthReport(
             1,
             listOf(HealthItem("3", "Example forum", "river", listOf(FindingKind.Reused, FindingKind.Old))),
         ),
+        HealthCategory(
+            FindingKind.Duplicate,
+            1,
+            listOf(HealthItem("5", "Example shop", "otter.river", listOf(FindingKind.Duplicate))),
+        ),
+        HealthCategory(
+            FindingKind.MissingWebsite,
+            1,
+            listOf(HealthItem("6", "Example library", "river.otter", listOf(FindingKind.MissingWebsite))),
+        ),
+        HealthCategory(
+            FindingKind.MissingTwoFactor,
+            1,
+            listOf(HealthItem("7", "Example bank", "river.otter", listOf(FindingKind.MissingTwoFactor))),
+        ),
+        HealthCategory(
+            FindingKind.MissingRecovery,
+            1,
+            listOf(HealthItem("8", "Example forum", "river.otter", listOf(FindingKind.MissingRecovery))),
+        ),
+        HealthCategory(
+            FindingKind.ExpiredCard,
+            1,
+            listOf(HealthItem("9", "Example travel card", "Fictional debit", listOf(FindingKind.ExpiredCard), ItemKind.Card)),
+        ),
+        HealthCategory(
+            FindingKind.ExpiringCard,
+            1,
+            listOf(HealthItem("10", "Example shop card", "Fictional credit", listOf(FindingKind.ExpiringCard), ItemKind.Card)),
+        ),
+        HealthCategory(
+            FindingKind.TwoFactorSite,
+            1,
+            listOf(HealthItem("11", "Example shop", "shop.example.test", listOf(FindingKind.TwoFactorSite))),
+        ),
     ),
     reuseGroups = listOf(ReuseGroup(1, listOf("1", "2", "3"))),
 )
