@@ -19,6 +19,7 @@ import app.usesesame.android.autofill.FillActivity
 import app.usesesame.android.sesame
 import app.usesesame.android.ui.Copy
 import app.usesesame.android.vault.VaultErrorKind
+import java.util.Locale
 import java.util.concurrent.CopyOnWriteArrayList
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -39,6 +40,7 @@ private const val WRONG_PASSWORD = "fictional-wrong-value-0"
 private const val UNLOCK_TIMEOUT_MS = 30_000L
 private const val SAVE_UI_LOG_FILTER = "SaveUi:I AutofillSession:V"
 private const val SAVE_UI_MESSAGE = "Showing save dialog"
+private const val LOG_MARKER_TAG = "SesameExposureTest"
 private val SHOWS_SAVE_UI_TRUE = Regex("""showsSaveUi\s*:\s*true""", RegexOption.IGNORE_CASE)
 private val FOCUS_LINE = Regex("""mCurrentFocus=(\S.*)""")
 
@@ -162,32 +164,34 @@ class MasterPasswordExposureTest {
 
     @Test
     fun noAutofillSaveRequestForTheMasterPassword() {
-        shell("logcat -c")
+        val logStart = String.format(Locale.US, "%.3f", System.currentTimeMillis() / 1000.0)
+        val logMarker = "start-$logStart"
+        shell("log -t $LOG_MARKER_TAG $logMarker")
         launchMain().use { scenario ->
             awaitField()
             focusField()
             shell("input text $MASTER_PASSWORD")
             awaitTyped(scenario, MASTER_PASSWORD.length)
-            assertNoSaveUi("after the password was typed")
+            assertNoSaveUi(logStart, logMarker, "after the password was typed")
 
             focusField()
             shell("input text $WRONG_PASSWORD")
             clickUnlock()
             awaitText(Copy.errorMessage(VaultErrorKind.UnlockFailed), UNLOCK_TIMEOUT_MS)
-            assertNoSaveUi("after a wrong password was submitted")
+            assertNoSaveUi(logStart, logMarker, "after a wrong password was submitted")
 
             focusField()
             shell("input text $MASTER_PASSWORD")
             awaitTyped(scenario, MASTER_PASSWORD.length)
             scenario.recreate()
             awaitField()
-            assertNoSaveUi("after the activity was recreated")
+            assertNoSaveUi(logStart, logMarker, "after the activity was recreated")
 
             focusField()
             shell("input text $MASTER_PASSWORD")
             awaitTyped(scenario, MASTER_PASSWORD.length)
             scenario.close()
-            assertNoSaveUi("after the activity finished")
+            assertNoSaveUi(logStart, logMarker, "after the activity finished")
         }
     }
 
@@ -200,9 +204,10 @@ class MasterPasswordExposureTest {
         assertTrue("Sesame never showed \"$text\".", device.wait(Until.hasObject(By.text(text)), timeoutMs))
     }
 
-    private fun assertNoSaveUi(moment: String) {
+    private fun assertNoSaveUi(logStart: String, logMarker: String, moment: String) {
         SystemClock.sleep(SETTLE_MS)
-        val log = shell("logcat -d -s $SAVE_UI_LOG_FILTER")
+        val log = shell("logcat -d -t $logStart -s $SAVE_UI_LOG_FILTER $LOG_MARKER_TAG:I")
+        assertTrue("The bounded log read did not include its start marker.", log.contains(logMarker))
         val saveLines = log.lineSequence().filter { it.contains(SAVE_UI_MESSAGE) }.toList()
         assertTrue(
             "The system showed a save dialog $moment while only Sesame was driven:\n${saveLines.joinToString("\n")}",
