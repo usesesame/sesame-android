@@ -5,12 +5,15 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import java.io.IOException
 
 @Composable
 fun PasswordChangeRoute(model: PasswordChangeViewModel, onClose: () -> Unit) {
     val resolver = LocalContext.current.contentResolver
+    val keyboard = LocalSoftwareKeyboardController.current
     val close = {
+        keyboard?.hide()
         model.leave()
         onClose()
     }

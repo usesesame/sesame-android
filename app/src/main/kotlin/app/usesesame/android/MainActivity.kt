@@ -155,6 +155,7 @@ private fun MainRoot() {
     DisposableEffect(app) {
         val remove = app.sessions.addLockListener {
             unlocked = false
+            recoveryUnlock = false
             destination = Destination.Vault
             generatorOpen = false
             importOpen = false
@@ -208,6 +209,7 @@ private fun MainRoot() {
                 val epoch = withContext(Dispatchers.Default) { app.sessions.unlockRecovery(app.repository.vaultPath, bytes) }
                 app.sessions.withSessionAtEpoch(epoch) {
                     passwordChange.beginRecovery(held.copyOf())
+                        recoveryUnlock = false
                     unlocked = true
                     error = null
                 }
