@@ -208,16 +208,18 @@ fun PageScreen(
                 .fillMaxSize()
                 .padding(horizontal = Spacing.s4, vertical = Spacing.s3),
         ) {
-            header()
             if (scrolls) {
                 Column(
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxWidth()
                         .verticalScroll(rememberScrollState()),
-                    content = content,
-                )
+                ) {
+                    header()
+                    content()
+                }
             } else {
+                header()
                 Column(modifier = Modifier.weight(1f).fillMaxWidth(), content = content)
             }
             if (bottom != null) {
