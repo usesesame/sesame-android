@@ -1,5 +1,6 @@
 package app.usesesame.android.ui
 
+import androidx.annotation.DrawableRes
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -7,21 +8,30 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import app.usesesame.android.R
 import app.usesesame.android.theme.SesameTheme
 import app.usesesame.android.theme.Spacing
 import app.usesesame.android.vault.BackupInspection
 import app.usesesame.android.vault.BackupStatus
 import app.usesesame.android.vault.SafetyCopy
+
+private val SectionIconSize = 24.dp
 
 class BackupsUi(
     val stage: BackupsStage,
@@ -66,42 +76,65 @@ private fun OverviewStage(ui: BackupsUi, opening: Boolean, actions: BackupsActio
             BodyText(it, Modifier.padding(top = Spacing.s2).semantics { liveRegion = LiveRegionMode.Polite })
         }
         Spacer(Modifier.height(Spacing.s4))
-        SectionLabel(BackupCopy.STORED_HEADING)
+        BackupSectionHeader(R.drawable.ic_device_phone, BackupCopy.STORED_HEADING)
         val status = ui.status
         if (status == null) {
             MetaText(Copy.LOADING, Modifier.padding(top = Spacing.s1))
         } else {
             BodyText(BackupCopy.stored(status), Modifier.padding(top = Spacing.s1))
             MetaText(BackupCopy.storedSince(status), Modifier.padding(top = 2.dp))
-            Spacer(Modifier.height(Spacing.s4))
-            SectionLabel(BackupCopy.CHANGES_HEADING)
-            BodyText(BackupCopy.changes(status), Modifier.padding(top = Spacing.s1))
+            Text(
+                text = BackupCopy.CHANGES_HEADING,
+                style = MaterialTheme.typography.labelMedium,
+                color = SesameTheme.colors.textMuted,
+                modifier = Modifier
+                    .padding(top = Spacing.s3)
+                    .semantics { heading() },
+            )
+            BodyText(BackupCopy.changes(status), Modifier.padding(top = 2.dp))
         }
-        Spacer(Modifier.height(Spacing.s4))
+        Spacer(Modifier.height(Spacing.s5))
         HorizontalDivider(color = SesameTheme.colors.borderSoft)
         Spacer(Modifier.height(Spacing.s4))
-        SectionLabel(BackupCopy.CREATE_HEADING)
+        BackupSectionHeader(R.drawable.ic_backup_create, BackupCopy.CREATE_HEADING)
         MetaText(BackupCopy.CREATE_BODY, Modifier.padding(top = Spacing.s1, bottom = Spacing.s3))
-        SecondaryButton(
+        PrimaryButton(
             text = if (ui.saving) BackupCopy.CREATING else BackupCopy.CREATE_ACTION,
             onClick = actions.onCreate,
             enabled = !busy,
         )
-        Spacer(Modifier.height(Spacing.s4))
-        SectionLabel(BackupCopy.REPLACE_HEADING)
+        Spacer(Modifier.height(Spacing.s5))
+        BackupSectionHeader(R.drawable.ic_backup_replace, BackupCopy.REPLACE_HEADING)
         MetaText(BackupCopy.REPLACE_BODY, Modifier.padding(top = Spacing.s1, bottom = Spacing.s3))
         SecondaryButton(
             text = if (opening) BackupCopy.OPENING else BackupCopy.REPLACE_ACTION,
             onClick = actions.onChooseBackup,
             enabled = !busy,
         )
-        Spacer(Modifier.height(Spacing.s4))
+        Spacer(Modifier.height(Spacing.s5))
         HorizontalDivider(color = SesameTheme.colors.borderSoft)
         Spacer(Modifier.height(Spacing.s4))
-        SectionLabel(BackupCopy.SAFETY_HEADING)
+        BackupSectionHeader(R.drawable.ic_backup_safety, BackupCopy.SAFETY_HEADING)
         MetaText(BackupCopy.SAFETY_BODY, Modifier.padding(top = Spacing.s1))
         SafetyCopies(ui, busy, actions)
         Spacer(Modifier.height(Spacing.s4))
+    }
+}
+
+@Composable
+private fun BackupSectionHeader(@DrawableRes icon: Int, title: String) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Icon(
+            painter = painterResource(icon),
+            contentDescription = null,
+            tint = SesameTheme.colors.textMuted,
+            modifier = Modifier.size(SectionIconSize),
+        )
+        Spacer(Modifier.width(Spacing.s2))
+        SectionLabel(title, Modifier.weight(1f))
     }
 }
 

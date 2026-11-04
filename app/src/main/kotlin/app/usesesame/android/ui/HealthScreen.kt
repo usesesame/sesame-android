@@ -1,5 +1,6 @@
 package app.usesesame.android.ui
 
+import androidx.annotation.DrawableRes
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -39,7 +40,23 @@ import app.usesesame.android.vault.FindingKind
 import app.usesesame.android.vault.HealthItem
 import app.usesesame.android.vault.VaultErrorKind
 
-private val AccountIndent = Spacing.s3
+private val CategoryIconSize = 24.dp
+private val ContentIndent = CategoryIconSize + Spacing.s2
+
+@DrawableRes
+private fun FindingKind.icon(): Int = when (this) {
+    FindingKind.Reused -> R.drawable.ic_health_link
+    FindingKind.CompromisedPattern -> R.drawable.ic_health_warning
+    FindingKind.Weak -> R.drawable.ic_health_strength
+    FindingKind.Common -> R.drawable.ic_health_common
+    FindingKind.Old -> R.drawable.ic_health_clock
+    FindingKind.Duplicate -> R.drawable.ic_health_copy
+    FindingKind.MissingWebsite -> R.drawable.ic_kind_login
+    FindingKind.MissingTwoFactor -> R.drawable.ic_health_key
+    FindingKind.MissingRecovery -> R.drawable.ic_health_recovery
+    FindingKind.ExpiredCard, FindingKind.ExpiringCard -> R.drawable.ic_kind_card
+    FindingKind.TwoFactorSite -> R.drawable.ic_codes
+}
 
 @Composable
 fun HealthScreen(
@@ -112,6 +129,13 @@ private fun SectionHeader(section: HealthSection) {
                 heading()
             },
     ) {
+        Icon(
+            painter = painterResource(section.kind.icon()),
+            contentDescription = null,
+            tint = colors.textMuted,
+            modifier = Modifier.size(CategoryIconSize),
+        )
+        Spacer(Modifier.width(Spacing.s2))
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = HealthCopy.categoryTitle(section.kind),
@@ -136,7 +160,7 @@ private fun GroupHeading(text: String) {
         text = text,
         style = MaterialTheme.typography.labelMedium,
         color = SesameTheme.colors.textMuted,
-        modifier = Modifier.padding(start = AccountIndent, top = Spacing.s3),
+        modifier = Modifier.padding(start = ContentIndent, top = Spacing.s3),
     )
 }
 
@@ -146,7 +170,7 @@ private fun HealthRow(item: HealthItem, showDivider: Boolean, onClick: () -> Uni
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(start = AccountIndent),
+            .padding(start = ContentIndent),
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
