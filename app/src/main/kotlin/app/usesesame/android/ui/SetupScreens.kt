@@ -92,9 +92,10 @@ fun CreateVaultScreen(
     onCreate: () -> Unit,
     onCancel: () -> Unit,
 ) {
-    ScrollingScreenFrame {
-        ScreenTitle(Copy.CREATE_TITLE)
-        Spacer(Modifier.height(Spacing.s3))
+    PageScreen(
+        header = { PageHeader(Copy.CREATE_TITLE, onBack = if (busy) null else onCancel) },
+        bottom = { PrimaryButton(Copy.CREATE_ACTION, onCreate, enabled = !busy) },
+    ) {
         BodyText(Copy.CREATE_BODY)
         Spacer(Modifier.height(Spacing.s5))
         FilterField(name, Copy.VAULT_NAME, imeAction = ImeAction.Next)
@@ -118,10 +119,6 @@ fun CreateVaultScreen(
         MetaText(Copy.CREATE_HINT)
         ErrorText(problem?.let(Copy::setupProblem), Modifier.padding(top = Spacing.s2))
         Spacer(Modifier.height(Spacing.s4))
-        ButtonStack {
-            PrimaryButton(Copy.CREATE_ACTION, onCreate, enabled = !busy)
-            TextAction(Copy.CANCEL, onCancel, Modifier.fillMaxWidth(), enabled = !busy)
-        }
     }
 }
 
@@ -160,9 +157,10 @@ internal fun KitPage(
     onSave: () -> Unit,
     onContinue: () -> Unit,
 ) {
-    AnchoredScreenFrame(bottom = { PrimaryButton(Copy.KIT_CONTINUE, onContinue, enabled = kit != null) }) {
-        ScreenTitle(title)
-        Spacer(Modifier.height(Spacing.s3))
+    PageScreen(
+        header = { PageHeader(title) },
+        bottom = { PrimaryButton(Copy.KIT_CONTINUE, onContinue, enabled = kit != null) },
+    ) {
         BodyText(body)
         Spacer(Modifier.height(Spacing.s5))
         if (kit != null) KitDisplay(kit, readable)
@@ -212,9 +210,15 @@ internal fun ConfirmKitPage(
     onVerify: () -> Unit,
     onShowKit: () -> Unit,
 ) {
-    ScrollingScreenFrame {
-        ScreenTitle(Copy.VERIFY_TITLE)
-        Spacer(Modifier.height(Spacing.s3))
+    PageScreen(
+        header = { PageHeader(Copy.VERIFY_TITLE) },
+        bottom = {
+            ButtonStack {
+                PrimaryButton(Copy.VERIFY_ACTION, onVerify, enabled = !busy)
+                TextAction(Copy.VERIFY_SHOW_KIT, onShowKit, Modifier.fillMaxWidth(), enabled = !busy)
+            }
+        },
+    ) {
         BodyText(Copy.VERIFY_BODY)
         Spacer(Modifier.height(Spacing.s5))
         PasswordField(
@@ -234,18 +238,15 @@ internal fun ConfirmKitPage(
         Spacer(Modifier.height(Spacing.s2))
         ErrorText(error)
         Spacer(Modifier.height(Spacing.s4))
-        ButtonStack {
-            PrimaryButton(Copy.VERIFY_ACTION, onVerify, enabled = !busy)
-            TextAction(Copy.VERIFY_SHOW_KIT, onShowKit, Modifier.fillMaxWidth(), enabled = !busy)
-        }
     }
 }
 
 @Composable
 fun SetupDoneScreen(onOpen: () -> Unit) {
-    AnchoredScreenFrame(bottom = { PrimaryButton(Copy.DONE_ACTION, onOpen) }) {
-        ScreenTitle(Copy.DONE_TITLE)
-        Spacer(Modifier.height(Spacing.s3))
+    PageScreen(
+        header = { PageHeader(Copy.DONE_TITLE) },
+        bottom = { PrimaryButton(Copy.DONE_ACTION, onOpen) },
+    ) {
         BodyText(Copy.DONE_BODY)
     }
 }
@@ -257,7 +258,8 @@ fun SetupStuckScreen(
     onRetry: () -> Unit,
     onLock: () -> Unit,
 ) {
-    AnchoredScreenFrame(
+    PageScreen(
+        header = { PageHeader(Copy.STUCK_TITLE) },
         bottom = {
             ButtonStack {
                 PrimaryButton(Copy.LOCK, onLock)
@@ -265,8 +267,6 @@ fun SetupStuckScreen(
             }
         },
     ) {
-        ScreenTitle(Copy.STUCK_TITLE)
-        Spacer(Modifier.height(Spacing.s3))
         BodyText(Copy.STUCK_BODY)
         Spacer(Modifier.height(Spacing.s2))
         ErrorText(problem?.let(Copy::setupProblem))
@@ -275,9 +275,7 @@ fun SetupStuckScreen(
 
 @Composable
 fun SetupCheckingScreen() {
-    ScreenFrame {
-        MetaText(Copy.SETUP_CHECKING)
-    }
+    PageScreen(header = { PageHeader(Copy.SETUP_CHECKING) }) {}
 }
 
 @Composable

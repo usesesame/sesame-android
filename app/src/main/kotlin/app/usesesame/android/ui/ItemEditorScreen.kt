@@ -57,13 +57,13 @@ fun ItemEditorScreen(model: ItemEditorViewModel) {
 
 @Composable
 private fun EditorMessage(model: ItemEditorViewModel, loading: String?, failure: String?) {
-    ScrollingScreenFrame {
-        TextAction(Copy.CANCEL, model::requestClose)
-        Spacer(Modifier.height(Spacing.s3))
-        ScreenTitle(editorTitle(model))
-        Spacer(Modifier.height(Spacing.s3))
+    PageScreen(
+        header = {
+            PageHeader(editorTitle(model), onBack = model::requestClose)
+        },
+    ) {
         loading?.let { MetaText(it) }
-        ErrorText(failure)
+        ErrorText(failure, Modifier.padding(top = Spacing.s2))
     }
 }
 
@@ -72,7 +72,8 @@ private fun editorTitle(model: ItemEditorViewModel): String =
 
 @Composable
 private fun DiscardScreen(model: ItemEditorViewModel) {
-    AnchoredScreenFrame(
+    PageScreen(
+        header = { PageHeader(Copy.DISCARD_TITLE) },
         bottom = {
             ButtonStack {
                 PrimaryButton(Copy.SAVE, model::save, enabled = !model.saving)
@@ -81,8 +82,6 @@ private fun DiscardScreen(model: ItemEditorViewModel) {
             }
         },
     ) {
-        ScreenTitle(Copy.DISCARD_TITLE)
-        Spacer(Modifier.height(Spacing.s3))
         BodyText(Copy.DISCARD_BODY)
     }
 }
@@ -94,16 +93,19 @@ private fun EditorForm(model: ItemEditorViewModel) {
             snapshotFlow { model.texts.getValue("publicKey").text.toString() }.collect { model.detectKeyType() }
         }
     }
-    AnchoredScreenFrame(
+    PageScreen(
+        header = {
+            PageHeader(
+                title = editorTitle(model),
+                actions = {
+                    TextAction(Copy.CANCEL, model::requestClose, enabled = !model.saving)
+                },
+            )
+        },
         bottom = {
             PrimaryButton(if (model.saving) Copy.SAVING else Copy.SAVE, model::save, enabled = !model.saving)
         },
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            ScreenTitle(editorTitle(model), Modifier.weight(1f))
-            TextAction(Copy.CANCEL, model::requestClose, enabled = !model.saving)
-        }
-        Spacer(Modifier.height(Spacing.s3))
         EditorNotices(model)
         FormColumn {
             val hideRecovery = model.flags[RECOVERY_SWITCH_KEY] == true
@@ -353,11 +355,9 @@ fun FolderChoiceScreen(
     onClose: () -> Unit,
     error: String? = null,
 ) {
-    ScrollingScreenFrame {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            ScreenTitle(title, Modifier.weight(1f))
-            TextAction(Copy.CANCEL, onClose)
-        }
+    PageScreen(
+        header = { PageHeader(title, onBack = onClose) },
+    ) {
         ErrorText(error)
         Spacer(Modifier.height(Spacing.s3))
         HorizontalDivider(color = SesameTheme.colors.borderSoft)

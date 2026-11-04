@@ -1,45 +1,58 @@
 package app.usesesame.android.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.ime
-import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
-import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.union
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationBarItemDefaults
-import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import app.usesesame.android.R
+import app.usesesame.android.theme.ControlSize
+import app.usesesame.android.theme.Radii
 import app.usesesame.android.theme.SesameTheme
 import app.usesesame.android.theme.Spacing
 import app.usesesame.android.vault.ItemKind
@@ -51,6 +64,9 @@ enum class Destination(val label: String, val icon: Int) {
     Settings(Copy.SETTINGS, R.drawable.ic_settings),
 }
 
+private val RAIL_WIDE_WIDTH = 840.dp
+private val RAIL_MIN_WIDTH = 600.dp
+
 @Composable
 fun MainFrame(
     destination: Destination,
@@ -59,39 +75,57 @@ fun MainFrame(
 ) {
     val colors = SesameTheme.colors
     val keyboardOpen = WindowInsets.ime.getBottom(LocalDensity.current) > 0
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(colors.bg)
-            .imePadding(),
-    ) {
-        Box(
-            modifier = Modifier
-                .weight(1f)
-                .fillMaxWidth()
-                .windowInsetsPadding(
-                    WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal),
-                ),
-        ) { content() }
-        if (!keyboardOpen) {
-            HorizontalDivider(color = colors.borderSoft)
-            NavigationBar(containerColor = colors.bg, tonalElevation = 0.dp) {
-                Destination.entries.forEach { entry ->
-                    NavigationBarItem(
-                        selected = entry == destination,
-                        onClick = { onSelect(entry) },
-                        icon = {
-                            Icon(painter = painterResource(entry.icon), contentDescription = null)
-                        },
-                        label = { Text(entry.label, style = MaterialTheme.typography.labelMedium) },
-                        colors = NavigationBarItemDefaults.colors(
-                            selectedIconColor = colors.textHeading,
-                            selectedTextColor = colors.textHeading,
-                            unselectedIconColor = colors.textMuted,
-                            unselectedTextColor = colors.textMuted,
-                            indicatorColor = colors.chipBg,
-                        ),
-                    )
+    BoxWithConstraints(Modifier.fillMaxSize().background(colors.bg)) {
+        val rail = maxWidth >= RAIL_WIDE_WIDTH || (maxWidth >= RAIL_MIN_WIDTH && maxWidth > maxHeight)
+        if (rail) {
+            Row(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .windowInsetsPadding(
+                        WindowInsets.safeDrawing
+                            .only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom)
+                            .union(WindowInsets.ime),
+                    ),
+            ) {
+                RootRail(destination, onSelect)
+                VerticalDivider(color = colors.borderSoft)
+                Box(Modifier.weight(1f).fillMaxHeight()) { content() }
+            }
+        } else {
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal)),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                        .windowInsetsPadding(WindowInsets.ime.only(WindowInsetsSides.Bottom)),
+                ) {
+                    content()
+                }
+                if (!keyboardOpen) {
+                    HorizontalDivider(color = colors.borderSoft)
+                    NavigationBar(containerColor = colors.bg, tonalElevation = 0.dp) {
+                        Destination.entries.forEach { entry ->
+                            NavigationBarItem(
+                                selected = entry == destination,
+                                onClick = { onSelect(entry) },
+                                icon = {
+                                    Icon(painter = painterResource(entry.icon), contentDescription = null)
+                                },
+                                label = { Text(entry.label, style = MaterialTheme.typography.labelMedium) },
+                                colors = NavigationBarItemDefaults.colors(
+                                    selectedIconColor = colors.textHeading,
+                                    selectedTextColor = colors.textHeading,
+                                    unselectedIconColor = colors.textMuted,
+                                    unselectedTextColor = colors.textMuted,
+                                    indicatorColor = colors.chipBg,
+                                ),
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -99,15 +133,57 @@ fun MainFrame(
 }
 
 @Composable
-internal fun TabFrame(scrolls: Boolean = false, content: @Composable ColumnScope.() -> Unit) {
-    val scroll = rememberScrollState()
-    Column(
+private fun RootRail(destination: Destination, onSelect: (Destination) -> Unit) {
+    val fontScale = LocalDensity.current.fontScale
+    val width = when {
+        fontScale >= 2f -> 208.dp
+        fontScale >= 1.5f -> 176.dp
+        else -> 136.dp
+    }
+    val colors = SesameTheme.colors
+    Surface(color = colors.bg) {
+        Column(
+            verticalArrangement = Arrangement.spacedBy(Spacing.s1),
+            modifier = Modifier
+                .width(width)
+                .fillMaxHeight()
+                .padding(horizontal = Spacing.s2, vertical = Spacing.s3),
+        ) {
+            Destination.entries.forEach { entry ->
+                RootRailItem(entry, entry == destination, onSelect)
+            }
+        }
+    }
+}
+
+@Composable
+private fun RootRailItem(entry: Destination, selected: Boolean, onSelect: (Destination) -> Unit) {
+    val colors = SesameTheme.colors
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier
-            .fillMaxSize()
-            .then(if (scrolls) Modifier.verticalScroll(scroll) else Modifier)
-            .padding(start = Spacing.s4, end = Spacing.s4, top = Spacing.s5),
-        content = content,
-    )
+            .fillMaxWidth()
+            .heightIn(min = ControlSize.lg)
+            .clip(RoundedCornerShape(Radii.md))
+            .then(if (selected) Modifier.background(colors.chipBg) else Modifier)
+            .selectable(selected = selected, role = Role.Tab, onClick = { onSelect(entry) })
+            .semantics(mergeDescendants = true) { contentDescription = entry.label }
+            .padding(horizontal = Spacing.s3, vertical = Spacing.s2),
+    ) {
+        Icon(
+            painter = painterResource(entry.icon),
+            contentDescription = null,
+            tint = if (selected) colors.textHeading else colors.textMuted,
+            modifier = Modifier.size(20.dp),
+        )
+        Spacer(Modifier.width(Spacing.s3))
+        Text(
+            text = entry.label,
+            style = MaterialTheme.typography.labelLarge,
+            color = if (selected) colors.textHeading else colors.textMuted,
+            maxLines = 2,
+        )
+    }
 }
 
 @Composable
@@ -123,25 +199,32 @@ fun VaultScreen(
     onAdd: () -> Unit = {},
     onOpenImport: () -> Unit = {},
 ) {
-    TabFrame {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            ScreenTitle(vaultName, Modifier.weight(1f))
-            TextAction(Copy.GENERATOR, onOpenGenerator)
-            TextAction(Copy.ADD, onAdd)
-        }
-        Spacer(Modifier.height(Spacing.s4))
-        SearchField(query, Copy.SEARCH, MAX_QUERY_LENGTH)
-        Spacer(Modifier.height(Spacing.s1))
-        KindFilterRow(kind, onSelectKind)
-        HorizontalDivider(color = SesameTheme.colors.borderSoft)
-        when (content) {
-            VaultContent.Loading -> Unit
-            is VaultContent.Failed -> ErrorText(
-                Copy.errorMessage(content.kind),
-                Modifier.padding(vertical = Spacing.s4),
+    TabScreen(
+        header = {
+            PageHeader(
+                title = vaultName,
+                display = true,
+                actions = {
+                    TextAction(Copy.GENERATOR, onOpenGenerator)
+                    HeaderButton(Copy.ADD, onAdd, primary = true)
+                },
             )
-            is VaultContent.Home -> HomeList(content, onOpenAllItems, onOpenItem, onOpenImport)
-            is VaultContent.Items -> ItemList(content, kind, query.text.isBlank(), onOpenItem)
+        },
+    ) {
+        Column(Modifier.fillMaxSize()) {
+            SearchField(query, Copy.SEARCH, MAX_QUERY_LENGTH)
+            Spacer(Modifier.height(Spacing.s1))
+            KindFilterRow(kind, onSelectKind)
+            HorizontalDivider(color = SesameTheme.colors.borderSoft)
+            when (content) {
+                VaultContent.Loading -> Unit
+                is VaultContent.Failed -> ErrorText(
+                    Copy.errorMessage(content.kind),
+                    Modifier.padding(vertical = Spacing.s4),
+                )
+                is VaultContent.Home -> HomeList(content, onOpenAllItems, onOpenItem, onOpenImport, Modifier.weight(1f))
+                is VaultContent.Items -> ItemList(content, kind, query.text.isBlank(), onOpenItem, Modifier.weight(1f))
+            }
         }
     }
 }
@@ -152,8 +235,9 @@ private fun HomeList(
     onOpenAllItems: () -> Unit,
     onOpenItem: (ItemSummary) -> Unit,
     onOpenImport: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
-    LazyColumn(modifier = Modifier.fillMaxWidth()) {
+    LazyColumn(modifier = modifier.fillMaxWidth()) {
         if (home.favourites.isNotEmpty()) {
             item(key = "favourites-heading") { ListHeading(Copy.FAVOURITES) }
             items(items = home.favourites, key = { "favourite-${it.id}" }) { item ->
@@ -185,8 +269,9 @@ private fun ItemList(
     kind: ItemKind?,
     browsing: Boolean,
     onOpenItem: (ItemSummary) -> Unit,
+    modifier: Modifier = Modifier,
 ) {
-    LazyColumn(modifier = Modifier.fillMaxWidth()) {
+    LazyColumn(modifier = modifier.fillMaxWidth()) {
         if (browsing && kind == null) {
             item(key = "all-items-heading") { ListHeading(Copy.ALL_ITEMS) }
         }
@@ -219,26 +304,32 @@ fun CodesScreen(
     notice: String?,
     onCopy: (CodeRow) -> Unit,
 ) {
-    TabFrame(scrolls = true) {
-        ScreenTitle(Copy.CODES)
-        Spacer(Modifier.height(Spacing.s3))
-        when (content) {
-            CodesContent.Loading -> Unit
-            is CodesContent.Failed -> ErrorText(Copy.errorMessage(content.kind))
-            is CodesContent.Loaded -> {
-                notice?.let {
-                    MetaText(
-                        it,
-                        Modifier
-                            .padding(bottom = Spacing.s2)
-                            .semantics { liveRegion = LiveRegionMode.Polite },
-                    )
+    TabScreen(
+        header = { PageHeader(Copy.CODES, display = true) },
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState()),
+        ) {
+            when (content) {
+                CodesContent.Loading -> Unit
+                is CodesContent.Failed -> ErrorText(Copy.errorMessage(content.kind))
+                is CodesContent.Loaded -> {
+                    notice?.let {
+                        MetaText(
+                            it,
+                            Modifier
+                                .padding(bottom = Spacing.s2)
+                                .semantics { liveRegion = LiveRegionMode.Polite },
+                        )
+                    }
+                    if (content.rows.isEmpty()) BodyText(Copy.NO_CODES)
+                    content.rows.forEach { row -> CodeListRow(row, onCopy) }
                 }
-                if (content.rows.isEmpty()) BodyText(Copy.NO_CODES)
-                content.rows.forEach { row -> CodeListRow(row, onCopy) }
             }
+            Spacer(Modifier.height(Spacing.s5))
         }
-        Spacer(Modifier.height(Spacing.s5))
     }
 }
 
@@ -282,26 +373,48 @@ fun SettingsScreen(
     onOpenBackups: () -> Unit = {},
     onOpenAppSettings: () -> Unit = {},
 ) {
-    TabFrame(scrolls = true) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            ScreenTitle(Copy.SETTINGS, Modifier.weight(1f))
-            TextAction(Copy.LOCK, onLock)
+    TabScreen(
+        header = {
+            PageHeader(
+                title = Copy.SETTINGS,
+                display = true,
+                actions = { TextAction(Copy.LOCK, onLock) },
+            )
+        },
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState()),
+        ) {
+            SettingsGroup(Copy.SECTION_VAULT) {
+                NavigationRow(HealthCopy.TITLE, onOpenHealth)
+                NavigationRow(ImportCopy.OPEN_ACTION, onOpenImport)
+                NavigationRow(BackupCopy.OPEN_ACTION, onOpenBackups)
+            }
+            SettingsGroup(Copy.SECTION_SECURITY) {
+                NavigationRow("Recovery kit", onOpenRecovery)
+                NavigationRow(PasswordChangeCopy.TITLE, onOpenPasswordChange)
+                NavigationRow(
+                    label = Copy.AUTOFILL,
+                    onClick = onOpenAutofillSettings,
+                    detail = if (autofillSelected) Copy.AUTOFILL_SELECTED else Copy.AUTOFILL_NOT_SELECTED,
+                )
+            }
+            SettingsGroup(Copy.SECTION_ORGANIZATION) {
+                NavigationRow(Copy.FOLDERS, onOpenFolders)
+                NavigationRow(Copy.TRASH, onOpenTrash)
+            }
+            SettingsGroup(Copy.SECTION_APP) {
+                NavigationRow("App settings", onOpenAppSettings)
+            }
+            Spacer(Modifier.height(Spacing.s5))
         }
-        Spacer(Modifier.height(Spacing.s2))
-        NavigationRow(HealthCopy.TITLE, onOpenHealth)
-        NavigationRow(ImportCopy.OPEN_ACTION, onOpenImport)
-        NavigationRow(BackupCopy.OPEN_ACTION, onOpenBackups)
-        NavigationRow(Copy.FOLDERS, onOpenFolders)
-        NavigationRow(Copy.TRASH, onOpenTrash)
-        NavigationRow(PasswordChangeCopy.TITLE, onOpenPasswordChange)
-        NavigationRow("App settings", onOpenAppSettings)
-        NavigationRow("Recovery kit", onOpenRecovery)
-        Spacer(Modifier.height(Spacing.s4))
-        SectionLabel(Copy.AUTOFILL)
-        Spacer(Modifier.height(Spacing.s1))
-        BodyText(if (autofillSelected) Copy.AUTOFILL_SELECTED else Copy.AUTOFILL_NOT_SELECTED)
-        Spacer(Modifier.height(Spacing.s3))
-        SecondaryButton(Copy.AUTOFILL_SETTINGS, onOpenAutofillSettings)
-        Spacer(Modifier.height(Spacing.s5))
     }
+}
+
+@Composable
+private fun SettingsGroup(label: String, content: @Composable () -> Unit) {
+    SectionLabel(label, Modifier.padding(top = Spacing.s5, bottom = Spacing.s1))
+    content()
 }

@@ -216,9 +216,16 @@ class FillActivity : ComponentActivity() {
                         }
                     }
                 },
-                secondaryLabel = Copy.CANCEL,
+                secondaryLabel = null,
                 onSecondary = { cancelAndFinish() },
-                header = { FillHeader(requester.label, packageName) },
+                onBack = if (busy) null else ({ cancelAndFinish() }),
+                header = {
+                    FillHeader(
+                        requester.label,
+                        packageName,
+                        onBack = if (busy) null else ({ cancelAndFinish() }),
+                    )
+                },
             )
 
             chosen != null -> FillConfirmScreen(

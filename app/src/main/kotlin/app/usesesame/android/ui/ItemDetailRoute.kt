@@ -70,8 +70,9 @@ fun ItemDetailRoute(
             error = prompt.error?.let(Copy::errorMessage),
             busy = prompt.busy,
             onAction = { if (!prompt.busy && !password.isEmpty) model.submitPresence(password.consume()) },
-            secondaryLabel = Copy.CANCEL,
+            secondaryLabel = null,
             onSecondary = model::dismissPrompt,
+            onBack = if (prompt.busy) null else model::dismissPrompt,
         )
         return
     }

@@ -19,6 +19,16 @@ class DetailLayout(
     val legacy: List<DetailRow>,
 )
 
+enum class DetailCommand { Favourite, Move, History, Attachments, Delete }
+
+fun detailCommands(kind: ItemKind): List<DetailCommand> = buildList {
+    add(DetailCommand.Favourite)
+    add(DetailCommand.Move)
+    add(DetailCommand.History)
+    if (kind == ItemKind.Document) add(DetailCommand.Attachments)
+    add(DetailCommand.Delete)
+}
+
 private const val NOTES_KEY = "notes"
 private const val LEGACY_PREFIX = "legacy:"
 private const val CUSTOM_PREFIX = "field:"

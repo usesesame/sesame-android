@@ -18,9 +18,11 @@ fun PasswordChangeCredentialsScreen(
     onContinue: () -> Unit,
     onCancel: () -> Unit,
 ) {
-    ScrollingScreenFrame {
-        ScreenTitle(PasswordChangeCopy.TITLE)
-        MetaText(PasswordChangeCopy.STEP_CREDENTIALS, Modifier.padding(top = Spacing.s1))
+    PageScreen(
+        header = { PageHeader(PasswordChangeCopy.TITLE, onBack = onCancel) },
+        bottom = { PrimaryButton(PasswordChangeCopy.CONTINUE, onContinue) },
+    ) {
+        MetaText(PasswordChangeCopy.STEP_CREDENTIALS)
         Spacer(Modifier.height(Spacing.s3))
         BodyText(PasswordChangeCopy.EXPLANATION)
         Spacer(Modifier.height(Spacing.s5))
@@ -43,10 +45,6 @@ fun PasswordChangeCredentialsScreen(
         MetaText(PasswordChangeCopy.CURRENT_PASSWORD_NOTE)
         ErrorText(problem?.let(PasswordChangeCopy::problem), Modifier.padding(top = Spacing.s2))
         Spacer(Modifier.height(Spacing.s4))
-        ButtonStack {
-            PrimaryButton(PasswordChangeCopy.CONTINUE, onContinue)
-            TextAction(Copy.CANCEL, onCancel, Modifier.fillMaxWidth())
-        }
     }
 }
 
@@ -61,9 +59,11 @@ fun PasswordChangeNewPasswordScreen(
     onChange: () -> Unit,
     onBack: () -> Unit,
 ) {
-    ScrollingScreenFrame {
-        ScreenTitle(PasswordChangeCopy.TITLE)
-        MetaText(PasswordChangeCopy.STEP_NEW_PASSWORD, Modifier.padding(top = Spacing.s1))
+    PageScreen(
+        header = { PageHeader(PasswordChangeCopy.TITLE, onBack = if (busy) null else onBack) },
+        bottom = { PrimaryButton(PasswordChangeCopy.ACTION, onChange, enabled = !busy) },
+    ) {
+        MetaText(PasswordChangeCopy.STEP_NEW_PASSWORD)
         Spacer(Modifier.height(Spacing.s5))
         PasswordField(
             input = newPassword,
@@ -85,10 +85,6 @@ fun PasswordChangeNewPasswordScreen(
         val message = problem?.let(PasswordChangeCopy::problem) ?: livePolicy?.let(Copy::policyMessage)
         ErrorText(message, Modifier.padding(top = Spacing.s2))
         Spacer(Modifier.height(Spacing.s4))
-        ButtonStack {
-            PrimaryButton(PasswordChangeCopy.ACTION, onChange, enabled = !busy)
-            TextAction(Copy.BACK, onBack, Modifier.fillMaxWidth(), enabled = !busy)
-        }
     }
 }
 
@@ -138,9 +134,10 @@ fun PasswordChangeConfirmScreen(
 
 @Composable
 fun PasswordChangeDoneScreen(safetyCopiesRemaining: UInt?, onDone: () -> Unit, replacement: Boolean = false) {
-    AnchoredScreenFrame(bottom = { PrimaryButton(PasswordChangeCopy.DONE_ACTION, onDone) }) {
-        ScreenTitle(if (replacement) "Recovery kit replaced" else PasswordChangeCopy.DONE_TITLE)
-        Spacer(Modifier.height(Spacing.s3))
+    PageScreen(
+        header = { PageHeader(if (replacement) "Recovery kit replaced" else PasswordChangeCopy.DONE_TITLE) },
+        bottom = { PrimaryButton(PasswordChangeCopy.DONE_ACTION, onDone) },
+    ) {
         BodyText(if (replacement) "Your new recovery kit is the only one that works now." else PasswordChangeCopy.DONE_BODY)
         PasswordChangeCopy.leftoverCopies(safetyCopiesRemaining)?.let {
             Spacer(Modifier.height(Spacing.s3))

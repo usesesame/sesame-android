@@ -61,6 +61,12 @@ object EditorSpecs {
         return when (kind) {
             ItemKind.Login -> listOf(
                 title,
+                EditorPart.Section(Copy.CREDENTIALS, null),
+                EditorPart.Text("username", Copy.FIELD_USERNAME, 2_048, Copy.FIELD_USERNAME_HINT),
+                EditorPart.Text("email", Copy.FIELD_EMAIL, 2_048, Copy.FIELD_EMAIL_HINT, TextEntry.Email),
+                EditorPart.Secret(PASSWORD_SLOT, Copy.FIELD_PASSWORD, 8_192, generates = true),
+                EditorPart.Totp,
+                EditorPart.Section(Copy.WEBSITES, null),
                 EditorPart.Text("url", Copy.FIELD_WEBSITE, 2_048, Copy.FIELD_WEBSITE_HINT, TextEntry.Url),
                 EditorPart.Text(
                     URLS_KEY,
@@ -70,12 +76,6 @@ object EditorSpecs {
                     TextEntry.Url,
                     multiline = true,
                 ),
-                EditorPart.Tags,
-                EditorPart.Folder,
-                EditorPart.Text("username", Copy.FIELD_USERNAME, 2_048, Copy.FIELD_USERNAME_HINT),
-                EditorPart.Text("email", Copy.FIELD_EMAIL, 2_048, Copy.FIELD_EMAIL_HINT, TextEntry.Email),
-                EditorPart.Secret(PASSWORD_SLOT, Copy.FIELD_PASSWORD, 8_192, generates = true),
-                EditorPart.Totp,
                 EditorPart.Section(Copy.SECTION_RECOVERY, null),
                 EditorPart.Switch(RECOVERY_SWITCH_KEY, Copy.FIELD_NO_RECOVERY, Copy.FIELD_NO_RECOVERY_HINT),
                 EditorPart.Secret(
@@ -88,9 +88,13 @@ object EditorSpecs {
                 EditorPart.Text("recoveryEmail", Copy.FIELD_RECOVERY_EMAIL, 2_048, entry = TextEntry.Email),
                 EditorPart.Text("recoveryPhone", Copy.FIELD_RECOVERY_PHONE, 2_048, entry = TextEntry.Phone),
                 EditorPart.Text(NOTES_FIELD_KEY, Copy.FIELD_NOTES, 20_000, multiline = true),
+                EditorPart.Section(Copy.ORGANIZATION, null),
+                EditorPart.Tags,
+                EditorPart.Folder,
             )
             ItemKind.Card -> listOf(
                 title,
+                EditorPart.Section(Copy.CARD_DETAILS, null),
                 EditorPart.Text("cardholderName", Copy.FIELD_CARDHOLDER, 256),
                 EditorPart.Secret("number", Copy.FIELD_CARD_NUMBER, 32),
                 EditorPart.Text("expiryMonth", Copy.FIELD_EXPIRY_MONTH, 2, Copy.FIELD_EXPIRY_MONTH_HINT, TextEntry.Number),
@@ -98,16 +102,16 @@ object EditorSpecs {
                 EditorPart.Secret("securityCode", Copy.FIELD_SECURITY_CODE, 4),
                 EditorPart.Text("brand", Copy.FIELD_NETWORK, 64),
                 notes,
+                EditorPart.Section(Copy.ORGANIZATION, null),
                 EditorPart.Tags,
                 EditorPart.Folder,
             )
             ItemKind.Identity -> listOf(
                 title,
+                EditorPart.Section(Copy.IDENTITY, null),
                 EditorPart.Text("fullName", Copy.FIELD_FULL_NAME, 256),
                 EditorPart.Text("email", Copy.FIELD_EMAIL, 320, entry = TextEntry.Email),
                 EditorPart.Text("phone", Copy.FIELD_PHONE, 64, entry = TextEntry.Phone),
-                EditorPart.Tags,
-                EditorPart.Folder,
                 EditorPart.Section(Copy.SECTION_ADDRESS, null),
                 EditorPart.Text("addressLine1", Copy.FIELD_ADDRESS_1, 256),
                 EditorPart.Text("addressLine2", Copy.FIELD_ADDRESS_2, 256),
@@ -115,50 +119,62 @@ object EditorSpecs {
                 EditorPart.Text("region", Copy.FIELD_REGION, 128, Copy.FIELD_REGION_HINT),
                 EditorPart.Text("postalCode", Copy.FIELD_POSTAL_CODE, 32),
                 EditorPart.Text("country", Copy.FIELD_COUNTRY, 128),
+                EditorPart.Section(Copy.ORGANIZATION, null),
+                EditorPart.Tags,
+                EditorPart.Folder,
             )
             ItemKind.SecureNote -> listOf(
                 title,
                 EditorPart.NoteContent,
+                EditorPart.Section(Copy.ORGANIZATION, null),
                 EditorPart.Tags,
                 EditorPart.Folder,
             )
             ItemKind.WifiNetwork -> listOf(
                 title,
+                EditorPart.Section(Copy.NETWORK, null),
                 EditorPart.Text("ssid", Copy.FIELD_SSID, 64),
                 EditorPart.Secret(PASSWORD_SLOT, Copy.FIELD_PASSWORD, 256),
                 EditorPart.Text("securityType", Copy.FIELD_SECURITY_TYPE, 32, Copy.FIELD_SECURITY_TYPE_HINT),
                 notes,
+                EditorPart.Section(Copy.ORGANIZATION, null),
                 EditorPart.Tags,
                 EditorPart.Folder,
             )
             ItemKind.SshKey -> listOf(
                 title,
+                EditorPart.Section(Copy.KEY_DETAILS, null),
                 EditorPart.Text("keyType", Copy.FIELD_KEY_TYPE, 32, Copy.FIELD_KEY_TYPE_HINT),
                 EditorPart.Secret("privateKey", Copy.FIELD_PRIVATE_KEY, 16_000, multiline = true),
                 EditorPart.Text("publicKey", Copy.FIELD_PUBLIC_KEY, 4_000, multiline = true, monospace = true),
                 EditorPart.Secret("passphrase", Copy.FIELD_PASSPHRASE, 256),
                 notes,
+                EditorPart.Section(Copy.ORGANIZATION, null),
                 EditorPart.Tags,
                 EditorPart.Folder,
             )
             ItemKind.SoftwareLicense -> listOf(
                 title,
+                EditorPart.Section(Copy.LICENCE_DETAILS, null),
                 EditorPart.Text("productName", Copy.FIELD_PRODUCT, 256),
                 EditorPart.Secret("licenseKey", Copy.FIELD_LICENCE_KEY, 512),
                 EditorPart.Text("purchasedFrom", Copy.FIELD_PURCHASED_FROM, 256),
                 EditorPart.Text("purchaseDate", Copy.FIELD_PURCHASE_DATE, 32),
                 notes,
+                EditorPart.Section(Copy.ORGANIZATION, null),
                 EditorPart.Tags,
                 EditorPart.Folder,
             )
             ItemKind.Document -> listOf(
                 title,
+                EditorPart.Section(Copy.DOCUMENT_DETAILS, null),
                 EditorPart.Text("documentType", Copy.FIELD_DOCUMENT_TYPE, 64, Copy.FIELD_DOCUMENT_TYPE_HINT),
                 EditorPart.Secret("documentNumber", Copy.FIELD_DOCUMENT_NUMBER, 128),
                 EditorPart.Text("issuingAuthority", Copy.FIELD_ISSUER, 256),
                 EditorPart.Text("issueDate", Copy.FIELD_ISSUE_DATE, 32),
                 EditorPart.Text("expiryDate", Copy.FIELD_EXPIRY_DATE, 32),
                 notes,
+                EditorPart.Section(Copy.ORGANIZATION, null),
                 EditorPart.Tags,
                 EditorPart.Folder,
             )
@@ -166,6 +182,7 @@ object EditorSpecs {
                 title,
                 EditorPart.CustomFields,
                 notes,
+                EditorPart.Section(Copy.ORGANIZATION, null),
                 EditorPart.Tags,
                 EditorPart.Folder,
             )

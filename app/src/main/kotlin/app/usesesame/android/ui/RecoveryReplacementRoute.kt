@@ -56,13 +56,20 @@ fun RecoveryReplacementScreen(
     onRefresh: () -> Unit,
     onClose: () -> Unit,
 ) {
-    ScrollingScreenFrame {
-        ScreenTitle("Recovery kit")
-        Spacer(Modifier.height(Spacing.s3))
-        if (authorizing) {
+    val password = rememberPasswordInput()
+    if (authorizing) {
+        PageScreen(
+            header = { PageHeader("Recovery kit", onBack = if (busy) null else onBackFromAuthorization) },
+            bottom = {
+                PrimaryButton("Continue", {
+                    if (!password.isEmpty) {
+                        onPassword(password.consume())
+                    }
+                }, enabled = !busy)
+            },
+        ) {
             BodyText("Enter your master password to continue.")
             Spacer(Modifier.height(Spacing.s4))
-            val password = rememberPasswordInput()
             PasswordField(input = password, label = Copy.MASTER_PASSWORD, enabled = !busy, onSubmit = {
                 if (!busy && !password.isEmpty) {
                     onPassword(password.consume())
@@ -70,24 +77,12 @@ fun RecoveryReplacementScreen(
             })
             ErrorText(error?.let(Copy::errorMessage), Modifier.padding(top = Spacing.s2))
             Spacer(Modifier.height(Spacing.s4))
-            PrimaryButton("Continue", {
-                if (!password.isEmpty) {
-                    onPassword(password.consume())
-                }
-            }, enabled = !busy)
-            TextAction(Copy.BACK, onBackFromAuthorization, Modifier.fillMaxWidth(), enabled = !busy)
-        } else {
-            BodyText("Request a new recovery kit if you have lost yours. The request takes 72 hours of phone uptime. If the phone restarts, the wait starts again.")
-            Spacer(Modifier.height(Spacing.s3))
-            when {
-                status == null && error == null -> MetaText(Copy.LOADING)
-                status == null -> Unit
-                status.ready -> BodyText("Your new recovery kit is ready.")
-                status.pending -> BodyText("${recoveryWaitMessage(status.secondsRemaining)} The wait continues while this phone is on.")
-                else -> BodyText("There is no recovery kit request.")
-            }
-            ErrorText(error?.let(Copy::errorMessage), Modifier.padding(top = Spacing.s2))
-            Spacer(Modifier.height(Spacing.s4))
+        }
+        return
+    }
+    PageScreen(
+        header = { PageHeader("Recovery kit", onBack = if (busy) null else onClose) },
+        bottom = {
             if (status != null && (!status.pending || status.ready)) {
                 PrimaryButton(if (status.ready) "Get new recovery kit" else "Request a new recovery kit", onAuthorize, enabled = !busy)
             }
@@ -95,8 +90,18 @@ fun RecoveryReplacementScreen(
                 SecondaryButton("Cancel request", onCancelRequest, enabled = !busy)
                 TextAction("Refresh", onRefresh, Modifier.fillMaxWidth(), enabled = !busy)
             }
-            TextAction(Copy.BACK, onClose, Modifier.fillMaxWidth(), enabled = !busy)
+        },
+    ) {
+        BodyText("Request a new recovery kit if you have lost yours. The request takes 72 hours of phone uptime. If the phone restarts, the wait starts again.")
+        Spacer(Modifier.height(Spacing.s3))
+        when {
+            status == null && error == null -> MetaText(Copy.LOADING)
+            status == null -> Unit
+            status.ready -> BodyText("Your new recovery kit is ready.")
+            status.pending -> BodyText("${recoveryWaitMessage(status.secondsRemaining)} The wait continues while this phone is on.")
+            else -> BodyText("There is no recovery kit request.")
         }
+        ErrorText(error?.let(Copy::errorMessage), Modifier.padding(top = Spacing.s2))
     }
 }
 

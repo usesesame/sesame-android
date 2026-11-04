@@ -34,19 +34,13 @@ fun AppSettingsRoute(onBack: () -> Unit) {
             runCatching { app.assets.open("licenses/${selected.second}").bufferedReader().use { it.readText() } }
                 .getOrDefault("Sesame could not open this licence.")
         }
-        ScrollingScreenFrame {
-            TextAction(Copy.BACK, back)
-            ScreenTitle(selected.first)
-            Spacer(Modifier.height(Spacing.s4))
+        PageScreen(header = { PageHeader(selected.first, onBack = back) }) {
             BodyText(text)
             Spacer(Modifier.height(Spacing.s5))
         }
         return
     }
-    ScrollingScreenFrame {
-        TextAction(Copy.BACK, back)
-        ScreenTitle("App settings")
-        Spacer(Modifier.height(Spacing.s4))
+    PageScreen(header = { PageHeader("App settings", onBack = back) }) {
         SectionLabel("Auto-lock")
         MetaText("Lock after this time without activity. Turning the screen off always locks the vault.")
         AutoLockChoice.entries.forEach { choice ->

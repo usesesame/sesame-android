@@ -16,16 +16,26 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.union
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -37,6 +47,8 @@ import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.Button
@@ -45,6 +57,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -53,6 +66,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
@@ -72,63 +87,169 @@ import app.usesesame.android.theme.Spacing
 import app.usesesame.android.theme.Weights
 import app.usesesame.android.vault.LoginSummary
 
-@Composable
-private fun Modifier.screenSurface(): Modifier = this
-    .fillMaxSize()
-    .background(SesameTheme.colors.bg)
-    .safeDrawingPadding()
-
-@Composable
-fun ScreenFrame(content: @Composable ColumnScope.() -> Unit) {
-    Column(
-        modifier = Modifier
-            .screenSurface()
-            .padding(horizontal = Spacing.s4, vertical = Spacing.s5),
-        content = content,
-    )
+object ContentWidth {
+    val form = 640.dp
+    val browsing = 720.dp
 }
 
-@Composable
-fun ScrollingScreenFrame(content: @Composable ColumnScope.() -> Unit) {
-    Column(
-        modifier = Modifier
-            .screenSurface()
-            .verticalScroll(rememberScrollState())
-            .padding(horizontal = Spacing.s4, vertical = Spacing.s5),
-        content = content,
-    )
-}
+private const val HEADER_STACK_FONT_SCALE = 1.5f
 
 @Composable
-fun AnchoredScreenFrame(
-    bottom: @Composable ColumnScope.() -> Unit,
-    content: @Composable ColumnScope.() -> Unit,
+fun PageHeader(
+    title: String,
+    modifier: Modifier = Modifier,
+    onBack: (() -> Unit)? = null,
+    display: Boolean = false,
+    actions: (@Composable RowScope.() -> Unit)? = null,
 ) {
-    Column(
-        modifier = Modifier
-            .screenSurface()
-            .padding(horizontal = Spacing.s4, vertical = Spacing.s5),
-    ) {
-        Column(
-            modifier = Modifier
-                .weight(1f)
-                .fillMaxWidth()
-                .verticalScroll(rememberScrollState()),
-            content = content,
-        )
-        Spacer(Modifier.height(Spacing.s4))
-        bottom()
+    val fontScale = LocalDensity.current.fontScale
+    BoxWithConstraints(modifier.fillMaxWidth()) {
+        val headerActions = actions
+        val stack = headerActions != null && (fontScale >= HEADER_STACK_FONT_SCALE || maxWidth < 340.dp)
+        Column(Modifier.fillMaxWidth().padding(vertical = Spacing.s1)) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.fillMaxWidth().heightIn(min = ControlSize.lg),
+            ) {
+                if (onBack != null) BackButton(onBack)
+                Text(
+                    text = title,
+                    style = if (display) {
+                        MaterialTheme.typography.headlineSmall
+                    } else {
+                        MaterialTheme.typography.titleMedium
+                    },
+                    color = SesameTheme.colors.textHeading,
+                    modifier = Modifier
+                        .weight(1f)
+                        .padding(start = if (onBack != null) Spacing.s2 else 0.dp)
+                        .semantics { heading() },
+                )
+                if (!stack && headerActions != null) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(Spacing.s1),
+                        content = headerActions,
+                    )
+                }
+            }
+            if (stack) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(Spacing.s1, Alignment.End),
+                    modifier = Modifier.fillMaxWidth().padding(top = Spacing.s1),
+                ) {
+                    headerActions.invoke(this)
+                }
+            }
+        }
     }
 }
 
 @Composable
-fun ScreenTitle(text: String, modifier: Modifier = Modifier) {
-    Text(
-        text = text,
-        style = MaterialTheme.typography.headlineSmall,
-        color = SesameTheme.colors.textHeading,
-        modifier = modifier.semantics { heading() },
-    )
+private fun BackButton(onClick: () -> Unit) {
+    IconButton(onClick = onClick, modifier = Modifier.size(ControlSize.lg)) {
+        Icon(
+            painter = painterResource(R.drawable.ic_chevron_right),
+            contentDescription = Copy.BACK,
+            tint = SesameTheme.colors.textMuted,
+            modifier = Modifier.size(20.dp).rotate(180f),
+        )
+    }
+}
+
+@Composable
+fun HeaderButton(
+    text: String,
+    onClick: () -> Unit,
+    primary: Boolean = false,
+    enabled: Boolean = true,
+) {
+    if (!primary) {
+        TextAction(text, onClick, enabled = enabled)
+        return
+    }
+    Button(
+        onClick = onClick,
+        enabled = enabled,
+        shape = RoundedCornerShape(Radii.md),
+        colors = ButtonDefaults.buttonColors(
+            containerColor = SesameTheme.colors.accent,
+            contentColor = SesameTheme.colors.onAccent,
+            disabledContainerColor = SesameTheme.colors.accent.copy(alpha = 0.5f),
+            disabledContentColor = SesameTheme.colors.onAccent,
+        ),
+        contentPadding = PaddingValues(horizontal = Spacing.s3),
+        modifier = Modifier.heightIn(min = ControlSize.lg),
+    ) {
+        Text(text, style = MaterialTheme.typography.labelLarge)
+    }
+}
+
+@Composable
+fun PageScreen(
+    header: @Composable () -> Unit,
+    modifier: Modifier = Modifier,
+    maxWidth: Dp = ContentWidth.form,
+    scrolls: Boolean = true,
+    bottom: (@Composable ColumnScope.() -> Unit)? = null,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    Box(
+        modifier = modifier
+            .fillMaxSize()
+            .background(SesameTheme.colors.bg)
+            .windowInsetsPadding(WindowInsets.safeDrawing.union(WindowInsets.ime)),
+        contentAlignment = Alignment.TopCenter,
+    ) {
+        Column(
+            modifier = Modifier
+                .widthIn(max = maxWidth)
+                .fillMaxSize()
+                .padding(horizontal = Spacing.s4, vertical = Spacing.s3),
+        ) {
+            header()
+            if (scrolls) {
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                        .verticalScroll(rememberScrollState()),
+                    content = content,
+                )
+            } else {
+                Column(modifier = Modifier.weight(1f).fillMaxWidth(), content = content)
+            }
+            if (bottom != null) {
+                HorizontalDivider(Modifier.padding(top = Spacing.s2), color = SesameTheme.colors.borderSoft)
+                Column(Modifier.fillMaxWidth().padding(top = Spacing.s3), content = bottom)
+            }
+        }
+    }
+}
+
+@Composable
+fun TabScreen(
+    header: @Composable () -> Unit,
+    maxWidth: Dp = ContentWidth.browsing,
+    content: @Composable BoxScope.() -> Unit,
+) {
+    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+        Column(
+            modifier = Modifier
+                .widthIn(max = maxWidth)
+                .fillMaxSize()
+                .padding(horizontal = Spacing.s4, vertical = Spacing.s3),
+        ) {
+            header()
+            Box(modifier = Modifier.weight(1f).fillMaxWidth(), content = content)
+        }
+    }
+}
+
+@Composable
+fun ScreenFrame(content: @Composable ColumnScope.() -> Unit) {
+    PageScreen(header = {}, scrolls = false, content = content)
 }
 
 @Composable

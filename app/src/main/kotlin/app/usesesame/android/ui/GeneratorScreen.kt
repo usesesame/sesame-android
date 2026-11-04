@@ -4,13 +4,16 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
@@ -57,12 +60,20 @@ fun GeneratorScreen(
     onCopy: () -> Unit,
     onClose: () -> Unit,
 ) {
-    TabFrame(scrolls = true) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            ScreenTitle(Copy.GENERATOR, Modifier.weight(1f))
-            TextAction(Copy.CLOSE, onClose)
-        }
-        Spacer(Modifier.height(Spacing.s3))
+    TabScreen(
+        header = {
+            PageHeader(
+                title = Copy.GENERATOR,
+                actions = { TextAction(Copy.CLOSE, onClose) },
+            )
+        },
+        maxWidth = ContentWidth.form,
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState()),
+        ) {
         Row(
             horizontalArrangement = Arrangement.spacedBy(Spacing.s2),
             modifier = Modifier
@@ -113,6 +124,7 @@ fun GeneratorScreen(
             GeneratorMode.Passphrase -> PassphraseSettings(passphrase, onPassphrase)
         }
         Spacer(Modifier.height(Spacing.s5))
+        }
     }
 }
 

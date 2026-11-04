@@ -60,9 +60,7 @@ fun BackupsScreen(ui: BackupsUi, password: PasswordInput, actions: BackupsAction
 @Composable
 private fun OverviewStage(ui: BackupsUi, opening: Boolean, actions: BackupsActions) {
     val busy = opening || ui.saving || ui.deleting
-    ScrollingScreenFrame {
-        TextAction(Copy.BACK, actions.onBack, enabled = !busy)
-        ScreenTitle(BackupCopy.TITLE)
+    PageScreen(header = { PageHeader(BackupCopy.TITLE, onBack = if (busy) null else actions.onBack) }) {
         ErrorText(ui.error, Modifier.padding(top = Spacing.s2))
         ui.notice?.let {
             BodyText(it, Modifier.padding(top = Spacing.s2).semantics { liveRegion = LiveRegionMode.Polite })
@@ -182,6 +180,11 @@ private fun PasswordStage(
     actions: BackupsActions,
 ) {
     val source = stage.source
+    val subtitle = when (source) {
+        is BackupSource.File -> source.name.takeIf { it.isNotBlank() }
+        is BackupSource.Safety ->
+            "${BackupCopy.safetyCopyTitle(source.copy)}, ${BackupCopy.safetyCopyWhen(source.copy)}"
+    }
     PasswordScreen(
         title = BackupCopy.PASSWORD_TITLE,
         body = BackupCopy.passwordBody(source is BackupSource.Safety),
@@ -190,23 +193,10 @@ private fun PasswordStage(
         error = ui.passwordError,
         busy = stage.checking,
         onAction = actions.onCheck,
-        secondaryLabel = BackupCopy.CANCEL,
+        secondaryLabel = null,
         onSecondary = actions.onBack,
-        header = {
-            Column {
-                ScreenTitle(BackupCopy.PASSWORD_TITLE)
-                when (source) {
-                    is BackupSource.File ->
-                        if (source.name.isNotBlank()) MetaText(source.name, Modifier.padding(top = Spacing.s1))
-                    is BackupSource.Safety -> {
-                        MetaText(
-                            "${BackupCopy.safetyCopyTitle(source.copy)}, ${BackupCopy.safetyCopyWhen(source.copy)}",
-                            Modifier.padding(top = Spacing.s1),
-                        )
-                    }
-                }
-            }
-        },
+        onBack = if (stage.checking) null else actions.onBack,
+        subtitle = subtitle,
     )
 }
 
@@ -214,7 +204,8 @@ private fun PasswordStage(
 private fun ReviewStage(error: String?, stage: BackupsStage.Review, actions: BackupsActions) {
     val inspection: BackupInspection = stage.inspection
     val replacing = stage.replacing
-    AnchoredScreenFrame(
+    PageScreen(
+        header = { PageHeader(BackupCopy.REVIEW_TITLE, onBack = if (replacing) null else actions.onCancel) },
         bottom = {
             ErrorText(error)
             Spacer(Modifier.height(Spacing.s2))
@@ -224,12 +215,9 @@ private fun ReviewStage(error: String?, stage: BackupsStage.Review, actions: Bac
                     actions.onReplace,
                     enabled = !replacing,
                 )
-                SecondaryButton(BackupCopy.CANCEL, actions.onCancel, enabled = !replacing)
             }
         },
     ) {
-        ScreenTitle(BackupCopy.REVIEW_TITLE)
-        Spacer(Modifier.height(Spacing.s4))
         SectionLabel(BackupCopy.reviewHeading(inspection))
         MetaText(BackupCopy.reviewSummary(inspection), Modifier.padding(top = 2.dp))
         Spacer(Modifier.height(Spacing.s3))

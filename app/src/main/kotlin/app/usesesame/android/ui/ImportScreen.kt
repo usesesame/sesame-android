@@ -59,7 +59,8 @@ fun ImportScreen(ui: ImportUi, actions: ImportActions) {
 
 @Composable
 private fun ChooseStage(ui: ImportUi, reading: Boolean, actions: ImportActions) {
-    AnchoredScreenFrame(
+    PageScreen(
+        header = { PageHeader(ImportCopy.TITLE, onBack = if (reading) null else actions.onBack) },
         bottom = {
             ErrorText(ui.error)
             Spacer(Modifier.height(Spacing.s2))
@@ -71,9 +72,6 @@ private fun ChooseStage(ui: ImportUi, reading: Boolean, actions: ImportActions) 
             MetaText(ImportCopy.CHOOSE_FILE_HINT, Modifier.padding(top = Spacing.s2))
         },
     ) {
-        TextAction(Copy.BACK, actions.onBack, enabled = !reading)
-        ScreenTitle(ImportCopy.TITLE)
-        Spacer(Modifier.height(Spacing.s3))
         BodyText(ImportCopy.INTRO)
         Spacer(Modifier.height(Spacing.s4))
         SectionLabel(ImportCopy.FORMAT_LABEL)
@@ -141,7 +139,8 @@ private fun ReviewStage(ui: ImportUi, review: ImportStage.Review, actions: Impor
     val preview = review.preview
     val adding = review.adding
     val authenticator = ui.formats.firstOrNull { it.id == ui.selectedId }?.authenticator == true
-    AnchoredScreenFrame(
+    PageScreen(
+        header = { PageHeader(ImportCopy.CHECK_TITLE, onBack = if (adding) null else actions.onBack) },
         bottom = {
             ErrorText(ui.error)
             Spacer(Modifier.height(Spacing.s2))
@@ -151,8 +150,7 @@ private fun ReviewStage(ui: ImportUi, review: ImportStage.Review, actions: Impor
             }
         },
     ) {
-        ScreenTitle(ImportCopy.CHECK_TITLE)
-        MetaText(ImportCopy.checkHint(review.fileName), Modifier.padding(top = Spacing.s1))
+        MetaText(ImportCopy.checkHint(review.fileName))
         Spacer(Modifier.height(Spacing.s4))
         SectionLabel(
             ImportCopy.heading(preview, authenticator),
@@ -243,9 +241,10 @@ private fun CountRow(label: String, count: Int) {
 
 @Composable
 private fun DoneStage(done: ImportStage.Done, actions: ImportActions) {
-    AnchoredScreenFrame(bottom = { PrimaryButton(ImportCopy.DONE, actions.onDone) }) {
-        ScreenTitle(ImportCopy.DONE_TITLE)
-        Spacer(Modifier.height(Spacing.s3))
+    PageScreen(
+        header = { PageHeader(ImportCopy.DONE_TITLE) },
+        bottom = { PrimaryButton(ImportCopy.DONE, actions.onDone) },
+    ) {
         BodyText(
             ImportCopy.resultMessage(done.result),
             Modifier.semantics { liveRegion = LiveRegionMode.Polite },

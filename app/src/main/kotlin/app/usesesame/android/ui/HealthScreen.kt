@@ -44,9 +44,7 @@ fun HealthScreen(
     onBack: () -> Unit,
     onOpenItem: (HealthItem) -> Unit,
 ) {
-    TabFrame {
-        TextAction(Copy.BACK, onBack)
-        ScreenTitle(HealthCopy.TITLE)
+    TabScreen(header = { PageHeader(HealthCopy.TITLE, onBack = onBack) }) {
         when (content) {
             HealthContent.Loading -> MetaText(Copy.LOADING, Modifier.padding(vertical = Spacing.s4))
             is HealthContent.Failed -> ErrorText(

@@ -222,7 +222,12 @@ fun ItemRow(
 }
 
 @Composable
-fun NavigationRow(label: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
+fun NavigationRow(
+    label: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    detail: String? = null,
+) {
     val colors = SesameTheme.colors
     Column(modifier = modifier.fillMaxWidth()) {
         Row(
@@ -233,12 +238,14 @@ fun NavigationRow(label: String, onClick: () -> Unit, modifier: Modifier = Modif
                 .clickable(onClick = onClick)
                 .padding(vertical = Spacing.s3),
         ) {
-            Text(
-                text = label,
-                style = MaterialTheme.typography.titleSmall,
-                color = colors.text,
-                modifier = Modifier.weight(1f),
-            )
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = label,
+                    style = MaterialTheme.typography.titleSmall,
+                    color = colors.text,
+                )
+                if (detail != null) MetaText(detail, Modifier.padding(top = 2.dp))
+            }
             Icon(
                 painter = painterResource(R.drawable.ic_chevron_right),
                 contentDescription = null,

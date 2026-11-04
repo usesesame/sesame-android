@@ -53,12 +53,35 @@ class VaultJourneyTest {
     }
 
     @Test
+    fun itemManagementAndTagEditorAreReachable() {
+        vault.replaceWithFictionalVault()
+        ActivityScenario.launch(MainActivity::class.java).use {
+            field(Copy.MASTER_PASSWORD, MASTER_PASSWORD)
+            click(Copy.UNLOCK)
+            click(Copy.ALL_ITEMS)
+            click("Example Login")
+            click(Copy.MANAGE)
+            await(Copy.FAVOURITE_ADD)
+            await(Copy.MOVE_TO_FOLDER)
+            await(Copy.HISTORY)
+            await(Copy.DELETE)
+            clickScrolling(Copy.MANAGE_TAGS)
+            assertTrue(
+                "The tag editor did not open.",
+                device.wait(Until.hasObject(By.desc(Copy.ADD_TAG)), TIMEOUT),
+            )
+        }
+    }
+
+    @Test
     fun settingsRoutesReturnAndLockTheVault() {
         vault.replaceWithFictionalVault()
         ActivityScenario.launch(MainActivity::class.java).use {
             field(Copy.MASTER_PASSWORD, MASTER_PASSWORD)
             click(Copy.UNLOCK)
             click(Copy.SETTINGS)
+            await(Copy.SECTION_SECURITY)
+            await(Copy.SECTION_ORGANIZATION)
             click(ImportCopy.OPEN_ACTION)
             await(ImportCopy.CHOOSE_FILE)
             device.pressBack()
@@ -81,6 +104,23 @@ class VaultJourneyTest {
     private fun click(text: String) {
         device.wait(Until.findObject(By.text(text)), TIMEOUT)?.click()
             ?: throw AssertionError("Did not see $text")
+    }
+
+    private fun clickScrolling(text: String) {
+        repeat(5) {
+            device.wait(Until.findObject(By.text(text)), 1_000)?.let {
+                it.click()
+                return
+            }
+            device.swipe(
+                device.displayWidth / 2,
+                device.displayHeight * 3 / 4,
+                device.displayWidth / 2,
+                device.displayHeight / 3,
+                20,
+            )
+        }
+        throw AssertionError("Did not see $text")
     }
 
     private fun field(label: String, value: String) {

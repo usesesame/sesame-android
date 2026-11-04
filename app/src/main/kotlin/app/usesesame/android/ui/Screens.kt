@@ -15,17 +15,18 @@ import app.usesesame.android.vault.LoginSummary
 
 @Composable
 fun ImportIntroScreen(error: String?, onChooseFile: () -> Unit, onCreate: (() -> Unit)? = null) {
-    ScrollingScreenFrame {
-        ScreenTitle(Copy.IMPORT_TITLE)
-        Spacer(Modifier.height(Spacing.s3))
+    PageScreen(
+        header = { PageHeader(Copy.IMPORT_TITLE) },
+        bottom = {
+            ErrorText(error)
+            Spacer(Modifier.height(Spacing.s2))
+            ButtonStack {
+                PrimaryButton(Copy.IMPORT_CHOOSE, onChooseFile)
+                if (onCreate != null) SecondaryButton(Copy.CREATE_VAULT, onCreate)
+            }
+        },
+    ) {
         BodyText(Copy.IMPORT_BODY)
-        Spacer(Modifier.height(Spacing.s5))
-        ErrorText(error)
-        Spacer(Modifier.height(Spacing.s3))
-        ButtonStack {
-            PrimaryButton(Copy.IMPORT_CHOOSE, onChooseFile)
-            if (onCreate != null) SecondaryButton(Copy.CREATE_VAULT, onCreate)
-        }
     }
 }
 
@@ -40,16 +41,33 @@ fun PasswordScreen(
     onAction: () -> Unit,
     secondaryLabel: String?,
     onSecondary: () -> Unit,
-    header: @Composable () -> Unit = { ScreenTitle(title) },
+    header: (@Composable () -> Unit)? = null,
     fieldLabel: String = Copy.MASTER_PASSWORD,
+    onBack: (() -> Unit)? = null,
+    subtitle: String? = null,
 ) {
-    ScrollingScreenFrame {
-        header()
+    PageScreen(
+        header = {
+            if (header == null) {
+                PageHeader(title, onBack = onBack)
+            } else {
+                header()
+            }
+            subtitle?.let { MetaText(it) }
+        },
+        bottom = {
+            ButtonStack {
+                PrimaryButton(actionLabel, onAction, enabled = !busy)
+                if (secondaryLabel != null) {
+                    TextAction(secondaryLabel, onSecondary, Modifier.fillMaxWidth(), enabled = !busy)
+                }
+            }
+        },
+    ) {
         if (body != null) {
-            Spacer(Modifier.height(Spacing.s3))
             BodyText(body)
+            Spacer(Modifier.height(Spacing.s3))
         }
-        Spacer(Modifier.height(Spacing.s5))
         PasswordField(
             input = password,
             label = fieldLabel,
@@ -59,17 +77,13 @@ fun PasswordScreen(
         Spacer(Modifier.height(Spacing.s2))
         ErrorText(error)
         Spacer(Modifier.height(Spacing.s4))
-        ButtonStack {
-            PrimaryButton(actionLabel, onAction, enabled = !busy)
-            if (secondaryLabel != null) TextAction(secondaryLabel, onSecondary, Modifier.fillMaxWidth(), enabled = !busy)
-        }
     }
 }
 
 @Composable
-fun FillHeader(appLabel: String, packageName: String) {
+fun FillHeader(appLabel: String, packageName: String, onBack: (() -> Unit)? = null) {
     Column {
-        ScreenTitle(Copy.fillTitle(appLabel))
+        PageHeader(Copy.fillTitle(appLabel), onBack = onBack)
         MetaText(packageName, Modifier.padding(top = Spacing.s1))
     }
 }
@@ -94,9 +108,11 @@ fun FillPickScreen(
                 it.site.contains(query, ignoreCase = true)
         }
     }
-    ScreenFrame {
-        FillHeader(appLabel, packageName)
-        Spacer(Modifier.height(Spacing.s4))
+    PageScreen(
+        header = { FillHeader(appLabel, packageName) },
+        scrolls = false,
+        bottom = { TextAction(Copy.CANCEL, onCancel, Modifier.fillMaxWidth()) },
+    ) {
         FilterField(filter, Copy.FILTER)
         ErrorText(error, Modifier.padding(top = Spacing.s2))
         Spacer(Modifier.height(Spacing.s3))
@@ -107,7 +123,6 @@ fun FillPickScreen(
         } else {
             LoginList(shown, onPick, Modifier.weight(1f))
         }
-        TextAction(Copy.CANCEL, onCancel, Modifier.fillMaxWidth())
     }
 }
 
@@ -122,7 +137,8 @@ fun FillConfirmScreen(
     onCancel: () -> Unit,
 ) {
     val who = login.username.ifEmpty { login.title }
-    AnchoredScreenFrame(
+    PageScreen(
+        header = { PageHeader(Copy.confirmTitle(who, appLabel)) },
         bottom = {
             ButtonStack {
                 PrimaryButton(Copy.FILL, onFill, enabled = !busy)
@@ -130,8 +146,6 @@ fun FillConfirmScreen(
             }
         },
     ) {
-        ScreenTitle(Copy.confirmTitle(who, appLabel))
-        Spacer(Modifier.height(Spacing.s3))
         BodyText(Copy.confirmBody(login.title, packageName))
         Spacer(Modifier.height(Spacing.s2))
         ErrorText(error)
@@ -140,9 +154,10 @@ fun FillConfirmScreen(
 
 @Composable
 fun FillRefusedScreen(message: String, onClose: () -> Unit) {
-    AnchoredScreenFrame(bottom = { PrimaryButton(Copy.CLOSE, onClose) }) {
-        ScreenTitle(Copy.REFUSED_TITLE)
-        Spacer(Modifier.height(Spacing.s3))
+    PageScreen(
+        header = { PageHeader(Copy.REFUSED_TITLE) },
+        bottom = { PrimaryButton(Copy.CLOSE, onClose) },
+    ) {
         BodyText(message)
     }
 }

@@ -1126,3 +1126,19 @@ fun EditorSshNewDark() = PreviewGallery(PreviewScreen.EditorSshNew, dark = true,
 @Preview
 @Composable
 fun EditorSshNewLarge() = PreviewGallery(PreviewScreen.EditorSshNew, dark = false, fontScale = 2f)
+
+@Preview(name = "Vault rail", widthDp = 900, heightDp = 420)
+@Composable
+fun VaultRail() = PreviewGallery(PreviewScreen.Vault, dark = false, fontScale = 1f)
+
+@Preview(name = "Settings rail", widthDp = 900, heightDp = 420)
+@Composable
+fun SettingsRail() = PreviewGallery(PreviewScreen.Settings, dark = false, fontScale = 1f)
+
+@Preview(name = "Detail wide", widthDp = 900, heightDp = 420)
+@Composable
+fun DetailWide() = PreviewGallery(PreviewScreen.DetailLogin, dark = false, fontScale = 1f)
+
+@Preview(name = "Detail large wide", widthDp = 900, heightDp = 640, fontScale = 2f)
+@Composable
+fun DetailLargeWide() = PreviewGallery(PreviewScreen.DetailLogin, dark = false, fontScale = 2f)
