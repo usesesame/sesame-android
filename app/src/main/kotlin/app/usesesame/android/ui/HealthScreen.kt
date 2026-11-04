@@ -7,12 +7,12 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -27,16 +27,19 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.usesesame.android.R
+import app.usesesame.android.theme.ControlSize
 import app.usesesame.android.theme.SesameTheme
 import app.usesesame.android.theme.Spacing
 import app.usesesame.android.vault.FindingKind
 import app.usesesame.android.vault.HealthItem
 import app.usesesame.android.vault.VaultErrorKind
+
+private val AccountIndent = Spacing.s3
 
 @Composable
 fun HealthScreen(
@@ -71,12 +74,17 @@ private fun HealthList(content: HealthContent.Loaded, onOpenItem: (HealthItem) -
             item(key = "section-${section.kind}") { SectionHeader(section) }
             section.groups.forEachIndexed { index, group ->
                 if (group.heading != null) {
-                    item(key = "group-${section.kind}-$index") {
-                        MetaText(group.heading, Modifier.padding(top = Spacing.s3))
-                    }
+                    item(key = "group-${section.kind}-$index") { GroupHeading(group.heading) }
                 }
-                items(items = group.items, key = { "row-${section.kind}-${it.id}" }) { item ->
-                    HealthRow(item, onClick = { onOpenItem(item) })
+                itemsIndexed(
+                    items = group.items,
+                    key = { _, item -> "row-${section.kind}-${item.id}" },
+                ) { rowIndex, item ->
+                    HealthRow(
+                        item = item,
+                        showDivider = rowIndex < group.items.lastIndex,
+                        onClick = { onOpenItem(item) },
+                    )
                 }
             }
         }
@@ -94,53 +102,69 @@ private fun HealthList(content: HealthContent.Loaded, onOpenItem: (HealthItem) -
 @Composable
 private fun SectionHeader(section: HealthSection) {
     val colors = SesameTheme.colors
-    Column(modifier = Modifier.padding(top = Spacing.s4)) {
-        Row(
-            verticalAlignment = Alignment.Top,
-            modifier = Modifier
-                .fillMaxWidth()
-                .semantics(mergeDescendants = true) {
-                    contentDescription = HealthCopy.sectionDescription(section.kind, section.count)
-                },
-        ) {
-            Column(modifier = Modifier.weight(1f)) {
-                SectionLabel(HealthCopy.categoryTitle(section.kind))
-                MetaText(HealthCopy.activeText(section.kind), Modifier.padding(top = 2.dp))
-            }
-            Spacer(Modifier.width(Spacing.s3))
+    Row(
+        verticalAlignment = Alignment.Top,
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = Spacing.s5)
+            .semantics(mergeDescendants = true) {
+                contentDescription = HealthCopy.sectionDescription(section.kind, section.count)
+                heading()
+            },
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
             Text(
-                text = section.count.toString(),
-                style = MaterialTheme.typography.titleSmall,
+                text = HealthCopy.categoryTitle(section.kind),
+                style = MaterialTheme.typography.titleMedium,
                 color = colors.textHeading,
             )
+            MetaText(HealthCopy.activeText(section.kind), Modifier.padding(top = Spacing.s1))
         }
-        Spacer(Modifier.height(Spacing.s1))
-        HorizontalDivider(color = colors.borderSoft)
+        Spacer(Modifier.width(Spacing.s3))
+        Text(
+            text = section.count.toString(),
+            style = MaterialTheme.typography.bodySmall,
+            color = colors.textMuted,
+            modifier = Modifier.padding(top = 2.dp),
+        )
     }
 }
 
 @Composable
-private fun HealthRow(item: HealthItem, onClick: () -> Unit) {
+private fun GroupHeading(text: String) {
+    Text(
+        text = text,
+        style = MaterialTheme.typography.labelMedium,
+        color = SesameTheme.colors.textMuted,
+        modifier = Modifier.padding(start = AccountIndent, top = Spacing.s3),
+    )
+}
+
+@Composable
+private fun HealthRow(item: HealthItem, showDivider: Boolean, onClick: () -> Unit) {
     val colors = SesameTheme.colors
-    Column(modifier = Modifier.fillMaxWidth()) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(start = AccountIndent),
+    ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier
                 .fillMaxWidth()
-                .heightIn(min = 56.dp)
+                .heightIn(min = ControlSize.lg)
                 .clickable(onClick = onClick)
-                .padding(vertical = Spacing.s3),
+                .padding(vertical = Spacing.s2),
         ) {
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = item.title,
-                    style = MaterialTheme.typography.titleSmall,
+                    style = MaterialTheme.typography.bodyMedium,
                     color = colors.text,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
                 )
                 if (item.subtitle.isNotEmpty()) MetaText(item.subtitle, Modifier.padding(top = 2.dp))
             }
+            Spacer(Modifier.width(Spacing.s3))
             Icon(
                 painter = painterResource(R.drawable.ic_chevron_right),
                 contentDescription = null,
@@ -148,40 +172,38 @@ private fun HealthRow(item: HealthItem, onClick: () -> Unit) {
                 modifier = Modifier.size(20.dp),
             )
         }
-        HorizontalDivider(color = colors.borderSoft)
+        if (showDivider) HorizontalDivider(color = colors.borderSoft)
     }
 }
 
 @Composable
 private fun ClearHeader(count: Int, open: Boolean, onToggle: () -> Unit) {
     val colors = SesameTheme.colors
-    Column(modifier = Modifier.padding(top = Spacing.s4)) {
-        HorizontalDivider(color = colors.borderSoft)
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = Spacing.s5)
+            .heightIn(min = ControlSize.lg)
+            .clickable(onClick = onToggle)
+            .semantics { stateDescription = if (open) "Expanded" else "Collapsed" },
+    ) {
+        Icon(
+            painter = painterResource(R.drawable.ic_chevron_right),
+            contentDescription = null,
+            tint = colors.textMuted,
             modifier = Modifier
-                .fillMaxWidth()
-                .heightIn(min = 56.dp)
-                .clickable(onClick = onToggle)
-                .semantics { stateDescription = if (open) "Expanded" else "Collapsed" },
-        ) {
-            Icon(
-                painter = painterResource(R.drawable.ic_chevron_right),
-                contentDescription = null,
-                tint = colors.textMuted,
-                modifier = Modifier
-                    .size(20.dp)
-                    .rotate(if (open) 90f else 0f),
+                .size(20.dp)
+                .rotate(if (open) 90f else 0f),
+        )
+        Spacer(Modifier.width(Spacing.s2))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = HealthCopy.NO_ISSUES,
+                style = MaterialTheme.typography.bodyMedium,
+                color = colors.textMuted,
             )
-            Spacer(Modifier.width(Spacing.s2))
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = HealthCopy.NO_ISSUES,
-                    style = MaterialTheme.typography.titleSmall,
-                    color = colors.textMuted,
-                )
-                MetaText(HealthCopy.clearCount(count))
-            }
+            MetaText(HealthCopy.clearCount(count))
         }
     }
 }
