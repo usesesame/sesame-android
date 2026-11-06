@@ -13,8 +13,8 @@ crate-type = ["cdylib", "lib"]
 fixtures = []
 
 [dependencies]
-sesame-core = { git = "https://github.com/usesesame/sesame-desktop", rev = "401b88de1908597bb9c255e8c3cb0e63860a3db9" }
-uniffi = "=0.32.2"
+sesame-core = { git = "https://github.com/usesesame/sesame-desktop", rev = "b11e07d572a8dce847fcfb482bcc6ad96ea51350" }
+uniffi = { version = "=0.32.2", default-features = false }
 zeroize = "=1.9.1"
 rand = "=0.10.3"
 unicode-normalization = "=0.1.26"
