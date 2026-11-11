@@ -14,7 +14,12 @@ import app.usesesame.android.theme.Spacing
 import app.usesesame.android.vault.LoginSummary
 
 @Composable
-fun ImportIntroScreen(error: String?, onChooseFile: () -> Unit, onCreate: (() -> Unit)? = null) {
+fun ImportIntroScreen(
+    error: String?,
+    onChooseFile: () -> Unit,
+    onCreate: (() -> Unit)? = null,
+    onLinkPc: (() -> Unit)? = null,
+) {
     PageScreen(
         header = { PageHeader(Copy.IMPORT_TITLE) },
         bottom = {
@@ -22,11 +27,16 @@ fun ImportIntroScreen(error: String?, onChooseFile: () -> Unit, onCreate: (() ->
             Spacer(Modifier.height(Spacing.s2))
             ButtonStack {
                 PrimaryButton(Copy.IMPORT_CHOOSE, onChooseFile)
+                if (onLinkPc != null) SecondaryButton(PcLinkCopy.FIRST_SETUP_TITLE, onLinkPc)
                 if (onCreate != null) SecondaryButton(Copy.CREATE_VAULT, onCreate)
             }
         },
     ) {
         BodyText(Copy.IMPORT_BODY)
+        if (onLinkPc != null) {
+            Spacer(Modifier.height(Spacing.s3))
+            BodyText(PcLinkCopy.INTRO_FIRST)
+        }
     }
 }
 

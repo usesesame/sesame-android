@@ -11,3 +11,8 @@
 *.jks
 *.keystore
 /filltarget/build/
+google-services.json
+*.p12
+*.pem
+*.key
+*.keystore.properties

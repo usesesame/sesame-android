@@ -26,6 +26,9 @@ class FakeVaultEngine : VaultEngine {
     val sessions = mutableListOf<FakeSession>()
     val imports = mutableListOf<ImportCall>()
     var importFailure: VaultException? = null
+    val pcImports = mutableListOf<PcImportCall>()
+    var pcImportFailure: VaultException? = null
+    var pcImportGate: (() -> Unit)? = null
     var unlockedSetupComplete = true
     var createFailure: VaultException? = null
     var createGate: (() -> Unit)? = null
@@ -40,6 +43,25 @@ class FakeVaultEngine : VaultEngine {
     val policyCalls = mutableListOf<ByteArray>()
 
     class ImportCall(val source: ByteArray, val password: ByteArray, val destination: String)
+
+    class PcImportCall(
+        val source: ByteArray,
+        val password: ByteArray,
+        val destination: String,
+        val expectedVaultId: String,
+    )
+
+    override fun importPcVault(
+        source: ByteArray,
+        masterPassword: ByteArray,
+        destination: String,
+        expectedVaultId: String,
+    ): ImportedVault {
+        pcImports.add(PcImportCall(source.copyOf(), masterPassword.copyOf(), destination, expectedVaultId))
+        pcImportGate?.invoke()
+        pcImportFailure?.let { throw it }
+        return ImportedVault("Example vault", logins.size.toULong())
+    }
 
     override fun importVault(
         source: ByteArray,
@@ -214,10 +236,13 @@ class FakeSession(
     var pendingReplaceToken: String? = null
     var pendingReplaceCase: ReplaceCase? = null
     var replaceFailure: VaultException? = null
+    var replaceGate: (() -> Unit)? = null
     var replaceOutcome = ReplaceOutcome("sesame-before-restore-1.sesame")
     var cancelReplaceCalls = 0
     val inspectBackupCalls = mutableListOf<Pair<ByteArray, ByteArray>>()
     val inspectBackupCopies = mutableListOf<Pair<ByteArray, ByteArray>>()
+    val inspectPcBackupCalls = mutableListOf<Triple<ByteArray, ByteArray, String>>()
+    var pcMismatch = false
     val inspectSafetyCalls = mutableListOf<Pair<String, ByteArray>>()
     val inspectSafetyPasswordCopies = mutableListOf<ByteArray>()
     val replaceCalls = mutableListOf<Pair<String, ReplaceCase>>()
@@ -643,6 +668,17 @@ class FakeSession(
         return inspected()
     }
 
+    override fun inspectPcBackup(
+        content: ByteArray,
+        masterPassword: ByteArray,
+        expectedVaultId: String,
+    ): BackupInspection {
+        check(!locked && !closed)
+        inspectPcBackupCalls.add(Triple(content.copyOf(), masterPassword.copyOf(), expectedVaultId))
+        if (pcMismatch) throw VaultException(VaultErrorKind.PcVaultMismatch)
+        return inspected()
+    }
+
     override fun inspectSafetyCopy(name: String, masterPassword: ByteArray): BackupInspection {
         check(!locked && !closed)
         inspectSafetyCalls.add(name to masterPassword)
@@ -664,6 +700,7 @@ class FakeSession(
     override fun replaceFromBackup(token: String, confirmed: ReplaceCase): ReplaceOutcome {
         check(!locked && !closed)
         replaceCalls.add(token to confirmed)
+        replaceGate?.invoke()
         val pending = pendingReplaceToken
         val expected = pendingReplaceCase
         pendingReplaceToken = null

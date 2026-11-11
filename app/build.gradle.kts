@@ -32,8 +32,11 @@ android {
 
     buildTypes {
         debug {
-            if (providers.gradleProperty("sesameIsolatedTest").orNull == "true") {
-                applicationIdSuffix = ".journey"
+            when {
+                providers.gradleProperty("sesamePcLinkTest").orNull == "true" ->
+                    applicationIdSuffix = ".pclinkvalidation"
+                providers.gradleProperty("sesameIsolatedTest").orNull == "true" ->
+                    applicationIdSuffix = ".journey"
             }
         }
         release {

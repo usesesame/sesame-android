@@ -20,6 +20,7 @@ import uniffi.sesame_mobile.checkMasterPassword as rustCheckMasterPassword
 import uniffi.sesame_mobile.TrashEntry as RustTrashEntry
 import uniffi.sesame_mobile.ValidationReason as RustValidationReason
 import uniffi.sesame_mobile.VersionOperation as RustVersionOperation
+import uniffi.sesame_mobile.importPcVault as rustImportPcVault
 import uniffi.sesame_mobile.importVault as rustImportVault
 import uniffi.sesame_mobile.passwordStrength as rustPasswordStrength
 
@@ -30,6 +31,16 @@ class RustVaultEngine : VaultEngine {
         destination: String,
     ): ImportedVault = guarded {
         val imported = rustImportVault(source, masterPassword, destination)
+        ImportedVault(imported.vaultName, imported.loginCount)
+    }
+
+    override fun importPcVault(
+        source: ByteArray,
+        masterPassword: ByteArray,
+        destination: String,
+        expectedVaultId: String,
+    ): ImportedVault = guarded {
+        val imported = rustImportPcVault(source, masterPassword, destination, expectedVaultId)
         ImportedVault(imported.vaultName, imported.loginCount)
     }
 
@@ -390,6 +401,7 @@ private fun MobileException.toKind(): VaultErrorKind = when (this) {
     is MobileException.BackupNotUpgradable -> VaultErrorKind.BackupNotUpgradable
     is MobileException.BackupStale -> VaultErrorKind.BackupStale
     is MobileException.BackupCaseMismatch -> VaultErrorKind.BackupCaseMismatch
+    is MobileException.PcVaultMismatch -> VaultErrorKind.PcVaultMismatch
     is MobileException.SafetyCopyNotFound -> VaultErrorKind.SafetyCopyNotFound
     is MobileException.Validation -> VaultErrorKind.Validation
 }

@@ -4,7 +4,9 @@ import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.By
+import androidx.test.uiautomator.BySelector
 import androidx.test.uiautomator.UiDevice
+import androidx.test.uiautomator.UiObject2
 import androidx.test.uiautomator.Until
 import app.usesesame.android.MainActivity
 import app.usesesame.android.sesame
@@ -66,10 +68,7 @@ class VaultJourneyTest {
             await(Copy.HISTORY)
             await(Copy.DELETE)
             clickScrolling(Copy.MANAGE_TAGS)
-            assertTrue(
-                "The tag editor did not open.",
-                device.wait(Until.hasObject(By.desc(Copy.ADD_TAG)), TIMEOUT),
-            )
+            scrollTo(By.desc(Copy.ADD_TAG))
         }
     }
 
@@ -107,11 +106,12 @@ class VaultJourneyTest {
     }
 
     private fun clickScrolling(text: String) {
+        scrollTo(By.text(text)).click()
+    }
+
+    private fun scrollTo(selector: BySelector): UiObject2 {
         repeat(5) {
-            device.wait(Until.findObject(By.text(text)), 1_000)?.let {
-                it.click()
-                return
-            }
+            device.wait(Until.findObject(selector), 1_000)?.let { return it }
             device.swipe(
                 device.displayWidth / 2,
                 device.displayHeight * 3 / 4,
@@ -120,7 +120,7 @@ class VaultJourneyTest {
                 20,
             )
         }
-        throw AssertionError("Did not see $text")
+        throw AssertionError("Did not reach the expected control by scrolling.")
     }
 
     private fun field(label: String, value: String) {

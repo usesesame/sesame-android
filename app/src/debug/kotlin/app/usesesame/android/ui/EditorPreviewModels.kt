@@ -121,6 +121,7 @@ private class PreviewSession : VaultSessionHandle {
     override fun backupStatus(): BackupStatus = unused()
     override fun exportBackup(): ByteArray = unused()
     override fun inspectBackup(content: ByteArray, masterPassword: ByteArray): BackupInspection = unused()
+    override fun inspectPcBackup(content: ByteArray, masterPassword: ByteArray, expectedVaultId: String): BackupInspection = unused()
     override fun inspectSafetyCopy(name: String, masterPassword: ByteArray): BackupInspection = unused()
     override fun replaceFromBackup(token: String, confirmed: ReplaceCase): ReplaceOutcome = unused()
     override fun cancelReplace() = unused()
@@ -130,6 +131,12 @@ private class PreviewSession : VaultSessionHandle {
 
 private class PreviewEngine : VaultEngine {
     override fun importVault(source: ByteArray, masterPassword: ByteArray, destination: String): ImportedVault = unused()
+    override fun importPcVault(
+        source: ByteArray,
+        masterPassword: ByteArray,
+        destination: String,
+        expectedVaultId: String,
+    ): ImportedVault = unused()
     override fun createVault(destination: String, vaultName: String, masterPassword: ByteArray): NewVault = unused()
     override fun unlock(path: String, masterPassword: ByteArray): VaultSessionHandle = unused()
     override fun unlockRecovery(path: String, recoveryKit: ByteArray): VaultSessionHandle = unused()

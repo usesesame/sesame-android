@@ -4,7 +4,7 @@ use sesame_core::loader::{Credential, VaultLoader};
 use sesame_core::{atomic_replace, MAX_VAULT_FILE_BYTES};
 use zeroize::Zeroizing;
 
-use crate::backups::write_baseline;
+use crate::backups::{valid_vault_id, write_baseline};
 use crate::error::MobileError;
 use crate::password::password_text;
 
@@ -36,6 +36,47 @@ fn write_unchanged(destination: &Path, source: &[u8]) -> Result<(), MobileError>
     atomic_replace(destination, source).map_err(|_| MobileError::StorageFailed)
 }
 
+fn destination_absent(destination: &Path) -> Result<(), MobileError> {
+    match std::fs::symlink_metadata(destination) {
+        Ok(_) => Err(MobileError::DestinationExists),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(_) => Err(MobileError::StorageFailed),
+    }
+}
+
+struct AuthenticatedImport {
+    imported: ImportedVault,
+    vault_id: Option<String>,
+    revision: u64,
+}
+
+fn authenticate_import(source: &[u8], secret: &str) -> Result<AuthenticatedImport, MobileError> {
+    let opened = VaultLoader::load(source, Credential::MasterPassword(secret))
+        .map_err(|_| MobileError::UnlockFailed)?;
+    Ok(AuthenticatedImport {
+        imported: ImportedVault {
+            vault_name: opened.payload.vault_name.clone(),
+            login_count: opened.payload.entries.len() as u64,
+        },
+        vault_id: opened.payload.vault_id.clone(),
+        revision: opened.payload.revision,
+    })
+}
+
+fn install_import(
+    source: &[u8],
+    destination: &Path,
+    authenticated: AuthenticatedImport,
+) -> Result<ImportedVault, MobileError> {
+    write_unchanged(destination, source)?;
+    let _ = write_baseline(
+        destination,
+        authenticated.vault_id.as_deref(),
+        authenticated.revision,
+    );
+    Ok(authenticated.imported)
+}
+
 #[uniffi::export]
 pub fn import_vault(
     source: Vec<u8>,
@@ -48,18 +89,33 @@ pub fn import_vault(
         return Err(MobileError::InvalidInput);
     }
     let destination = destination_path(&destination)?;
-    let opened = VaultLoader::load(&source, Credential::MasterPassword(secret))
-        .map_err(|_| MobileError::UnlockFailed)?;
-    let imported = ImportedVault {
-        vault_name: opened.payload.vault_name.clone(),
-        login_count: opened.payload.entries.len() as u64,
-    };
-    let vault_id = opened.payload.vault_id.clone();
-    let revision = opened.payload.revision;
-    drop(opened);
-    write_unchanged(&destination, &source)?;
-    let _ = write_baseline(&destination, vault_id.as_deref(), revision);
-    Ok(imported)
+    let authenticated = authenticate_import(&source, secret)?;
+    install_import(&source, &destination, authenticated)
+}
+
+#[uniffi::export]
+pub fn import_pc_vault(
+    source: Vec<u8>,
+    master_password: Vec<u8>,
+    destination: String,
+    expected_vault_id: String,
+) -> Result<ImportedVault, MobileError> {
+    let source = Zeroizing::new(source);
+    let master_password = Zeroizing::new(master_password);
+    if !valid_vault_id(&expected_vault_id) {
+        return Err(MobileError::InvalidInput);
+    }
+    let secret = password_text(&master_password)?;
+    if source.is_empty() || source.len() as u64 > MAX_VAULT_FILE_BYTES {
+        return Err(MobileError::InvalidInput);
+    }
+    let destination = destination_path(&destination)?;
+    let authenticated = authenticate_import(&source, secret)?;
+    if authenticated.vault_id.as_deref() != Some(expected_vault_id.as_str()) {
+        return Err(MobileError::PcVaultMismatch);
+    }
+    destination_absent(&destination)?;
+    install_import(&source, &destination, authenticated)
 }
 
 #[cfg(test)]
@@ -189,5 +245,196 @@ mod tests {
             .into_owned();
         let result = import_vault(fixture_bytes().to_vec(), password(), path);
         assert!(matches!(result, Err(MobileError::StorageFailed)));
+    }
+
+    fn vault_id(bytes: &[u8]) -> String {
+        VaultLoader::load(bytes, Credential::MasterPassword(FIXTURE_PASSWORD))
+            .expect("candidate authenticates")
+            .payload
+            .vault_id
+            .clone()
+            .expect("vault id")
+    }
+
+    fn assert_no_baseline_or_backups(path: &Path) {
+        assert!(!crate::backups::baseline_path(path)
+            .expect("baseline path")
+            .exists());
+        let folder = path.parent().expect("folder");
+        assert!(!folder.join("backups").exists());
+        assert!(!folder.join("restore-staging").exists());
+    }
+
+    #[test]
+    fn pc_import_installs_the_expected_binding_and_baseline() {
+        let directory = TestDir::new();
+        let destination = destination(&directory);
+        let path = Path::new(&destination);
+        let candidate = directory.path("candidate.sesame");
+        std::fs::write(&candidate, fixture_bytes()).expect("candidate");
+        let expected = vault_id(fixture_bytes());
+        let imported = import_pc_vault(
+            fixture_bytes().to_vec(),
+            password(),
+            destination.clone(),
+            expected.clone(),
+        )
+        .expect("import");
+        assert_eq!(imported.vault_name, crate::fixtures::FIXTURE_VAULT_NAME);
+        assert_eq!(imported.login_count, 3);
+        assert_eq!(std::fs::read(path).expect("vault"), fixture_bytes());
+        assert_eq!(
+            std::fs::read(&candidate).expect("candidate"),
+            fixture_bytes()
+        );
+        let baseline =
+            std::fs::read_to_string(crate::backups::baseline_path(path).expect("baseline path"))
+                .expect("baseline");
+        assert_eq!(baseline.lines().next(), Some(expected.as_str()));
+    }
+
+    #[test]
+    fn pc_import_refuses_a_different_authenticated_binding() {
+        let directory = TestDir::new();
+        let destination = destination(&directory);
+        let path = Path::new(&destination);
+        let candidate = directory.path("candidate.sesame");
+        std::fs::write(&candidate, fixture_bytes()).expect("candidate");
+        let result = import_pc_vault(
+            fixture_bytes().to_vec(),
+            password(),
+            destination.clone(),
+            "fictional-other-vault-id".to_string(),
+        );
+        assert!(matches!(result, Err(MobileError::PcVaultMismatch)));
+        assert!(!path.exists());
+        assert_no_baseline_or_backups(path);
+        assert_eq!(
+            std::fs::read(&candidate).expect("candidate"),
+            fixture_bytes()
+        );
+    }
+
+    #[test]
+    fn pc_import_refuses_bad_credentials_and_unreadable_sources() {
+        let directory = TestDir::new();
+        let destination = destination(&directory);
+        let path = Path::new(&destination);
+        let candidate = directory.path("candidate.sesame");
+        std::fs::write(&candidate, fixture_bytes()).expect("candidate");
+        let expected = vault_id(fixture_bytes());
+        let bytes = fixture_bytes();
+        let attempts = [
+            (
+                bytes.to_vec(),
+                b"fictional wrong password".to_vec(),
+                MobileError::UnlockFailed,
+            ),
+            (Vec::new(), password(), MobileError::InvalidInput),
+            (
+                vec![b'{'; MAX_VAULT_FILE_BYTES as usize + 1],
+                password(),
+                MobileError::InvalidInput,
+            ),
+            (
+                b"not a vault".to_vec(),
+                password(),
+                MobileError::UnlockFailed,
+            ),
+            (
+                bytes[..bytes.len() / 2].to_vec(),
+                password(),
+                MobileError::UnlockFailed,
+            ),
+        ];
+        for (source, secret, expected_error) in attempts {
+            let result = import_pc_vault(source, secret, destination.clone(), expected.clone());
+            let error = match result {
+                Err(error) => error,
+                Ok(_) => panic!("import must fail"),
+            };
+            assert_eq!(error, expected_error);
+            assert!(!path.exists());
+            assert_no_baseline_or_backups(path);
+            assert_eq!(
+                std::fs::read(&candidate).expect("candidate"),
+                fixture_bytes()
+            );
+        }
+    }
+
+    #[test]
+    fn pc_import_refuses_malformed_expected_ids() {
+        let directory = TestDir::new();
+        let destination = destination(&directory);
+        let path = Path::new(&destination);
+        let candidate = directory.path("candidate.sesame");
+        std::fs::write(&candidate, fixture_bytes()).expect("candidate");
+        for expected in [
+            String::new(),
+            "\n".to_string(),
+            "fictional\nvault".to_string(),
+            "x".repeat(129),
+        ] {
+            let result = import_pc_vault(
+                fixture_bytes().to_vec(),
+                password(),
+                destination.clone(),
+                expected.clone(),
+            );
+            let error = match result {
+                Err(error) => error,
+                Ok(_) => panic!("import must fail"),
+            };
+            assert_eq!(error, MobileError::InvalidInput, "{expected:?}");
+            assert!(!path.exists());
+            assert_no_baseline_or_backups(path);
+        }
+        assert_eq!(
+            std::fs::read(&candidate).expect("candidate"),
+            fixture_bytes()
+        );
+    }
+
+    #[test]
+    fn pc_import_refuses_an_existing_destination_unchanged() {
+        let directory = TestDir::new();
+        let destination = destination(&directory);
+        let path = Path::new(&destination);
+        let candidate = directory.path("candidate.sesame");
+        std::fs::write(&candidate, fixture_bytes()).expect("candidate");
+        std::fs::write(path, b"existing fictional bytes").expect("existing");
+        let expected = vault_id(fixture_bytes());
+        let result = import_pc_vault(
+            fixture_bytes().to_vec(),
+            password(),
+            destination.clone(),
+            expected.clone(),
+        );
+        assert!(matches!(result, Err(MobileError::DestinationExists)));
+        assert_eq!(
+            std::fs::read(path).expect("destination"),
+            b"existing fictional bytes"
+        );
+        assert_no_baseline_or_backups(path);
+        assert_eq!(
+            std::fs::read(&candidate).expect("candidate"),
+            fixture_bytes()
+        );
+
+        #[cfg(unix)]
+        {
+            let link = directory.path("linked.sesame");
+            std::os::unix::fs::symlink(directory.path("missing.sesame"), &link)
+                .expect("dangling link");
+            let result = import_pc_vault(
+                fixture_bytes().to_vec(),
+                password(),
+                link.to_string_lossy().into_owned(),
+                expected,
+            );
+            assert!(matches!(result, Err(MobileError::DestinationExists)));
+            assert!(std::fs::symlink_metadata(&link).expect("link").is_symlink());
+        }
     }
 }

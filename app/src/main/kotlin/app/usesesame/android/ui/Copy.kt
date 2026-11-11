@@ -541,6 +541,8 @@ object Copy {
             "Sesame opened this backup but could not bring it up to the current format."
         VaultErrorKind.BackupStale -> "That backup is no longer waiting. Choose it again."
         VaultErrorKind.BackupCaseMismatch -> "The backup check changed. Check the backup again."
+        VaultErrorKind.PcVaultMismatch ->
+            "This snapshot belongs to a different vault than the PC link remembers. Sesame did not use it."
         VaultErrorKind.SafetyCopyNotFound -> "That safety copy is no longer on this phone."
         VaultErrorKind.RecoveryClockUnavailable -> "Sesame could not read the phone's time since reboot. Try again before requesting a recovery kit."
         VaultErrorKind.RecoveryRequestInvalid -> "Cancel this recovery kit request and request a new one."

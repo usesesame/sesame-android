@@ -51,7 +51,7 @@ pub use health::{
     check_master_password, password_strength, FindingKind, HealthCategory, HealthItem,
     HealthReport, PolicyResult, PolicyRule, ReuseGroup, Strength,
 };
-pub use import::{import_vault, ImportedVault};
+pub use import::{import_pc_vault, import_vault, ImportedVault};
 pub use imports::{
     import_formats, FidelityCounts, ImportAccounting, ImportFidelity, ImportFormat, ImportPreview,
     ImportReason, ImportReasonCount, ImportResult,

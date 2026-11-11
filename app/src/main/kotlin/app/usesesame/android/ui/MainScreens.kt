@@ -371,6 +371,8 @@ fun SettingsScreen(
     onOpenPasswordChange: () -> Unit = {},
     onOpenRecovery: () -> Unit = {},
     onOpenBackups: () -> Unit = {},
+    onOpenPcLink: () -> Unit = {},
+    pcLinkDetail: String? = null,
     onOpenAppSettings: () -> Unit = {},
 ) {
     TabScreen(
@@ -391,6 +393,7 @@ fun SettingsScreen(
                 NavigationRow(HealthCopy.TITLE, onOpenHealth)
                 NavigationRow(ImportCopy.OPEN_ACTION, onOpenImport)
                 NavigationRow(BackupCopy.OPEN_ACTION, onOpenBackups)
+                NavigationRow(PcLinkCopy.SETTINGS_ENTRY, onOpenPcLink, detail = pcLinkDetail)
             }
             SettingsGroup(Copy.SECTION_SECURITY) {
                 NavigationRow("Recovery kit", onOpenRecovery)

@@ -62,6 +62,8 @@ import app.usesesame.android.ui.PasswordChangeViewModel
 import app.usesesame.android.ui.RecoveryReplacementViewModel
 import app.usesesame.android.ui.RecoveryReplacementRoute
 import app.usesesame.android.ui.PasswordScreen
+import app.usesesame.android.ui.PcLinkRoute
+import app.usesesame.android.ui.PcLinkViewModel
 import app.usesesame.android.ui.SettingsScreen
 import app.usesesame.android.ui.SetupCheckingScreen
 import app.usesesame.android.ui.SetupRoute
@@ -129,6 +131,7 @@ private fun MainRoot() {
     var generatorOpen by rememberSaveable { mutableStateOf(false) }
     var importOpen by rememberSaveable { mutableStateOf(false) }
     var backupsOpen by rememberSaveable { mutableStateOf(false) }
+    var pcLinkOpen by rememberSaveable { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
     var recoveryUnlock by remember { mutableStateOf(false) }
@@ -142,6 +145,13 @@ private fun MainRoot() {
     val passwordChange: PasswordChangeViewModel = viewModel(
         factory = viewModelFactory {
             initializer { PasswordChangeViewModel(app.repository, app.sessions, HandlerSearchScheduler()) }
+        },
+    )
+    val pcLink: PcLinkViewModel = viewModel(
+        factory = viewModelFactory {
+            initializer {
+                PcLinkViewModel(app.pcLink, app.sessions, app.repository, HandlerSearchScheduler())
+            }
         },
     )
 
@@ -160,6 +170,7 @@ private fun MainRoot() {
             generatorOpen = false
             importOpen = false
             backupsOpen = false
+            pcLinkOpen = false
         }
         onDispose { remove() }
     }
@@ -167,6 +178,14 @@ private fun MainRoot() {
     LaunchedEffect(setup.step) { refreshStatus() }
     LaunchedEffect(unlocked, setup.step) {
         if (unlocked && setup.step == null) setup.inspect()
+    }
+    LaunchedEffect(pcLink.firstImportComplete) {
+        if (pcLink.firstImportComplete) {
+            pcLinkOpen = false
+            hasVault = app.repository.hasVault()
+            unlocked = app.sessions.isUnlocked()
+            pcLink.consumeFirstImportComplete()
+        }
     }
 
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -223,6 +242,12 @@ private fun MainRoot() {
     }
 
     when {
+        pcLinkOpen && !unlocked -> PcLinkRoute(
+            model = pcLink,
+            onClose = { pcLinkOpen = false },
+            firstImport = !hasVault,
+        )
+
         setup.step != null -> SetupRoute(setup, onSaveKit = { kitSaver.launch(KitFile.NAME) })
 
         unlocked && !setup.inspected -> SetupCheckingScreen()
@@ -241,6 +266,7 @@ private fun MainRoot() {
             onSetImportOpen = { importOpen = it },
             backupsOpen = backupsOpen,
             onSetBackupsOpen = { backupsOpen = it },
+            pcLink = pcLink,
             autofillSelected = autofillSelected,
             onLock = { app.sessions.lock() },
             onOpenAutofillSettings = {
@@ -261,6 +287,10 @@ private fun MainRoot() {
             onCreate = {
                 error = null
                 setup.start()
+            },
+            onLinkPc = {
+                error = null
+                pcLinkOpen = true
             },
         )
 
@@ -331,6 +361,7 @@ private fun UnlockedRoot(
     onSetImportOpen: (Boolean) -> Unit,
     backupsOpen: Boolean,
     onSetBackupsOpen: (Boolean) -> Unit,
+    pcLink: PcLinkViewModel,
     autofillSelected: Boolean,
     onLock: () -> Unit,
     onOpenAutofillSettings: () -> Unit,
@@ -338,6 +369,8 @@ private fun UnlockedRoot(
     val app = LocalContext.current.sesame
     val sessions = app.sessions
     var appSettingsOpen by remember { mutableStateOf(false) }
+    var pcLinkOpen by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(pcLink) { pcLink.open() }
     if (appSettingsOpen) {
         AppSettingsRoute { appSettingsOpen = false }
         return
@@ -407,12 +440,17 @@ private fun UnlockedRoot(
         BackupsRoute(backups) { onSetBackupsOpen(false) }
         return
     }
+    if (pcLinkOpen) {
+        PcLinkRoute(pcLink, { pcLinkOpen = false }, firstImport = false)
+        return
+    }
     var healthOpen by rememberSaveable { mutableStateOf(false) }
     val screen = navigation.current
     LaunchedEffect(screen == null) { if (screen == null) vault.refresh() }
     val leave: (Destination) -> Unit = {
         navigation.reset()
         healthOpen = false
+        pcLinkOpen = false
         onSelect(it)
     }
     when (screen) {
@@ -463,6 +501,8 @@ private fun UnlockedRoot(
                         onOpenPasswordChange = { passwordChangeOpen = true },
                         onOpenRecovery = recovery::show,
                         onOpenBackups = { onSetBackupsOpen(true) },
+                        onOpenPcLink = { pcLinkOpen = true },
+                        pcLinkDetail = pcLink.summary,
                         onOpenAppSettings = { appSettingsOpen = true },
                     )
                 }

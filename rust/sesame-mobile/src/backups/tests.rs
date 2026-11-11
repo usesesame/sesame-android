@@ -41,6 +41,10 @@ fn safety_folder(path: &Path) -> PathBuf {
     path.parent().expect("folder").join(BACKUP_DIR)
 }
 
+fn baseline_bytes(path: &Path) -> Vec<u8> {
+    std::fs::read(baseline_path(path).expect("baseline path")).expect("baseline")
+}
+
 fn other_password_vault() -> Vec<u8> {
     let directory = TestDir::new();
     let path = directory.path("other.sesame");
@@ -318,6 +322,10 @@ fn replacing_keeps_a_safety_copy_installs_the_backup_and_locks() {
     let status = reopened.backup_status().expect("status");
     assert!(!status.changed_on_phone);
     assert_eq!(status.revision, inspection.backup_revision);
+    let baseline = read_baseline(&path).expect("baseline");
+    assert_eq!(baseline.revision, inspection.backup_revision);
+    assert!(!baseline.vault_id.is_empty());
+    assert_eq!(std::fs::read(&safety).expect("safety copy"), before);
     assert_eq!(staging_files(&path), 0);
 }
 
@@ -339,6 +347,7 @@ fn a_replaced_vault_opens_with_the_backups_password() {
 fn a_wrong_or_replayed_token_refuses_and_writes_nothing() {
     let directory = TestDir::new();
     let (mut core, path) = installed(&directory);
+    let baseline = baseline_bytes(&path);
     let inspection = core
         .inspect_backup(all_kinds_bytes(), &password())
         .expect("inspected");
@@ -352,6 +361,7 @@ fn a_wrong_or_replayed_token_refuses_and_writes_nothing() {
     ));
     assert!(!core.is_locked());
     assert_eq!(std::fs::read(&path).expect("file"), fixture_bytes());
+    assert_eq!(baseline_bytes(&path), baseline);
     assert!(!safety_folder(&path).exists());
 
     let again = core
@@ -363,12 +373,24 @@ fn a_wrong_or_replayed_token_refuses_and_writes_nothing() {
         core.replace_from_backup(&again.token, again.case),
         Err(MobileError::Locked)
     ));
+
+    let mut reopened = SessionCore::open(&path.to_string_lossy(), &password()).expect("reopened");
+    assert!(matches!(
+        reopened.replace_from_backup(&again.token, again.case),
+        Err(MobileError::BackupStale)
+    ));
+    assert_eq!(
+        read_baseline(&path).expect("baseline").revision,
+        again.backup_revision
+    );
+    assert_eq!(reopened.items(None).expect("items").len(), 10);
 }
 
 #[test]
 fn a_confirmation_for_another_case_refuses_and_drops_the_pending_replacement() {
     let directory = TestDir::new();
     let (mut core, path) = installed(&directory);
+    let baseline = baseline_bytes(&path);
     let inspection = core
         .inspect_backup(all_kinds_bytes(), &password())
         .expect("inspected");
@@ -387,47 +409,96 @@ fn a_confirmation_for_another_case_refuses_and_drops_the_pending_replacement() {
         Err(MobileError::BackupStale)
     ));
     assert_eq!(std::fs::read(&path).expect("file"), fixture_bytes());
+    assert_eq!(baseline_bytes(&path), baseline);
+    assert!(!safety_folder(&path).exists());
+    assert_eq!(staging_files(&path), 0);
 }
 
 #[test]
 fn a_phone_change_after_inspecting_makes_the_token_stale() {
     let directory = TestDir::new();
     let (mut core, path) = installed(&directory);
+    let baseline = baseline_bytes(&path);
     let inspection = core
         .inspect_backup(fixture_bytes(), &password())
         .expect("inspected");
     assert_eq!(inspection.case, ReplaceCase::SameVault);
     change_on_phone(&mut core);
     let changed = std::fs::read(&path).expect("changed");
+    assert_ne!(changed, fixture_bytes());
     assert!(matches!(
         core.replace_from_backup(&inspection.token, ReplaceCase::SameVault),
         Err(MobileError::BackupStale)
     ));
     assert_eq!(std::fs::read(&path).expect("file"), changed);
+    assert_eq!(baseline_bytes(&path), baseline);
+    assert!(!safety_folder(&path).exists());
+    assert_eq!(staging_files(&path), 0);
+}
+
+#[test]
+fn a_phone_change_from_another_session_makes_the_token_stale() {
+    let directory = TestDir::new();
+    let (mut core, path) = installed(&directory);
+    let baseline = baseline_bytes(&path);
+    let inspection = core
+        .inspect_backup(fixture_bytes(), &password())
+        .expect("inspected");
+    assert_eq!(inspection.case, ReplaceCase::SameVault);
+    let mut second =
+        SessionCore::open(&path.to_string_lossy(), &password()).expect("second session");
+    change_on_phone(&mut second);
+    let changed = std::fs::read(&path).expect("changed");
+    assert_ne!(changed, fixture_bytes());
+    assert!(matches!(
+        core.replace_from_backup(&inspection.token, ReplaceCase::SameVault),
+        Err(MobileError::BackupStale)
+    ));
+    assert_eq!(std::fs::read(&path).expect("file"), changed);
+    assert_eq!(baseline_bytes(&path), baseline);
+    assert!(!safety_folder(&path).exists());
+    assert_eq!(staging_files(&path), 0);
+    assert_eq!(core.items(None).expect("items").len(), 3);
 }
 
 #[test]
 fn locking_and_cancelling_drop_the_pending_replacement() {
     let directory = TestDir::new();
-    let (mut core, _) = installed(&directory);
-    core.inspect_backup(fixture_bytes(), &password())
+    let (mut core, path) = installed(&directory);
+    let baseline = baseline_bytes(&path);
+    let first = core
+        .inspect_backup(fixture_bytes(), &password())
         .expect("inspected");
     core.cancel_replace();
     assert!(core.pending_restore.is_none());
-    core.inspect_backup(fixture_bytes(), &password())
+    assert!(matches!(
+        core.replace_from_backup(&first.token, first.case),
+        Err(MobileError::BackupStale)
+    ));
+    let second = core
+        .inspect_backup(fixture_bytes(), &password())
         .expect("inspected");
     core.lock();
     assert!(core.pending_restore.is_none());
     assert!(matches!(
+        core.replace_from_backup(&second.token, second.case),
+        Err(MobileError::Locked)
+    ));
+    assert!(matches!(
         core.inspect_backup(fixture_bytes(), &password()),
         Err(MobileError::Locked)
     ));
+    assert_eq!(std::fs::read(&path).expect("file"), fixture_bytes());
+    assert_eq!(baseline_bytes(&path), baseline);
+    assert!(!safety_folder(&path).exists());
+    assert_eq!(staging_files(&path), 0);
 }
 
 #[test]
 fn a_failed_safety_copy_leaves_the_vault_and_session_as_they_were() {
     let directory = TestDir::new();
     let (mut core, path) = installed(&directory);
+    let baseline = baseline_bytes(&path);
     std::fs::write(safety_folder(&path), b"blocking file").expect("blocker");
     let inspection = core
         .inspect_backup(all_kinds_bytes(), &password())
@@ -438,8 +509,10 @@ fn a_failed_safety_copy_leaves_the_vault_and_session_as_they_were() {
     ));
     assert!(!core.is_locked());
     assert_eq!(std::fs::read(&path).expect("file"), fixture_bytes());
+    assert_eq!(baseline_bytes(&path), baseline);
     assert_eq!(core.items(None).expect("items").len(), 3);
     assert!(!core.backup_status().expect("status").changed_on_phone);
+    assert_eq!(staging_files(&path), 0);
 }
 
 #[test]
@@ -452,6 +525,9 @@ fn safety_copies_are_listed_restored_and_deleted() {
     let outcome = core
         .replace_from_backup(&inspection.token, inspection.case)
         .expect("replaced");
+    let first_copy = safety_folder(&path).join(&outcome.safety_copy);
+    let first_bytes = std::fs::read(&first_copy).expect("first safety copy");
+    assert_eq!(first_bytes, fixture_bytes());
     let mut core =
         SessionCore::open(&path.to_string_lossy(), FIXTURE_PASSWORD.as_bytes()).expect("reopened");
     let copies = core.safety_copies().expect("copies");
@@ -460,23 +536,46 @@ fn safety_copies_are_listed_restored_and_deleted() {
     assert_eq!(copies[0].reason, "restore");
     assert_eq!(copies[0].size_bytes, fixture_bytes().len() as u64);
 
+    let before_restore = std::fs::read(&path).expect("vault before restore");
     let restore = core
         .inspect_safety_copy(&outcome.safety_copy, &password())
         .expect("inspected copy");
     assert_eq!(restore.case, ReplaceCase::DifferentVault);
+    assert_eq!(
+        std::fs::read(&first_copy).expect("first safety copy after inspection"),
+        first_bytes
+    );
     let second = core
         .replace_from_backup(&restore.token, restore.case)
         .expect("restored");
+    assert_eq!(
+        std::fs::read(&first_copy).expect("first safety copy after restore"),
+        first_bytes
+    );
+    let second_copy = safety_folder(&path).join(&second.safety_copy);
+    assert_eq!(
+        std::fs::read(&second_copy).expect("second safety copy"),
+        before_restore
+    );
     let mut core =
         SessionCore::open(&path.to_string_lossy(), FIXTURE_PASSWORD.as_bytes()).expect("reopened");
     assert_eq!(core.items(None).expect("items").len(), 3);
     assert_eq!(core.safety_copies().expect("copies").len(), 2);
+    assert_eq!(
+        read_baseline(&path).expect("baseline").revision,
+        restore.backup_revision
+    );
+    assert_eq!(staging_files(&path), 0);
 
     core.delete_safety_copy(&outcome.safety_copy)
         .expect("deleted");
     let left = core.safety_copies().expect("copies");
     assert_eq!(left.len(), 1);
     assert_eq!(left[0].name, second.safety_copy);
+    assert_eq!(
+        std::fs::read(&second_copy).expect("second safety copy after delete"),
+        before_restore
+    );
     assert!(matches!(
         core.delete_safety_copy(&outcome.safety_copy),
         Err(MobileError::SafetyCopyNotFound)
@@ -592,4 +691,177 @@ fn building_a_vault_with_the_fixture_password_differs_from_the_phone_vault() {
         .inspect_backup(&std::fs::read(&path).expect("bytes"), &password())
         .expect("inspected");
     assert_eq!(inspection.case, ReplaceCase::DifferentVault);
+}
+
+fn candidate_vault_id(bytes: &[u8]) -> String {
+    VaultLoader::load(bytes, Credential::PasswordOrRecoveryKit(FIXTURE_PASSWORD))
+        .expect("candidate authenticates")
+        .payload
+        .vault_id
+        .clone()
+        .expect("vault id")
+}
+
+fn pending_token(core: &SessionCore) -> Option<String> {
+    core.pending_restore
+        .as_ref()
+        .map(|pending| pending.token.clone())
+}
+
+#[test]
+fn pc_inspection_accepts_the_expected_binding_for_a_different_vault() {
+    let directory = TestDir::new();
+    let (mut core, path) = installed(&directory);
+    let candidate = all_kinds_bytes().to_vec();
+    let baseline = baseline_bytes(&path);
+    let expected = candidate_vault_id(&candidate);
+    let inspection = core
+        .inspect_pc_backup(&candidate, &password(), &expected)
+        .expect("inspected");
+    assert_eq!(inspection.case, ReplaceCase::DifferentVault);
+    assert!(!inspection.same_vault);
+    assert!(!inspection.changed_on_phone);
+    assert!(!inspection.backup_is_older);
+    assert_eq!(inspection.item_count, 10);
+    assert!(pending_token(&core).is_some());
+    assert_eq!(staging_files(&path), 0);
+    assert_eq!(std::fs::read(&path).expect("vault"), fixture_bytes());
+    assert_eq!(baseline_bytes(&path), baseline);
+    assert_eq!(candidate, all_kinds_bytes());
+
+    let outcome = core
+        .replace_from_backup(&inspection.token, inspection.case)
+        .expect("replaced");
+    assert!(core.is_locked());
+    assert_eq!(staging_files(&path), 0);
+    assert_eq!(
+        std::fs::read(safety_folder(&path).join(&outcome.safety_copy)).expect("safety copy"),
+        fixture_bytes()
+    );
+    let reopened =
+        SessionCore::open(&path.to_string_lossy(), FIXTURE_PASSWORD.as_bytes()).expect("reopened");
+    assert_eq!(reopened.items(None).expect("items").len(), 10);
+    assert_eq!(
+        read_baseline(&path).expect("baseline").revision,
+        inspection.backup_revision
+    );
+    assert_eq!(candidate, all_kinds_bytes());
+}
+
+#[test]
+fn pc_inspection_reports_a_changed_phone_for_the_expected_binding() {
+    let directory = TestDir::new();
+    let (mut core, path) = installed(&directory);
+    change_on_phone(&mut core);
+    let candidate = fixture_bytes().to_vec();
+    let baseline = baseline_bytes(&path);
+    let changed = std::fs::read(&path).expect("changed");
+    let expected = candidate_vault_id(&candidate);
+    let inspection = core
+        .inspect_pc_backup(&candidate, &password(), &expected)
+        .expect("inspected");
+    assert_eq!(inspection.case, ReplaceCase::SameVaultChangedOnPhone);
+    assert!(inspection.same_vault);
+    assert!(inspection.changed_on_phone);
+    assert!(inspection.backup_is_older);
+    assert!(inspection.phone_revision > inspection.backup_revision);
+    assert_eq!(staging_files(&path), 0);
+    assert_eq!(std::fs::read(&path).expect("vault"), changed);
+    assert_eq!(baseline_bytes(&path), baseline);
+    assert_eq!(candidate, fixture_bytes());
+
+    let outcome = core
+        .replace_from_backup(&inspection.token, inspection.case)
+        .expect("replaced");
+    assert!(core.is_locked());
+    assert_eq!(
+        std::fs::read(safety_folder(&path).join(&outcome.safety_copy)).expect("safety copy"),
+        changed
+    );
+    let reopened =
+        SessionCore::open(&path.to_string_lossy(), FIXTURE_PASSWORD.as_bytes()).expect("reopened");
+    assert_eq!(reopened.items(None).expect("items").len(), 3);
+    assert_eq!(
+        read_baseline(&path).expect("baseline").revision,
+        inspection.backup_revision
+    );
+    assert!(!reopened.backup_status().expect("status").changed_on_phone);
+}
+
+#[test]
+fn pc_inspection_failures_keep_the_pending_replacement_and_write_nothing() {
+    let directory = TestDir::new();
+    let (mut core, path) = installed(&directory);
+    change_on_phone(&mut core);
+    let baseline = baseline_bytes(&path);
+    let vault = std::fs::read(&path).expect("vault");
+    let first = core
+        .inspect_backup(all_kinds_bytes(), &password())
+        .expect("inspected");
+    let token = pending_token(&core).expect("pending");
+    let local_id = candidate_vault_id(fixture_bytes());
+    let candidate = all_kinds_bytes().to_vec();
+    let oversized = vec![b'{'; MAX_VAULT_FILE_BYTES as usize + 1];
+    let cases: Vec<(&[u8], Vec<u8>, &str, MobileError)> = vec![
+        (
+            &candidate,
+            password(),
+            &local_id,
+            MobileError::PcVaultMismatch,
+        ),
+        (
+            fixture_bytes(),
+            b"fictional wrong password".to_vec(),
+            &local_id,
+            MobileError::BackupWrongSecret,
+        ),
+        (
+            b"not a vault",
+            password(),
+            &local_id,
+            MobileError::BackupUnreadable,
+        ),
+        (&[], password(), &local_id, MobileError::BackupUnreadable),
+        (
+            &oversized,
+            password(),
+            &local_id,
+            MobileError::BackupUnreadable,
+        ),
+        (fixture_bytes(), password(), "", MobileError::InvalidInput),
+        (
+            fixture_bytes(),
+            password(),
+            "fictional\nvault",
+            MobileError::InvalidInput,
+        ),
+    ];
+    for (content, secret, expected, expected_error) in cases {
+        let result = core.inspect_pc_backup(content, &secret, expected);
+        let error = result.expect_err("inspection must fail");
+        assert_eq!(error, expected_error);
+        assert_eq!(pending_token(&core).as_deref(), Some(token.as_str()));
+        assert_eq!(staging_files(&path), 0);
+        assert_eq!(std::fs::read(&path).expect("vault"), vault);
+        assert_eq!(baseline_bytes(&path), baseline);
+        assert!(!safety_folder(&path).exists());
+        assert_eq!(candidate, all_kinds_bytes());
+    }
+
+    core.cancel_replace();
+    assert!(pending_token(&core).is_none());
+    assert!(matches!(
+        core.replace_from_backup(&first.token, first.case),
+        Err(MobileError::BackupStale)
+    ));
+    assert_eq!(std::fs::read(&path).expect("vault"), vault);
+    assert_eq!(baseline_bytes(&path), baseline);
+    assert!(!safety_folder(&path).exists());
+    assert_eq!(staging_files(&path), 0);
+
+    core.lock();
+    assert!(matches!(
+        core.inspect_pc_backup(fixture_bytes(), &password(), &local_id),
+        Err(MobileError::Locked)
+    ));
 }

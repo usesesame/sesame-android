@@ -72,6 +72,18 @@ pub(crate) struct PendingRestore {
     token: String,
     case: ReplaceCase,
     prepared: PreparedRestore,
+    phone: PhoneStamp,
+}
+
+#[derive(PartialEq, Eq)]
+struct PhoneStamp {
+    revision: u64,
+    payload_nonce: String,
+    key_wrap_nonce: String,
+    recovery_wrap_nonce: Option<String>,
+    pin_wrap_nonce: Option<String>,
+    hello_ciphertext: Option<String>,
+    setup_complete: bool,
 }
 
 struct Baseline {
@@ -80,7 +92,7 @@ struct Baseline {
     set_at: u64,
 }
 
-fn valid_vault_id(id: &str) -> bool {
+pub(crate) fn valid_vault_id(id: &str) -> bool {
     let count = id.chars().count();
     count > 0 && count <= MAX_VAULT_ID_CHARACTERS && !id.chars().any(char::is_control)
 }
@@ -175,6 +187,64 @@ fn prepare_error(message: &str) -> MobileError {
     } else {
         MobileError::StorageFailed
     }
+}
+
+struct AuthenticatedBackup {
+    vault_name: String,
+    item_count: usize,
+    login_count: usize,
+    setup_complete: bool,
+    vault_id: Option<String>,
+}
+
+fn check_backup_size(content: &[u8]) -> Result<(), MobileError> {
+    if content.is_empty() || content.len() as u64 > MAX_VAULT_FILE_BYTES {
+        return Err(MobileError::BackupUnreadable);
+    }
+    Ok(())
+}
+
+fn authenticate_backup(content: &[u8], secret: &str) -> Result<AuthenticatedBackup, MobileError> {
+    let opened = VaultLoader::load(content, Credential::PasswordOrRecoveryKit(secret))
+        .map_err(load_error)?;
+    Ok(AuthenticatedBackup {
+        vault_name: opened.payload.vault_name.clone(),
+        item_count: item_count(&opened.payload),
+        login_count: opened.payload.entries.len(),
+        setup_complete: opened.file.setup_complete,
+        vault_id: opened.payload.vault_id.clone(),
+    })
+}
+
+fn phone_stamp(vault: &sesame_core::UnlockedVault) -> Result<PhoneStamp, MobileError> {
+    let bytes = VaultLoader::read_bytes(&vault.path).map_err(|_| MobileError::BackupStale)?;
+    let opened = vault
+        .expose_vault_key(|key| {
+            VaultLoader::load(&bytes, Credential::VaultKey(key))
+                .map_err(|_| "The current vault could not be authenticated.".to_string())
+        })
+        .map_err(|_| MobileError::BackupStale)?;
+    Ok(PhoneStamp {
+        revision: opened.payload.revision,
+        payload_nonce: opened.file.payload.nonce.clone(),
+        key_wrap_nonce: opened.file.key_wrap.nonce.clone(),
+        recovery_wrap_nonce: opened
+            .file
+            .recovery_wrap
+            .as_ref()
+            .map(|wrap| wrap.nonce.clone()),
+        pin_wrap_nonce: opened
+            .file
+            .pin_wrap
+            .as_ref()
+            .map(|wrap| wrap.key_wrap.nonce.clone()),
+        hello_ciphertext: opened
+            .file
+            .hello_wrap
+            .as_ref()
+            .map(|wrap| wrap.ciphertext.clone()),
+        setup_complete: opened.file.setup_complete,
+    })
 }
 
 struct StagedCandidate(PathBuf);
@@ -312,32 +382,54 @@ impl SessionCore {
         master_password: &[u8],
     ) -> Result<BackupInspection, MobileError> {
         self.pending_restore = None;
-        let path = self.vault_path()?;
-        if content.is_empty() || content.len() as u64 > MAX_VAULT_FILE_BYTES {
-            return Err(MobileError::BackupUnreadable);
-        }
+        self.vault_path()?;
+        check_backup_size(content)?;
         let secret = password_text(master_password)?;
-        let opened = VaultLoader::load(content, Credential::PasswordOrRecoveryKit(secret))
-            .map_err(load_error)?;
-        let vault_name = opened.payload.vault_name.clone();
-        let candidate_items = item_count(&opened.payload);
-        let candidate_logins = opened.payload.entries.len();
-        let setup_complete = opened.file.setup_complete;
-        drop(opened);
+        let authenticated = authenticate_backup(content, secret)?;
+        self.finish_inspection(content, secret, authenticated)
+    }
+
+    pub(crate) fn inspect_pc_backup(
+        &mut self,
+        content: &[u8],
+        master_password: &[u8],
+        expected_vault_id: &str,
+    ) -> Result<BackupInspection, MobileError> {
+        if !valid_vault_id(expected_vault_id) {
+            return Err(MobileError::InvalidInput);
+        }
+        self.vault_path()?;
+        check_backup_size(content)?;
+        let secret = password_text(master_password)?;
+        let authenticated = authenticate_backup(content, secret)?;
+        if authenticated.vault_id.as_deref() != Some(expected_vault_id) {
+            return Err(MobileError::PcVaultMismatch);
+        }
+        self.pending_restore = None;
+        self.finish_inspection(content, secret, authenticated)
+    }
+
+    fn finish_inspection(
+        &mut self,
+        content: &[u8],
+        secret: &str,
+        authenticated: AuthenticatedBackup,
+    ) -> Result<BackupInspection, MobileError> {
+        let path = self.vault_path()?;
         let staged = StagedCandidate::write(&path, content)?;
         let prepared = prepare_backup_for_restore(&staged.0, &path, secret)
             .map_err(|message| prepare_error(&message))?;
         drop(staged);
+        let phone = phone_stamp(self.vault_ref()?)?;
         let payload = self.open_payload()?;
         let baseline = read_baseline(&path);
         let changed_on_phone = changed_since(
             baseline.as_ref(),
             payload.vault_id.as_deref(),
-            payload.revision,
+            phone.revision,
         );
         let same_vault =
             payload.vault_id.is_some() && prepared.vault_id() == payload.vault_id.as_deref();
-        let phone_revision = payload.revision;
         drop(payload);
         let case = match (same_vault, changed_on_phone) {
             (false, _) => ReplaceCase::DifferentVault,
@@ -347,21 +439,22 @@ impl SessionCore {
         let token = new_token();
         let inspection = BackupInspection {
             token: token.clone(),
-            vault_name,
-            item_count: count(candidate_items),
-            login_count: count(candidate_logins),
+            vault_name: authenticated.vault_name,
+            item_count: count(authenticated.item_count),
+            login_count: count(authenticated.login_count),
             backup_revision: prepared.revision(),
-            phone_revision,
+            phone_revision: phone.revision,
             same_vault,
             changed_on_phone,
-            backup_is_older: same_vault && prepared.revision() < phone_revision,
-            setup_complete,
+            backup_is_older: same_vault && prepared.revision() < phone.revision,
+            setup_complete: authenticated.setup_complete,
             case,
         };
         self.pending_restore = Some(PendingRestore {
             token,
             case,
             prepared,
+            phone,
         });
         Ok(inspection)
     }
@@ -392,6 +485,10 @@ impl SessionCore {
         }
         if pending.case != confirmed {
             return Err(MobileError::BackupCaseMismatch);
+        }
+        let current = phone_stamp(self.vault_ref()?)?;
+        if current != pending.phone {
+            return Err(MobileError::BackupStale);
         }
         let installed = apply_restored_vault_file(&path, &pending.prepared)
             .map_err(|_| MobileError::StorageFailed)?;
@@ -439,6 +536,19 @@ impl VaultSession {
         let content = Zeroizing::new(content);
         let master_password = Zeroizing::new(master_password);
         self.with_core(|core| core.inspect_backup(&content, &master_password))
+    }
+
+    pub fn inspect_pc_backup(
+        &self,
+        content: Vec<u8>,
+        master_password: Vec<u8>,
+        expected_vault_id: String,
+    ) -> Result<BackupInspection, MobileError> {
+        let content = Zeroizing::new(content);
+        let master_password = Zeroizing::new(master_password);
+        self.with_core(|core| {
+            core.inspect_pc_backup(&content, &master_password, &expected_vault_id)
+        })
     }
 
     pub fn inspect_safety_copy(

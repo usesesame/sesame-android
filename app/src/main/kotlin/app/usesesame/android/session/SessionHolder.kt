@@ -111,6 +111,12 @@ class SessionHolder(
             block(it)
         }
 
+    fun <T> withEpoch(expectedEpoch: Long, block: () -> T): T = synchronized(monitor) {
+        expireIfIdleLocked()
+        if (epoch != expectedEpoch) throw VaultException(VaultErrorKind.Locked)
+        block()
+    }
+
     fun lock() {
         synchronized(monitor) { lockLocked() }
     }

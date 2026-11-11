@@ -44,6 +44,7 @@ interface BackupOps {
     fun backupStatus(): BackupStatus
     fun exportBackup(): ByteArray
     fun inspectBackup(content: ByteArray, masterPassword: ByteArray): BackupInspection
+    fun inspectPcBackup(content: ByteArray, masterPassword: ByteArray, expectedVaultId: String): BackupInspection
     fun inspectSafetyCopy(name: String, masterPassword: ByteArray): BackupInspection
     fun replaceFromBackup(token: String, confirmed: ReplaceCase): ReplaceOutcome
     fun cancelReplace()

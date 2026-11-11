@@ -16,6 +16,14 @@ internal class RustBackupOps(private val session: VaultSession) : BackupOps {
         session.inspectBackup(content, masterPassword).toDomain()
     }
 
+    override fun inspectPcBackup(
+        content: ByteArray,
+        masterPassword: ByteArray,
+        expectedVaultId: String,
+    ): BackupInspection = guarded {
+        session.inspectPcBackup(content, masterPassword, expectedVaultId).toDomain()
+    }
+
     override fun inspectSafetyCopy(name: String, masterPassword: ByteArray): BackupInspection = guarded {
         session.inspectSafetyCopy(name, masterPassword).toDomain()
     }

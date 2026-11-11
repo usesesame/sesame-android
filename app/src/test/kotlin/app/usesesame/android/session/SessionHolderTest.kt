@@ -177,6 +177,41 @@ class SessionHolderTest {
     }
 
     @Test
+    fun withEpochRunsForANoSessionOperationAndRejectsALaterLock() {
+        var called = false
+        holder.withEpoch(holder.currentEpoch()) { called = true }
+        assertTrue(called)
+        val epoch = holder.currentEpoch()
+        holder.lock()
+        assertLocked { holder.withEpoch(epoch) { fail("stale callback ran") } }
+    }
+
+    @Test
+    fun withEpochHoldsTheSessionMonitorAgainstLock() {
+        val entered = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        val finished = CountDownLatch(1)
+        val operation = thread {
+            holder.withEpoch(holder.currentEpoch()) {
+                entered.countDown()
+                check(release.await(5, TimeUnit.SECONDS))
+            }
+            finished.countDown()
+        }
+        assertTrue(entered.await(5, TimeUnit.SECONDS))
+        val locking = thread { holder.lock() }
+        try {
+            assertFalse(finished.await(300, TimeUnit.MILLISECONDS))
+        } finally {
+            release.countDown()
+            operation.join(5_000)
+            locking.join(5_000)
+        }
+        assertTrue(finished.await(5, TimeUnit.SECONDS))
+        assertEquals(1L, holder.currentEpoch())
+    }
+
+    @Test
     fun lockNotifiesListenersOnceAndOnlyWhenUnlocked() {
         var notified = 0
         holder.addLockListener { notified += 1 }

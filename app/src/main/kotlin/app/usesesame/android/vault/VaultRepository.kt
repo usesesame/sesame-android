@@ -35,6 +35,16 @@ class VaultRepository(
         }
     }
 
+    fun importPcVault(source: ByteArray, masterPassword: ByteArray, expectedVaultId: String): ImportedVault {
+        try {
+            ensureDirectory()
+            return engine.importPcVault(source, masterPassword, vaultPath, expectedVaultId)
+        } finally {
+            masterPassword.fill(0)
+            source.fill(0)
+        }
+    }
+
     fun createVault(vaultName: String, masterPassword: ByteArray): NewVault {
         try {
             ensureDirectory()

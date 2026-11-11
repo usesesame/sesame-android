@@ -200,6 +200,7 @@ enum class VaultErrorKind {
     BackupNotUpgradable,
     BackupStale,
     BackupCaseMismatch,
+    PcVaultMismatch,
     SafetyCopyNotFound,
 }
 
@@ -263,6 +264,13 @@ interface VaultEngine {
         source: ByteArray,
         masterPassword: ByteArray,
         destination: String,
+    ): ImportedVault
+
+    fun importPcVault(
+        source: ByteArray,
+        masterPassword: ByteArray,
+        destination: String,
+        expectedVaultId: String,
     ): ImportedVault
 
     fun createVault(destination: String, vaultName: String, masterPassword: ByteArray): NewVault
