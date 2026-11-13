@@ -13,6 +13,11 @@ crate-type = ["cdylib", "lib"]
 e2e = []
 fixtures = []
 
+[[test]]
+name = "sync_e2e"
+path = "tests/sync_e2e.rs"
+required-features = ["e2e"]
+
 [dependencies]
 sesame-core = { git = "file:///home/domka/.t3/worktrees/Sesame/extract-sync-crate-1ffb4290c4e299ba", rev = "0b52706a9430c6726a937b06896b78b04e61920f" }
 sesame-sync = { git = "file:///home/domka/.t3/worktrees/Sesame/extract-sync-crate-1ffb4290c4e299ba", rev = "0b52706a9430c6726a937b06896b78b04e61920f" }
