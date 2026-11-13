@@ -351,9 +351,11 @@ pub(crate) fn connect(inner: &Inner) -> Result<Call, SyncFailure> {
     };
     match target {
         Target::Official { base_url } => {
-            let document = official_document(inner)?;
-            require_sync_enabled(&document, &inner.app_version, sesame_sync::ANDROID_PLATFORM)
-                .map_err(|_| SyncFailure::Incompatible)?;
+            if !crate::sync::skips_capabilities(inner) {
+                let document = official_document(inner)?;
+                require_sync_enabled(&document, &inner.app_version, sesame_sync::ANDROID_PLATFORM)
+                    .map_err(|_| SyncFailure::Incompatible)?;
+            }
             Ok(Call::new(
                 base_url,
                 token,

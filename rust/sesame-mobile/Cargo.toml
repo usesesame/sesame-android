@@ -10,6 +10,7 @@ name = "sesame_mobile"
 crate-type = ["cdylib", "lib"]
 
 [features]
+e2e = []
 fixtures = []
 
 [dependencies]

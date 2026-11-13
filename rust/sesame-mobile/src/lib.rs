@@ -62,6 +62,8 @@ pub use rotation::ChangedMasterPassword;
 pub use search::{Home, ItemKind, ItemSummary};
 pub use session::{LoginSummary, ReleasedLogin, VaultSession};
 pub use setup::{create_vault, NewVault};
+#[cfg(feature = "e2e")]
+pub use sync::E2eConnection;
 pub use sync::{
     SyncConnectionStatus, SyncDeviceProtector, SyncFailure, SyncHttpHeader, SyncHttpRequest,
     SyncHttpResponse, SyncInspection, SyncJoinStatus, SyncLinkStatus, SyncLocalStatus, SyncOutcome,

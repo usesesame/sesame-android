@@ -18,6 +18,8 @@ use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use base64::Engine;
 use sesame_sync::coordinator::Coordinator;
 use sesame_sync::server_address::ServerAddress;
+#[cfg(feature = "e2e")]
+use zeroize::Zeroize;
 
 use crate::session::VaultSession;
 
@@ -317,6 +319,18 @@ pub(crate) struct Inner {
     pub(crate) coordinator: Coordinator,
     pub(crate) join_cancel: AtomicBool,
     pub(crate) pause: Arc<dyn Pause>,
+    #[cfg(feature = "e2e")]
+    pub(crate) e2e: bool,
+}
+
+#[cfg(feature = "e2e")]
+pub(crate) fn skips_capabilities(inner: &Inner) -> bool {
+    inner.e2e
+}
+
+#[cfg(not(feature = "e2e"))]
+pub(crate) fn skips_capabilities(_inner: &Inner) -> bool {
+    false
 }
 
 impl Inner {
@@ -399,8 +413,83 @@ impl SyncService {
                 coordinator: Coordinator::new(),
                 join_cancel: AtomicBool::new(false),
                 pause,
+                #[cfg(feature = "e2e")]
+                e2e: false,
             }),
         }))
+    }
+}
+
+#[cfg(feature = "e2e")]
+pub struct E2eConnection {
+    pub origin: String,
+    pub token: String,
+    pub instance_key: String,
+    pub device_id: String,
+    pub device_name: String,
+}
+
+#[cfg(feature = "e2e")]
+impl SyncService {
+    pub fn new_for_e2e(
+        sync_dir: String,
+        app_version: String,
+        connection: E2eConnection,
+        transport: Arc<dyn SyncTransport>,
+        protector: Arc<dyn SyncDeviceProtector>,
+    ) -> Result<Arc<Self>, SyncFailure> {
+        let dir = PathBuf::from(sync_dir);
+        if !dir.is_absolute() {
+            return Err(SyncFailure::InvalidInput);
+        }
+        std::fs::create_dir_all(&dir).map_err(|_| SyncFailure::StorageFailed)?;
+        let address = ServerAddress::parse(&connection.origin)?;
+        if !address.is_loopback() {
+            return Err(SyncFailure::InvalidInput);
+        }
+        let key = connection.instance_key.trim();
+        let raw = URL_SAFE_NO_PAD
+            .decode(key)
+            .map_err(|_| SyncFailure::InvalidInput)?;
+        if raw.len() != 32 {
+            return Err(SyncFailure::InvalidInput);
+        }
+        if sesame_sync::version::parse(&app_version).is_none() {
+            return Err(SyncFailure::InvalidInput);
+        }
+        let device = connection.device_id.trim();
+        if device.is_empty() {
+            return Err(SyncFailure::InvalidInput);
+        }
+        let name = link::validate_device_name(&connection.device_name)?;
+        let service = Arc::new(Self {
+            inner: Arc::new(Inner {
+                dir,
+                app_version,
+                official_address: address,
+                official_key: key.to_string(),
+                transport,
+                protector,
+                coordinator: Coordinator::new(),
+                join_cancel: AtomicBool::new(false),
+                pause: Arc::new(ThreadPause),
+                e2e: true,
+            }),
+        });
+        let file = sesame_core::types::ServiceConnectionFile {
+            format_version: sesame_core::SERVICE_CONNECTION_FORMAT_VERSION,
+            api_base_url: service.inner.official_address.as_str().to_string(),
+            protected_token: String::new(),
+            device_id: device.to_string(),
+            device_name: name,
+            expires_at: None,
+            custom_server: None,
+        };
+        let mut token = connection.token;
+        let result = files::write_connection(&service.inner, file, token.as_bytes().to_vec());
+        token.zeroize();
+        result?;
+        Ok(service)
     }
 }
 
@@ -538,3 +627,13 @@ impl SyncService {
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(all(test, not(feature = "e2e")))]
+mod entry_point_absence_tests {
+    #[test]
+    fn app_builds_do_not_enable_the_e2e_entry_point() {
+        const E2E_ENABLED: bool = cfg!(feature = "e2e");
+        const _: () = assert!(!E2E_ENABLED);
+        assert!(!include_str!("../../../../scripts/build-rust.sh").contains("e2e"));
+    }
+}
