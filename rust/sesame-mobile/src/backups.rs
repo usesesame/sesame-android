@@ -516,6 +516,23 @@ impl SessionCore {
         let path = safety_path(&self.vault_path()?, name)?;
         std::fs::remove_file(path).map_err(|_| MobileError::StorageFailed)
     }
+
+    pub(crate) fn vault_id(&self) -> Result<Option<String>, MobileError> {
+        Ok(self.vault_ref()?.snapshot().vault_id.clone())
+    }
+
+    pub(crate) fn delete_local_vault(&mut self, master_password: &[u8]) -> Result<(), MobileError> {
+        let path = self.vault_path()?;
+        let secret = password_text(master_password)?;
+        let bytes = VaultLoader::read_bytes(&path).map_err(|_| MobileError::StorageFailed)?;
+        let opened = VaultLoader::load(&bytes, Credential::MasterPassword(secret))
+            .map_err(|_| MobileError::PasswordIncorrect)?;
+        drop(opened);
+        drop(bytes);
+        let folder = path.parent().ok_or(MobileError::Internal)?.to_path_buf();
+        self.lock();
+        std::fs::remove_dir_all(folder).map_err(|_| MobileError::StorageFailed)
+    }
 }
 
 #[uniffi::export]
@@ -581,6 +598,15 @@ impl VaultSession {
 
     pub fn delete_safety_copy(&self, name: String) -> Result<(), MobileError> {
         self.with_core(|core| core.delete_safety_copy(&name))
+    }
+
+    pub fn vault_id(&self) -> Result<Option<String>, MobileError> {
+        self.with_core(|core| core.vault_id())
+    }
+
+    pub fn delete_local_vault(&self, master_password: Vec<u8>) -> Result<(), MobileError> {
+        let master_password = Zeroizing::new(master_password);
+        self.with_core(|core| core.delete_local_vault(&master_password))
     }
 }
 

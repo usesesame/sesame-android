@@ -55,6 +55,7 @@ fun PasswordScreen(
     fieldLabel: String = Copy.MASTER_PASSWORD,
     onBack: (() -> Unit)? = null,
     subtitle: String? = null,
+    destructiveAction: Boolean = false,
 ) {
     PageScreen(
         header = {
@@ -67,7 +68,17 @@ fun PasswordScreen(
         },
         bottom = {
             ButtonStack {
-                PrimaryButton(actionLabel, onAction, enabled = !busy)
+                if (destructiveAction) {
+                    TextAction(
+                        actionLabel,
+                        onAction,
+                        Modifier.fillMaxWidth(),
+                        enabled = !busy,
+                        destructive = true,
+                    )
+                } else {
+                    PrimaryButton(actionLabel, onAction, enabled = !busy)
+                }
                 if (secondaryLabel != null) {
                     TextAction(secondaryLabel, onSecondary, Modifier.fillMaxWidth(), enabled = !busy)
                 }

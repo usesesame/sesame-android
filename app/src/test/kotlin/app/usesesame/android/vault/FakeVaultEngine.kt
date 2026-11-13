@@ -162,6 +162,10 @@ class FakeSession(
     val savedDrafts = mutableListOf<SavedDraft>()
     var versions = mapOf<String, List<HistoryEntry>>()
     var writeFailure: VaultException? = null
+    var vaultIdValue: String? = "fictional-vault-id"
+    var deleteLocalVaultFailure: VaultException? = null
+    var deleteLocalVaultCalls = 0
+    var deletedLocally = false
     var locked = false
     var closed = false
     var lockCalls = 0
@@ -255,6 +259,23 @@ class FakeSession(
 
     override fun isLocked() = locked
     override fun vaultName() = "Example vault"
+
+    override fun vaultId() = vaultIdValue
+
+    override fun deleteLocalVault(masterPassword: ByteArray) {
+        check(!locked && !closed)
+        deleteLocalVaultCalls += 1
+        try {
+            if (!masterPassword.contentEquals(this.masterPassword)) {
+                throw VaultException(VaultErrorKind.PasswordIncorrect)
+            }
+            deleteLocalVaultFailure?.let { throw it }
+            deletedLocally = true
+            locked = true
+        } finally {
+            masterPassword.fill(0)
+        }
+    }
 
     override fun setupComplete(): Boolean {
         check(!locked && !closed)

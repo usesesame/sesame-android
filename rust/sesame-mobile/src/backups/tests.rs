@@ -865,3 +865,47 @@ fn pc_inspection_failures_keep_the_pending_replacement_and_write_nothing() {
         Err(MobileError::Locked)
     ));
 }
+
+#[test]
+fn deleting_the_local_vault_removes_its_folder_and_locks_the_session() {
+    let directory = TestDir::new();
+    let (mut core, path) = installed(&directory);
+    let folder = path.parent().expect("folder").to_path_buf();
+    std::fs::create_dir_all(safety_folder(&path)).expect("backup folder");
+    std::fs::write(
+        safety_folder(&path).join("sesame-before-import-1-a.sesame"),
+        b"x",
+    )
+    .expect("safety copy");
+    std::fs::write(folder.join("recovery.request"), b"x").expect("request");
+    assert!(core.vault_id().expect("id").is_some());
+    core.delete_local_vault(&password()).expect("deleted");
+    assert!(core.is_locked());
+    assert!(!path.exists());
+    assert!(!folder.exists());
+}
+
+#[test]
+fn deleting_the_local_vault_needs_the_master_password() {
+    let directory = TestDir::new();
+    let (mut core, path) = installed(&directory);
+    assert_eq!(
+        core.delete_local_vault(OTHER_PASSWORD.as_bytes())
+            .expect_err("wrong password"),
+        MobileError::PasswordIncorrect
+    );
+    assert!(!core.is_locked());
+    assert!(path.exists());
+}
+
+#[test]
+fn deleting_the_local_vault_after_lock_is_refused() {
+    let directory = TestDir::new();
+    let (mut core, path) = installed(&directory);
+    core.lock();
+    assert_eq!(
+        core.delete_local_vault(&password()).expect_err("locked"),
+        MobileError::Locked
+    );
+    assert!(path.exists());
+}

@@ -85,6 +85,16 @@ private class RustSession(private val session: VaultSession) :
 
     override fun vaultName(): String = guarded { session.vaultName() }
 
+    override fun vaultId(): String? = guarded { session.vaultId() }
+
+    override fun deleteLocalVault(masterPassword: ByteArray) = guarded {
+        try {
+            session.deleteLocalVault(masterPassword)
+        } finally {
+            masterPassword.fill(0)
+        }
+    }
+
     override fun setupComplete(): Boolean = guarded { session.setupComplete() }
 
     override fun resumeRecoverySetup(): ByteArray = guarded { session.resumeRecoverySetup() }

@@ -73,6 +73,8 @@ private fun unused(): Nothing = error("The editor previews do not call this")
 private class PreviewSession : VaultSessionHandle {
     override fun isLocked() = false
     override fun vaultName() = "Example vault"
+    override fun vaultId() = "fictional-vault-id"
+    override fun deleteLocalVault(masterPassword: ByteArray) = unused()
     override fun setupComplete() = true
     override fun resumeRecoverySetup(): ByteArray = unused()
     override fun completeRecoverySetup(kit: ByteArray) = unused()

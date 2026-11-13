@@ -577,6 +577,13 @@ class PcLinkController(
         }
     }
 
+    fun forgetVault(vaultId: String?): Boolean {
+        val record = (store.load() as? PcLinkLoad.Linked)?.record ?: return false
+        if (vaultId == null || record.vaultId != vaultId) return false
+        forget(record, remote = false)
+        return (store.load() as? PcLinkLoad.Linked)?.record?.vaultId != vaultId
+    }
+
     fun forgetBroken(): PcForgetOutcome {
         authority.beginForget()
         try {

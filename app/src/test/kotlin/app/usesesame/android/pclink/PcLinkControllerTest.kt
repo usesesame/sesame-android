@@ -754,6 +754,26 @@ class PcLinkControllerTest {
     }
 
     @Test
+    fun forgetVaultLeavesALinkForAnotherVaultAndRemovesItsOwnLink() {
+        val record = record(vaultId = "fictional-vault-a")
+        store.save(record)
+        assertFalse(controller.forgetVault("fictional-vault-b"))
+        assertEquals(PcLinkLoad.Linked(record), controller.load())
+        assertTrue(controller.forgetVault("fictional-vault-a"))
+        assertEquals(PcLinkLoad.None, controller.load())
+        assertFalse(record.signingKeyAlias in keys.aliases)
+    }
+
+    @Test
+    fun forgetVaultRemovesItsBrokenLinkRecord() {
+        val record = record(vaultId = "fictional-vault-a")
+        store.save(record)
+        keys.aliases.remove(record.signingKeyAlias)
+        assertTrue(controller.forgetVault("fictional-vault-a"))
+        assertEquals(PcLinkLoad.None, controller.load())
+    }
+
+    @Test
     fun forgetRemovesTheFileKeysAndCandidateAndReportsRemoteAttempt() {
         val record = record()
         store.save(record)

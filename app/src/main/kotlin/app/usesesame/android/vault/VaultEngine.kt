@@ -217,6 +217,8 @@ data class RecoveryReplacementStatus(val pending: Boolean, val secondsRemaining:
 interface VaultSessionHandle : AutoCloseable, ImportOps, BackupOps, AttachmentOps {
     fun isLocked(): Boolean
     fun vaultName(): String
+    fun vaultId(): String?
+    fun deleteLocalVault(masterPassword: ByteArray)
     fun setupComplete(): Boolean
     fun resumeRecoverySetup(): ByteArray
     fun completeRecoverySetup(kit: ByteArray)

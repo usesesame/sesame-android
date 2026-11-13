@@ -61,6 +61,8 @@ import app.usesesame.android.ui.PasswordChangeRoute
 import app.usesesame.android.ui.PasswordChangeViewModel
 import app.usesesame.android.ui.RecoveryReplacementViewModel
 import app.usesesame.android.ui.RecoveryReplacementRoute
+import app.usesesame.android.ui.RemoveVaultRoute
+import app.usesesame.android.ui.RemoveVaultViewModel
 import app.usesesame.android.ui.PasswordScreen
 import app.usesesame.android.ui.PcLinkRoute
 import app.usesesame.android.ui.PcLinkViewModel
@@ -268,6 +270,7 @@ private fun MainRoot() {
             onSetBackupsOpen = { backupsOpen = it },
             pcLink = pcLink,
             autofillSelected = autofillSelected,
+            onVaultRemoved = { refreshStatus() },
             onLock = { app.sessions.lock() },
             onOpenAutofillSettings = {
                 val intent = Intent(
@@ -363,6 +366,7 @@ private fun UnlockedRoot(
     onSetBackupsOpen: (Boolean) -> Unit,
     pcLink: PcLinkViewModel,
     autofillSelected: Boolean,
+    onVaultRemoved: () -> Unit,
     onLock: () -> Unit,
     onOpenAutofillSettings: () -> Unit,
 ) {
@@ -370,6 +374,16 @@ private fun UnlockedRoot(
     val sessions = app.sessions
     var appSettingsOpen by remember { mutableStateOf(false) }
     var pcLinkOpen by rememberSaveable { mutableStateOf(false) }
+    var removeVaultOpen by remember { mutableStateOf(false) }
+    val removeVault: RemoveVaultViewModel = viewModel(
+        factory = viewModelFactory {
+            initializer {
+                RemoveVaultViewModel(sessions, HandlerSearchScheduler()) { vaultId ->
+                    app.pcLink.forgetVault(vaultId)
+                }
+            }
+        },
+    )
     LaunchedEffect(pcLink) { pcLink.open() }
     if (appSettingsOpen) {
         AppSettingsRoute { appSettingsOpen = false }
@@ -444,6 +458,17 @@ private fun UnlockedRoot(
         PcLinkRoute(pcLink, { pcLinkOpen = false }, firstImport = false)
         return
     }
+    if (removeVaultOpen) {
+        RemoveVaultRoute(
+            model = removeVault,
+            onClose = { removeVaultOpen = false },
+            onRemoved = {
+                removeVaultOpen = false
+                onVaultRemoved()
+            },
+        )
+        return
+    }
     var healthOpen by rememberSaveable { mutableStateOf(false) }
     val screen = navigation.current
     LaunchedEffect(screen == null) { if (screen == null) vault.refresh() }
@@ -504,6 +529,10 @@ private fun UnlockedRoot(
                         onOpenPcLink = { pcLinkOpen = true },
                         pcLinkDetail = pcLink.summary,
                         onOpenAppSettings = { appSettingsOpen = true },
+                        onRemoveVault = {
+                            removeVault.open()
+                            removeVaultOpen = true
+                        },
                     )
                 }
             }

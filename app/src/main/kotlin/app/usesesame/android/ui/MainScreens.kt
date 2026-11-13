@@ -374,6 +374,7 @@ fun SettingsScreen(
     onOpenPcLink: () -> Unit = {},
     pcLinkDetail: String? = null,
     onOpenAppSettings: () -> Unit = {},
+    onRemoveVault: () -> Unit = {},
 ) {
     TabScreen(
         header = {
@@ -394,6 +395,12 @@ fun SettingsScreen(
                 NavigationRow(ImportCopy.OPEN_ACTION, onOpenImport)
                 NavigationRow(BackupCopy.OPEN_ACTION, onOpenBackups)
                 NavigationRow(PcLinkCopy.SETTINGS_ENTRY, onOpenPcLink, detail = pcLinkDetail)
+                TextAction(
+                    RemoveVaultCopy.TITLE,
+                    onRemoveVault,
+                    Modifier.padding(top = Spacing.s2),
+                    destructive = true,
+                )
             }
             SettingsGroup(Copy.SECTION_SECURITY) {
                 NavigationRow("Recovery kit", onOpenRecovery)
