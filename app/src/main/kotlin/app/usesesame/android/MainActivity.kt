@@ -168,6 +168,7 @@ private fun MainRoot() {
     DisposableEffect(app) {
         val remove = app.sessions.addLockListener {
             unlocked = false
+            hasVault = app.repository.hasVault()
             recoveryUnlock = false
             destination = Destination.Vault
             generatorOpen = false
