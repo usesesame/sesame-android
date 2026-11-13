@@ -245,7 +245,7 @@ private fun ManagePanel(
                 enabled = !ui.working,
             )
             DetailCommand.Attachments -> ManageRow(
-                label = "Attachments",
+                label = AttachmentCopy.TITLE,
                 onClick = actions.onAttachments,
                 enabled = !ui.working,
             )

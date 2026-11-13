@@ -80,7 +80,7 @@ fun AttachmentRoute(detail: ItemDetail, onBack: () -> Unit) {
     val remove = deleting
     if (remove != null) {
         ConfirmFrame(title = "Remove attachment?", body = "Remove ${remove.filename} from this document?", error = model.problem?.let(AttachmentCopy::message)) {
-            PrimaryButton("Remove", { model.remove(remove); deleting = null }, enabled = !model.busy)
+            PrimaryButton(Copy.REMOVE, { model.remove(remove); deleting = null }, enabled = !model.busy)
             SecondaryButton(Copy.CANCEL, { deleting = null }, enabled = !model.busy)
         }
         return

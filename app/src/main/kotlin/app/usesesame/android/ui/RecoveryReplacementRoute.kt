@@ -59,7 +59,7 @@ fun RecoveryReplacementScreen(
     val password = rememberPasswordInput()
     if (authorizing) {
         PageScreen(
-            header = { PageHeader("Recovery kit", onBack = if (busy) null else onBackFromAuthorization) },
+            header = { PageHeader(Copy.RECOVERY_KIT, onBack = if (busy) null else onBackFromAuthorization) },
             bottom = {
                 PrimaryButton("Continue", {
                     if (!password.isEmpty) {
@@ -81,7 +81,7 @@ fun RecoveryReplacementScreen(
         return
     }
     PageScreen(
-        header = { PageHeader("Recovery kit", onBack = if (busy) null else onClose) },
+        header = { PageHeader(Copy.RECOVERY_KIT, onBack = if (busy) null else onClose) },
         bottom = {
             if (status != null && (!status.pending || status.ready)) {
                 PrimaryButton(if (status.ready) "Get new recovery kit" else "Request a new recovery kit", onAuthorize, enabled = !busy)

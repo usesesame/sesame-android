@@ -352,7 +352,7 @@ private fun MainRoot() {
             },
             secondaryLabel = if (recoveryUnlock) "Use master password" else "Use recovery kit",
             onSecondary = { password.clear(); error = null; recoveryUnlock = !recoveryUnlock },
-            fieldLabel = if (recoveryUnlock) "Recovery kit" else Copy.MASTER_PASSWORD,
+            fieldLabel = if (recoveryUnlock) Copy.RECOVERY_KIT else Copy.MASTER_PASSWORD,
         )
     }
 }

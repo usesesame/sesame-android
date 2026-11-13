@@ -40,7 +40,7 @@ fun AppSettingsRoute(onBack: () -> Unit) {
         }
         return
     }
-    PageScreen(header = { PageHeader("App settings", onBack = back) }) {
+    PageScreen(header = { PageHeader(Copy.APP_SETTINGS, onBack = back) }) {
         SectionLabel("Auto-lock")
         MetaText("Lock after this time without activity. Turning the screen off always locks the vault.")
         AutoLockChoice.entries.forEach { choice ->
