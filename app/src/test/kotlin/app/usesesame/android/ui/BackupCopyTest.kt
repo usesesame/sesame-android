@@ -75,7 +75,7 @@ class BackupCopyTest {
         assertTrue(older.startsWith(BackupCopy.SAME_VAULT))
         assertTrue(older.contains("older than the phone's copy"))
         val equal = BackupCopy.caseMessage(inspection(ReplaceCase.SameVault))
-        assertTrue(equal.contains("same revision"))
+        assertTrue(equal.contains(BackupCopy.SAME_REVISION))
     }
 
     @Test
