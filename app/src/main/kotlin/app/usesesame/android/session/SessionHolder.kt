@@ -18,9 +18,11 @@ class SessionHolder(
     private val clock: () -> Long,
     private val scheduler: IdleScheduler,
     private var idleTimeoutMs: Long = IDLE_TIMEOUT_MS,
+    private val onVaultWrite: (() -> Unit)? = null,
 ) {
     private val monitor = Any()
     private val listeners = CopyOnWriteArrayList<() -> Unit>()
+    private val unlockListeners = CopyOnWriteArrayList<() -> Unit>()
     private var session: VaultSessionHandle? = null
     private var lastUse = 0L
     private var epoch = 0L
@@ -73,6 +75,12 @@ class SessionHolder(
     }
 
     private fun install(opened: VaultSessionHandle, startEpoch: Long): Long {
+        val writeListener = onVaultWrite
+        val installed = if (writeListener == null) {
+            opened
+        } else {
+            NotifyingVaultSession(opened) { writeListener() }
+        }
         var replaced: VaultSessionHandle? = null
         var discard = false
         synchronized(monitor) {
@@ -80,16 +88,17 @@ class SessionHolder(
                 discard = true
             } else {
                 replaced = session
-                session = opened
+                session = installed
                 epoch++
                 touchLocked()
             }
         }
         if (discard) {
-            closeQuietly(opened)
+            closeQuietly(installed)
             throw VaultException(VaultErrorKind.Locked)
         }
         replaced?.let { closeQuietly(it) }
+        unlockListeners.forEach { runCatching { it() } }
         return startEpoch + 1
     }
 
@@ -111,6 +120,12 @@ class SessionHolder(
             block(it)
         }
 
+    fun sessionAtEpoch(expectedEpoch: Long): VaultSessionHandle = synchronized(monitor) {
+        expireIfIdleLocked()
+        if (epoch != expectedEpoch) throw VaultException(VaultErrorKind.Locked)
+        session ?: throw VaultException(VaultErrorKind.Locked)
+    }
+
     fun <T> withEpoch(expectedEpoch: Long, block: () -> T): T = synchronized(monitor) {
         expireIfIdleLocked()
         if (epoch != expectedEpoch) throw VaultException(VaultErrorKind.Locked)
@@ -124,6 +139,11 @@ class SessionHolder(
     fun addLockListener(listener: () -> Unit): () -> Unit {
         listeners.add(listener)
         return { listeners.remove(listener) }
+    }
+
+    fun addUnlockListener(listener: () -> Unit): () -> Unit {
+        unlockListeners.add(listener)
+        return { unlockListeners.remove(listener) }
     }
 
     private fun checkIdle() {

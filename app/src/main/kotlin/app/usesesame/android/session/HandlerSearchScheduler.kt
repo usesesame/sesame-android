@@ -4,9 +4,9 @@ import android.os.Handler
 import android.os.Looper
 import java.util.concurrent.Executors
 
-class HandlerSearchScheduler : SearchScheduler {
+class HandlerSearchScheduler(threads: Int = 1) : SearchScheduler {
     private val handler = Handler(Looper.getMainLooper())
-    private val executor = Executors.newSingleThreadExecutor { runnable ->
+    private val executor = Executors.newFixedThreadPool(threads) { runnable ->
         Thread(runnable, "sesame-search").apply { isDaemon = true }
     }
 

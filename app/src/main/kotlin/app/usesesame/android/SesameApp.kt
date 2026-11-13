@@ -19,8 +19,16 @@ import app.usesesame.android.pclink.PcLinkAuthority
 import app.usesesame.android.pclink.PcLinkController
 import app.usesesame.android.pclink.PcLinkFileStore
 import app.usesesame.android.session.HandlerIdleScheduler
+import app.usesesame.android.session.HandlerSearchScheduler
 import app.usesesame.android.session.SessionHolder
 import app.usesesame.android.settings.AppSettings
+import app.usesesame.android.sync.KeystoreDeviceProtector
+import app.usesesame.android.sync.RustSyncGateway
+import app.usesesame.android.sync.SyncAuthority
+import app.usesesame.android.sync.SyncController
+import app.usesesame.android.sync.SyncHttpTransport
+import app.usesesame.android.sync.UniFfiSyncDeviceProtector
+import app.usesesame.android.sync.UniFfiSyncTransport
 import app.usesesame.android.vault.VaultRepository
 import app.usesesame.android.vault.createGeneratorEngine
 import app.usesesame.android.vault.createVaultEngine
@@ -42,6 +50,10 @@ class SesameApp : Application() {
         private set
     lateinit var pcLinkAuthority: PcLinkAuthority
         private set
+    lateinit var sync: SyncController
+        private set
+    lateinit var syncAuthority: SyncAuthority
+        private set
 
     override fun onCreate() {
         super.onCreate()
@@ -51,7 +63,13 @@ class SesameApp : Application() {
             { if (preferences.contains("auto-lock-ms")) preferences.getLong("auto-lock-ms", 300_000) else null },
             { preferences.edit().putLong("auto-lock-ms", it).commit() },
         )
-        sessions = SessionHolder(engine, SystemClock::elapsedRealtime, HandlerIdleScheduler(), settings.choice.milliseconds)
+        sessions = SessionHolder(
+            engine,
+            SystemClock::elapsedRealtime,
+            HandlerIdleScheduler(),
+            settings.choice.milliseconds,
+            onVaultWrite = { sync.onVaultSaved() },
+        )
         repository = VaultRepository(File(filesDir, "vault"), engine)
         generator = createGeneratorEngine()
         clipboard = SensitiveClipboard(
@@ -78,6 +96,27 @@ class SesameApp : Application() {
             elapsed = SystemClock::elapsedRealtime,
             wallClock = System::currentTimeMillis,
         )
+        val syncScheduler = HandlerSearchScheduler(threads = 2)
+        syncAuthority = SyncAuthority { sessions.currentEpoch() }
+        sync = SyncController(
+            gateway = RustSyncGateway {
+                uniffi.sesame_mobile.SyncService(
+                    syncDir = File(noBackupFilesDir, "sync").absolutePath,
+                    appVersion = BuildConfig.VERSION_NAME,
+                    officialServerUrl = BuildConfig.sesameApiBaseUrl,
+                    officialCapabilityKey = BuildConfig.sesameCapabilityPublicKey,
+                    transport = UniFfiSyncTransport(
+                        SyncHttpTransport(allowLoopback = BuildConfig.DEBUG),
+                    ),
+                    protector = UniFfiSyncDeviceProtector(KeystoreDeviceProtector()),
+                )
+            },
+            sessions = sessions,
+            scheduler = syncScheduler,
+            authority = syncAuthority,
+        )
+        sessions.addLockListener { syncAuthority.invalidate() }
+        sessions.addUnlockListener { sync.onUnlocked() }
         val screenOff = object : BroadcastReceiver() {
             override fun onReceive(context: Context, intent: Intent) {
                 sessions.lock()
