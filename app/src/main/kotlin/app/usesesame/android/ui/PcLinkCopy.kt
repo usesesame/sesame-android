@@ -39,15 +39,15 @@ object PcLinkCopy {
     const val CANCEL = "Cancel"
     const val ADDRESS_TITLE = "PC address"
     const val ADDRESS_BODY =
-        "Enter the local IP address and pairing port shown on the PC. Sesame only connects to private local addresses. For an IPv6 link-local address, include the interface after %."
+        "Enter the local address and pairing port shown on the PC. Sesame only connects to private local addresses."
     const val HOST = "Local IP address"
     const val PORT = "Port"
     const val DESKTOP_FINGERPRINT = "Desktop certificate fingerprint"
     const val DESKTOP_FINGERPRINT_HINT =
-        "Compare all 64 characters with the fingerprint shown on the PC. If they differ, stop."
+        "Compare every block with the fingerprint shown on the PC. If they differ, stop."
     const val PHONE_FINGERPRINT = "This phone's public key fingerprint"
     const val PHONE_FINGERPRINT_HINT =
-        "Compare all 64 characters with the phone fingerprint shown on the PC, then confirm this phone there."
+        "Compare every block with the phone fingerprint shown on the PC, then confirm this phone there."
     const val PHONE_NAME = "Phone name"
     const val PHONE_NAME_DEFAULT = "Android phone"
     const val PAIRING_CODE = "Pairing code"
@@ -121,6 +121,9 @@ object PcLinkCopy {
     const val CANDIDATE_GONE = "The staged snapshot was removed. Fetch it from the PC again."
     const val RETRIEVAL_TIME_NOT_SAVED =
         "Sesame authenticated the snapshot but could not save the retrieval time on this phone."
+
+    fun groupFingerprint(value: String): String =
+        value.filterNot { it.isWhitespace() }.chunked(4).joinToString(" ")
 
     fun lastRetrieved(
         at: Long?,

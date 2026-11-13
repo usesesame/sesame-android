@@ -138,7 +138,7 @@ fun TrashScreen(
             Spacer(Modifier.height(Spacing.s3))
             HorizontalDivider(color = SesameTheme.colors.borderSoft)
             when (content) {
-                ListContent.Loading -> Unit
+                ListContent.Loading -> MetaText(Copy.LOADING, Modifier.padding(vertical = Spacing.s4))
                 is ListContent.Failed -> ErrorText(Copy.errorMessage(content.kind), Modifier.padding(vertical = Spacing.s4))
                 is ListContent.Loaded -> {
                     if (content.items.isEmpty()) MetaText(Copy.TRASH_EMPTY, Modifier.padding(vertical = Spacing.s4))
@@ -201,7 +201,7 @@ fun HistoryScreen(
             Spacer(Modifier.height(Spacing.s3))
             HorizontalDivider(color = SesameTheme.colors.borderSoft)
             when (content) {
-                ListContent.Loading -> Unit
+                ListContent.Loading -> MetaText(Copy.LOADING, Modifier.padding(vertical = Spacing.s4))
                 is ListContent.Failed -> ErrorText(Copy.errorMessage(content.kind), Modifier.padding(vertical = Spacing.s4))
                 is ListContent.Loaded -> {
                     if (content.items.isEmpty()) MetaText(Copy.HISTORY_EMPTY, Modifier.padding(vertical = Spacing.s4))
@@ -269,7 +269,7 @@ fun FoldersScreen(
             Spacer(Modifier.height(Spacing.s4))
             HorizontalDivider(color = SesameTheme.colors.borderSoft)
             when (content) {
-                ListContent.Loading -> Unit
+                ListContent.Loading -> MetaText(Copy.LOADING, Modifier.padding(vertical = Spacing.s4))
                 is ListContent.Failed -> ErrorText(Copy.errorMessage(content.kind), Modifier.padding(vertical = Spacing.s4))
                 is ListContent.Loaded -> {
                     if (content.items.isEmpty()) MetaText(Copy.FOLDERS_EMPTY, Modifier.padding(vertical = Spacing.s4))

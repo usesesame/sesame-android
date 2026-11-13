@@ -14,8 +14,7 @@ fun ImportRoute(model: ImportViewModel, onClose: () -> Unit) {
     val resolver = LocalContext.current.contentResolver
     LaunchedEffect(model) { model.open() }
     val close = {
-        model.leave()
-        onClose()
+        if (model.leave()) onClose()
     }
     BackHandler(onBack = close)
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->

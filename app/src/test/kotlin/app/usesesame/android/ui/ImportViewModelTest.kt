@@ -15,6 +15,7 @@ import app.usesesame.android.vault.VaultException
 import app.usesesame.android.vault.readExport
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
@@ -211,6 +212,21 @@ class ImportViewModelTest {
         scheduler.settle()
         assertSame(ImportStage.Choose, model.stage)
         assertEquals(1, session().cancelImportCalls)
+    }
+
+    @Test
+    fun leavingWhileACommitRunsKeepsTheReviewOpenAndDoesNotCancelIt() {
+        reviewing()
+        scheduler.deferMain = true
+        model.confirm()
+        scheduler.runBackground()
+        assertTrue(model.committing)
+        assertFalse(model.leave())
+        assertTrue(model.committing)
+        assertEquals(0, session().cancelImportCalls)
+        scheduler.deferMain = false
+        scheduler.settle()
+        assertTrue(model.stage is ImportStage.Done)
     }
 
     @Test

@@ -53,7 +53,7 @@ object BackupCopy {
         "Sesame locks when the vault is replaced. Unlock it with the backup's master password."
     const val SAME_VAULT = "This backup is of this vault, and this phone has no changes since its copy was stored."
     const val OLDER = "The backup is older than the phone's copy, so replacing goes back to an earlier state."
-    const val SAME_REVISION = "It holds the same revision as the phone's copy."
+    const val SAME_REVISION = "It matches the phone's copy."
     const val CHANGED_ON_PHONE =
         "This backup may be a fork of this vault. Both copies changed, and replacing drops the phone's changes from the vault. Sesame keeps the phone's copy as a safety copy."
     const val DIFFERENT_VAULT =

@@ -18,6 +18,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import app.usesesame.android.pclink.PcDiscoveredPc
 import app.usesesame.android.pclink.PcLinkLoad
+import app.usesesame.android.theme.SesameFonts
 import app.usesesame.android.theme.SesameTheme
 import app.usesesame.android.theme.Spacing
 import app.usesesame.android.vault.BackupInspection
@@ -154,9 +155,19 @@ private fun DiscoveredRow(pc: PcDiscoveredPc, onChoose: (PcDiscoveredPc) -> Unit
             color = SesameTheme.colors.text,
         )
         MetaText("${pc.endpoint.host}:${pc.endpoint.port}")
-        MetaText(pc.desktopPin)
+        FingerprintText(pc.desktopPin)
     }
     HorizontalDivider(color = SesameTheme.colors.borderSoft)
+}
+
+@Composable
+private fun FingerprintText(value: String, modifier: Modifier = Modifier) {
+    Text(
+        text = PcLinkCopy.groupFingerprint(value),
+        style = MaterialTheme.typography.bodyMedium.copy(fontFamily = SesameFonts.code),
+        color = SesameTheme.colors.text,
+        modifier = modifier,
+    )
 }
 
 @Composable
@@ -169,7 +180,7 @@ private fun Linked(loaded: PcLinkLoad.Linked, ui: PcLinkUi, actions: PcLinkActio
     BodyText(PcLinkCopy.linked(record.vaultName), Modifier.padding(top = Spacing.s1))
     Spacer(Modifier.height(Spacing.s3))
     MetaText(PcLinkCopy.DESKTOP_FINGERPRINT)
-    BodyText(record.desktopPin, Modifier.padding(top = 2.dp))
+    FingerprintText(record.desktopPin, Modifier.padding(top = 2.dp))
     Spacer(Modifier.height(Spacing.s3))
     MetaText(PcLinkCopy.LAST_RETRIEVED)
     BodyText(PcLinkCopy.lastRetrieved(record.lastRetrievedAt), Modifier.padding(top = 2.dp))
@@ -245,7 +256,7 @@ private fun PcEndpoint(
         if (stage.linked || stage.fromDiscovery) {
             Spacer(Modifier.height(Spacing.s4))
             MetaText(PcLinkCopy.DESKTOP_FINGERPRINT)
-            BodyText(stage.pin, Modifier.padding(top = 2.dp))
+            FingerprintText(stage.pin, Modifier.padding(top = 2.dp))
             MetaText(PcLinkCopy.DESKTOP_FINGERPRINT_HINT, Modifier.padding(top = Spacing.s2))
         } else {
             Spacer(Modifier.height(Spacing.s3))
@@ -274,7 +285,7 @@ private fun PcWaiting(ui: PcLinkUi, stage: PcLinkStage.Waiting, actions: PcLinkA
         BodyText(PcLinkCopy.WAITING_BODY)
         Spacer(Modifier.height(Spacing.s5))
         MetaText(PcLinkCopy.PHONE_FINGERPRINT)
-        BodyText(stage.phoneFingerprint, Modifier.padding(top = 2.dp))
+        FingerprintText(stage.phoneFingerprint, Modifier.padding(top = 2.dp))
         MetaText(PcLinkCopy.PHONE_FINGERPRINT_HINT, Modifier.padding(top = Spacing.s2))
         Spacer(Modifier.height(Spacing.s4))
         MetaText("${PcLinkCopy.WAITING_EXPIRES} ${stage.secondsLeft} s.")

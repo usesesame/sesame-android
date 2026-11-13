@@ -22,6 +22,11 @@ class CopyTest {
     }
 
     @Test
+    fun aMissingItemUsesKindNeutralWording() {
+        assertEquals("That item is no longer in the vault.", Copy.errorMessage(VaultErrorKind.ItemNotFound))
+    }
+
+    @Test
     fun everyRefusalHasAPlainSentence() {
         val refusals = listOf(FillRefusal.NoPasswordField, FillRefusal.TooComplex) +
             RefusalReason.entries.map { FillRefusal.UnsafeRequester(it) }

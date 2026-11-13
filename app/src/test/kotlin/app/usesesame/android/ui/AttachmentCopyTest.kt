@@ -43,6 +43,15 @@ class AttachmentCopyTest {
     }
 
     @Test
+    fun sizesAreShownInKilobytesOrMegabytes() {
+        assertEquals("1 KB", AttachmentCopy.sizeLabel(1024UL))
+        assertEquals("5 KB", AttachmentCopy.sizeLabel(5UL * 1024UL))
+        assertEquals("1.5 MB", AttachmentCopy.sizeLabel(1536UL * 1024UL))
+        assertEquals("5 MB", AttachmentCopy.sizeLabel(5UL * 1024UL * 1024UL))
+        assertFalse(AttachmentCopy.sizeLabel(2048UL).contains("bytes"))
+    }
+
+    @Test
     fun otherKindsUseTheSharedMessages() {
         listOf(VaultErrorKind.RevisionConflict, VaultErrorKind.PasswordIncorrect, VaultErrorKind.Internal).forEach {
             assertEquals(Copy.errorMessage(it), AttachmentCopy.message(AttachmentProblem(it)))

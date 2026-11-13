@@ -3,6 +3,7 @@ package app.usesesame.android.ui
 import app.usesesame.android.pclink.PcLinkBrokenReason
 import app.usesesame.android.pclink.PcLinkErrorKind
 import app.usesesame.android.pclink.PcLinkException
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -27,6 +28,16 @@ class PcLinkCopyTest {
             assertTrue(reason.name, message.endsWith("."))
             assertFalse(reason.name, message.contains("\u2014") || message.contains("\u2013"))
         }
+    }
+
+    @Test
+    fun fingerprintsAreGroupedForComparisonWithoutChangingTheValue() {
+        val fingerprint = "9f393513565e92a03b73bcc4c89d3be9014ad28c8dc023911089ca8f3e319c32"
+        val grouped = PcLinkCopy.groupFingerprint(fingerprint)
+        assertEquals(79, grouped.length)
+        assertEquals(16, grouped.split(" ").size)
+        assertEquals(fingerprint, grouped.replace(" ", ""))
+        assertEquals(fingerprint, PcLinkCopy.groupFingerprint(grouped).replace(" ", ""))
     }
 
     @Test

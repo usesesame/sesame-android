@@ -118,6 +118,8 @@ object Copy {
     const val AUTOFILL_NOT_SELECTED =
         "Sesame is not your autofill service. Choose it in Android settings to fill logins in other apps."
     const val AUTOFILL_SETTINGS = "Autofill settings"
+    const val AUTOFILL_SETTINGS_UNAVAILABLE =
+        "Sesame could not open the Android autofill settings. Open Settings on the phone and choose Autofill."
     const val CANCEL = "Cancel"
     const val CLOSE = "Close"
     const val FILL = "Fill"
@@ -507,7 +509,7 @@ object Copy {
         VaultErrorKind.StorageFailed -> "Sesame could not read or write the vault file."
         VaultErrorKind.TooLarge -> "That file is larger than 64 MiB, so Sesame did not import it."
         VaultErrorKind.Locked -> "The vault is locked."
-        VaultErrorKind.ItemNotFound -> "That login is no longer in the vault."
+        VaultErrorKind.ItemNotFound -> "That item is no longer in the vault."
         VaultErrorKind.ReleaseRefused -> "Sesame did not release that login. Try again."
         VaultErrorKind.TooManyPendingReleases -> "Too many fills are waiting. Wait a moment and try again."
         VaultErrorKind.PresenceRequired -> "Enter your master password to continue."
@@ -536,7 +538,7 @@ object Copy {
         VaultErrorKind.BackupUnreadable -> "That file is not a Sesame backup that Sesame can read."
         VaultErrorKind.BackupWrongSecret -> "That master password or recovery kit does not open this backup."
         VaultErrorKind.BackupNewerFormat ->
-            "This backup was made by a newer version of Sesame. Update Sesame and try again."
+            "This backup was made by a newer version of Sesame than this phone has. This phone needs a newer Sesame to open it."
         VaultErrorKind.BackupNotUpgradable ->
             "Sesame opened this backup but could not bring it up to the current format."
         VaultErrorKind.BackupStale -> "That backup is no longer waiting. Choose it again."

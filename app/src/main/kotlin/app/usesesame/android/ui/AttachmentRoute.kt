@@ -114,14 +114,20 @@ internal fun AttachmentListScreen(
             PrimaryButton("Add attachment", onAdd, enabled = !busy && attachments.size < 5)
         },
     ) {
-        MetaText("Up to 5 files, 5 MiB each")
+        MetaText(AttachmentCopy.LIMITS)
+        if (attachments.size >= 5) {
+            MetaText(AttachmentCopy.LIMIT_REACHED, Modifier.padding(top = Spacing.s1))
+        }
         ErrorText(error?.let(AttachmentCopy::message), Modifier.padding(top = Spacing.s2))
         if (error?.kind == VaultErrorKind.RevisionConflict) TextAction("Refresh", onRefresh, enabled = !busy)
         Spacer(Modifier.height(Spacing.s4))
+        if (attachments.isEmpty()) {
+            MetaText(AttachmentCopy.EMPTY_LIST, Modifier.padding(vertical = Spacing.s4))
+        }
         attachments.forEach { attachment ->
             Column {
                 BodyText(attachment.filename)
-                MetaText("${attachment.sizeBytes} bytes")
+                MetaText(AttachmentCopy.sizeLabel(attachment.sizeBytes))
                 TextAction("Save file", { onSave(attachment) }, enabled = !busy)
                 TextAction("Remove", { onRemove(attachment) }, enabled = !busy, destructive = true)
                 HorizontalDivider(color = SesameTheme.colors.borderSoft)

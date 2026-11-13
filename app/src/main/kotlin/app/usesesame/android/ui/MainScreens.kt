@@ -217,7 +217,7 @@ fun VaultScreen(
             KindFilterRow(kind, onSelectKind)
             HorizontalDivider(color = SesameTheme.colors.borderSoft)
             when (content) {
-                VaultContent.Loading -> Unit
+                VaultContent.Loading -> MetaText(Copy.LOADING, Modifier.padding(vertical = Spacing.s4))
                 is VaultContent.Failed -> ErrorText(
                     Copy.errorMessage(content.kind),
                     Modifier.padding(vertical = Spacing.s4),
@@ -313,7 +313,7 @@ fun CodesScreen(
                 .verticalScroll(rememberScrollState()),
         ) {
             when (content) {
-                CodesContent.Loading -> Unit
+                CodesContent.Loading -> MetaText(Copy.LOADING, Modifier.padding(vertical = Spacing.s4))
                 is CodesContent.Failed -> ErrorText(Copy.errorMessage(content.kind))
                 is CodesContent.Loaded -> {
                     notice?.let {
@@ -362,6 +362,7 @@ private fun CodeListRow(row: CodeRow, onCopy: (CodeRow) -> Unit) {
 @Composable
 fun SettingsScreen(
     autofillSelected: Boolean,
+    settingsError: String? = null,
     onLock: () -> Unit,
     onOpenAutofillSettings: () -> Unit,
     onOpenFolders: () -> Unit = {},
@@ -390,6 +391,7 @@ fun SettingsScreen(
                 .fillMaxSize()
                 .verticalScroll(rememberScrollState()),
         ) {
+            ErrorText(settingsError, Modifier.padding(top = Spacing.s2))
             SettingsGroup(Copy.SECTION_VAULT) {
                 NavigationRow(HealthCopy.TITLE, onOpenHealth)
                 NavigationRow(ImportCopy.OPEN_ACTION, onOpenImport)

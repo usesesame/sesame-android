@@ -69,6 +69,9 @@ class ImportViewModel(
     val authenticator: Boolean
         get() = selected?.authenticator == true
 
+    val committing: Boolean
+        get() = (stage as? ImportStage.Review)?.adding == true
+
     fun open() {
         if (closed || formats.isNotEmpty()) return
         val expected = generation
@@ -162,7 +165,11 @@ class ImportViewModel(
         reset(cancel = true)
     }
 
-    fun leave() = reset(cancel = stage != ImportStage.Choose)
+    fun leave(): Boolean {
+        if (committing) return false
+        reset(cancel = stage != ImportStage.Choose)
+        return true
+    }
 
     private fun fail(failure: Throwable) {
         if ((failure as? VaultException)?.kind == VaultErrorKind.Locked) {

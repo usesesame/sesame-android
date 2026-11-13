@@ -135,6 +135,7 @@ private fun MainRoot() {
     var backupsOpen by rememberSaveable { mutableStateOf(false) }
     var pcLinkOpen by rememberSaveable { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
+    var settingsError by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
     var recoveryUnlock by remember { mutableStateOf(false) }
     val password = rememberPasswordInput()
@@ -270,6 +271,7 @@ private fun MainRoot() {
             onSetBackupsOpen = { backupsOpen = it },
             pcLink = pcLink,
             autofillSelected = autofillSelected,
+            settingsError = settingsError,
             onVaultRemoved = { refreshStatus() },
             onLock = { app.sessions.lock() },
             onOpenAutofillSettings = {
@@ -279,7 +281,9 @@ private fun MainRoot() {
                 )
                 try {
                     context.startActivity(intent)
+                    settingsError = null
                 } catch (_: ActivityNotFoundException) {
+                    settingsError = Copy.AUTOFILL_SETTINGS_UNAVAILABLE
                 }
             },
         )
@@ -366,6 +370,7 @@ private fun UnlockedRoot(
     onSetBackupsOpen: (Boolean) -> Unit,
     pcLink: PcLinkViewModel,
     autofillSelected: Boolean,
+    settingsError: String?,
     onVaultRemoved: () -> Unit,
     onLock: () -> Unit,
     onOpenAutofillSettings: () -> Unit,
@@ -517,6 +522,7 @@ private fun UnlockedRoot(
                 } else {
                     SettingsScreen(
                         autofillSelected = autofillSelected,
+                        settingsError = settingsError,
                         onLock = onLock,
                         onOpenAutofillSettings = onOpenAutofillSettings,
                         onOpenFolders = navigation::openFolders,
