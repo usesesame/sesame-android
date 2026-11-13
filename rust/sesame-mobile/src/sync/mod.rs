@@ -2,6 +2,7 @@ mod conflict;
 mod files;
 mod http;
 mod join;
+mod key;
 mod leave;
 mod link;
 mod protector;
@@ -135,6 +136,12 @@ pub struct SyncConflictBackup {
 pub struct SyncRestoreResult {
     pub revision: u64,
     pub entry_count: u64,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
+pub struct SyncTakeKeyResult {
+    pub recovery_kit: String,
+    pub vault_epoch: u64,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, uniffi::Record)]
@@ -510,6 +517,14 @@ impl SyncService {
         name: String,
     ) -> Result<SyncRestoreResult, SyncFailure> {
         conflict::restore_backup(&self.inner, &session, &name)
+    }
+
+    pub fn sync_take_new_key(
+        &self,
+        session: Arc<VaultSession>,
+        master_password: Vec<u8>,
+    ) -> Result<SyncTakeKeyResult, SyncFailure> {
+        key::take_new_key(&self.inner, &session, &master_password)
     }
 
     pub fn leave(

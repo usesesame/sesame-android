@@ -278,7 +278,7 @@ fn adopt(
     })
 }
 
-fn install_adopted_vault(
+pub(crate) fn install_adopted_vault(
     vault: &mut UnlockedVault,
     key: [u8; 32],
     payload: VaultPayload,
