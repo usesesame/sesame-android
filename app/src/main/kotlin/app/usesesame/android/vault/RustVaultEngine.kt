@@ -197,6 +197,8 @@ private class RustSession(private val session: VaultSession) :
     override fun setFavourite(id: String, value: Boolean) =
         guarded { session.setFavourite(id, value) }
 
+    override fun recordItemUse(id: String) = guarded { session.recordItemUse(id) }
+
     override fun folders(): List<Folder> = guarded {
         session.folders().map { it.toDomain() }
     }

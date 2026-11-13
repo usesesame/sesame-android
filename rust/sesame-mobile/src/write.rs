@@ -1,6 +1,8 @@
 use std::collections::HashSet;
 
-use sesame_core::storage::{payload_with_added_item_tag, payload_with_item_favourite};
+use sesame_core::storage::{
+    payload_with_added_item_tag, payload_with_item_favourite, payload_with_recorded_item_use,
+};
 use sesame_core::trash::{restore_item as restore_trashed, trash_item, trash_summaries};
 use sesame_core::types::VaultPayload;
 use sesame_core::util::unix_timestamp;
@@ -112,6 +114,13 @@ impl SessionCore {
         self.commit(next)
     }
 
+    pub(crate) fn record_item_use(&mut self, id: &str) -> Result<(), MobileError> {
+        let payload = self.open_payload()?;
+        let next = payload_with_recorded_item_use(&payload, id.trim()).map_err(builder_error)?;
+        drop(payload);
+        self.commit(next)
+    }
+
     pub(crate) fn add_tag(&mut self, id: &str, tag: &str) -> Result<(), MobileError> {
         let payload = self.open_payload()?;
         let ids = HashSet::from([id.trim().to_string()]);
@@ -163,6 +172,10 @@ impl VaultSession {
 
     pub fn set_favourite(&self, id: String, value: bool) -> Result<(), MobileError> {
         self.with_core(|core| core.set_favourite(&id, value))
+    }
+
+    pub fn record_item_use(&self, id: String) -> Result<(), MobileError> {
+        self.with_core(|core| core.record_item_use(&id))
     }
 
     pub fn add_tag(&self, id: String, tag: String) -> Result<(), MobileError> {

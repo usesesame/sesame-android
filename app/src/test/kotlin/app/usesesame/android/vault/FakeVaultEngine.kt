@@ -183,6 +183,8 @@ class FakeSession(
     var grantFailure: VaultErrorKind? = null
     val grantedWith = mutableListOf<ByteArray>()
     val grantCalls = mutableListOf<ByteArray>()
+    val recordedUses = mutableListOf<String>()
+    var recordUseFailure: VaultException? = null
     val revealCalls = mutableListOf<Triple<String, ItemKind, String>>()
     val revealedArrays = mutableListOf<ByteArray>()
     val currentCodeCalls = mutableListOf<String>()
@@ -404,6 +406,12 @@ class FakeSession(
         val at = position(id)
         store[at] = store[at].copy(favourite = value)
         bump(id)
+    }
+
+    override fun recordItemUse(id: String) {
+        writable()
+        recordUseFailure?.let { throw it }
+        recordedUses.add(id)
     }
 
     override fun folders(): List<Folder> {

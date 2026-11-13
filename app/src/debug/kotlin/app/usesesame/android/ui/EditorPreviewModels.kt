@@ -103,6 +103,7 @@ private class PreviewSession : VaultSessionHandle {
     override fun trash(): List<TrashEntry> = unused()
     override fun restoreItem(id: String): ItemSummary = unused()
     override fun setFavourite(id: String, value: Boolean) = unused()
+    override fun recordItemUse(id: String) = unused()
     override fun folders() = previewEditorFolders
     override fun createFolder(name: String): Folder = unused()
     override fun renameFolder(id: String, name: String) = unused()

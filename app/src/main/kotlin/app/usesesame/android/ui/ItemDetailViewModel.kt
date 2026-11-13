@@ -305,7 +305,14 @@ class ItemDetailViewModel(
                     bytes.fill(0)
                 }
                 notice = Copy.copied(request.label)
+                recordUse()
             }
+        }
+    }
+
+    private fun recordUse() {
+        scheduler.runInBackground {
+            runCatching { sessions.withSession { it.recordItemUse(itemId) } }
         }
     }
 

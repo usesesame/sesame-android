@@ -14,6 +14,7 @@ import app.usesesame.android.vault.ItemField
 import app.usesesame.android.vault.ItemKind
 import app.usesesame.android.vault.SecretSlot
 import app.usesesame.android.vault.VaultErrorKind
+import app.usesesame.android.vault.VaultException
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -305,6 +306,28 @@ class ItemDetailViewModelTest {
         assertTrue(session().revealedArrays.single().all { it == 0.toByte() })
         assertTrue(model.revealed.isEmpty())
         assertEquals(Copy.copied("Password"), model.notice)
+    }
+
+    @Test
+    fun copyingASecretRecordsTheUseOfTheItem() {
+        open()
+        session().presenceGranted = true
+        model.copy("password", "Password")
+        scheduler.settle()
+        assertEquals(listOf(LOGIN_ID), session().recordedUses)
+        assertEquals(listOf(PASSWORD), port.copied)
+    }
+
+    @Test
+    fun aRefusedUseRecordStillCopiesTheSecret() {
+        open()
+        session().presenceGranted = true
+        session().recordUseFailure = VaultException(VaultErrorKind.StorageFailed)
+        model.copy("password", "Password")
+        scheduler.settle()
+        assertEquals(listOf(PASSWORD), port.copied)
+        assertEquals(Copy.copied("Password"), model.notice)
+        assertNull(model.failure)
     }
 
     @Test

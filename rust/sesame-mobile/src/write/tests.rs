@@ -6,5 +6,6 @@ mod logins;
 mod malformed;
 mod organise;
 mod presence;
+mod recent;
 mod secrets;
 mod trash;

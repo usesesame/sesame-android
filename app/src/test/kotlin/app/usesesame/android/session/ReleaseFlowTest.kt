@@ -37,6 +37,22 @@ class ReleaseFlowTest {
     }
 
     @Test
+    fun releaseRecordsTheItemUse() {
+        val flow = unlockedFlow()
+        flow.release("1", target)
+        assertEquals(listOf("1"), engine.sessions.single().recordedUses)
+    }
+
+    @Test
+    fun aFailedUseRecordStillReleasesTheLogin() {
+        val flow = unlockedFlow()
+        engine.sessions.single().recordUseFailure = VaultException(VaultErrorKind.StorageFailed)
+        val released = flow.release("1", target)
+        assertEquals("pw-for-ticket-1", String(released.password))
+        assertTrue(engine.sessions.single().recordedUses.isEmpty())
+    }
+
+    @Test
     fun releaseWhileLockedFails() {
         val flow = ReleaseFlow(holder)
         try {

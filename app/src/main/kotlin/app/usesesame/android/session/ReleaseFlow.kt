@@ -34,7 +34,12 @@ class ReleaseFlow(private val sessions: SessionHolder) {
             released.wipe()
             throw VaultException(VaultErrorKind.ReleaseRefused)
         }
+        recordUse(itemId)
         return released
+    }
+
+    private fun recordUse(itemId: String) {
+        runCatching { sessions.withSession { it.recordItemUse(itemId) } }
     }
 
     fun cancel() {

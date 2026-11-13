@@ -247,6 +247,7 @@ interface VaultSessionHandle : AutoCloseable, ImportOps, BackupOps, AttachmentOp
     fun trash(): List<TrashEntry>
     fun restoreItem(id: String): ItemSummary
     fun setFavourite(id: String, value: Boolean)
+    fun recordItemUse(id: String)
     fun folders(): List<Folder>
     fun createFolder(name: String): Folder
     fun renameFolder(id: String, name: String)
