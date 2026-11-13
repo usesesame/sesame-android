@@ -20,6 +20,10 @@ val releaseSigningProperties = listOf(
 val releaseSigningConfigured = releaseSigningProperties.all {
     providers.gradleProperty(it).isPresent
 }
+val sesameApiBaseUrl = providers.gradleProperty("sesameApiBaseUrl")
+    .orElse("https://api.usesesame.app")
+val sesameCapabilityPublicKey = providers.gradleProperty("sesameCapabilityPublicKey")
+    .orElse("4Jkz31HhLZSXBOtHxk4fWtJzlOr6p_67jtb2ZU3SV6I")
 
 android {
     namespace = "app.usesesame.android"
@@ -34,6 +38,9 @@ android {
         versionCode = 1
         versionName = "0.1.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+
+        buildConfigField("String", "sesameApiBaseUrl", "\"${sesameApiBaseUrl.get()}\"")
+        buildConfigField("String", "sesameCapabilityPublicKey", "\"${sesameCapabilityPublicKey.get()}\"")
 
         ndk {
             abiFilters += listOf("arm64-v8a", "x86_64")
@@ -78,6 +85,7 @@ android {
 
     buildFeatures {
         compose = true
+        buildConfig = true
     }
 
     lint {
