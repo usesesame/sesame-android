@@ -2,6 +2,8 @@
 
 Sesame Android is an offline, writable vault app. It can create a vault, import items, search and edit records, generate passwords, show codes, and fill logins through Android Autofill. It also supports encrypted backups, recovery kits, document attachments, folders, tags, trash, history and an offline password checkup.
 
+The optional PC link connects this phone to a Sesame desktop app on the same local network and fetches an encrypted copy of the desktop vault. The link uses the INTERNET permission so the two apps can reach each other on that network. The vault file itself stays on the phone.
+
 The Kotlin and Jetpack Compose app calls the Rust library `sesame-mobile` through UniFFI. The library links `sesame-core` from the desktop repository. The source stays local and is licensed under AGPL-3.0-or-later.
 
 ## Prerequisites
@@ -30,6 +32,10 @@ scripts/check-16k.sh app/build/outputs/apk/release/app-release-unsigned.apk
 `scripts/build-rust.sh` builds the release library for `arm64-v8a` and `x86_64` and generates the Kotlin bindings under `app/build/generated`. Gradle runs it before every build, so you only call it by hand to check the Rust side alone. `scripts/check-16k.sh` fails if a native library in the APK has a segment aligned below 16 KiB or if `zipalign` rejects the APK.
 
 Gradle dependency verification is on. After you change a dependency, run `./gradlew --write-verification-metadata sha256 help assembleDebug assembleRelease lintDebug testDebugUnitTest` and commit the updated `gradle/verification-metadata.xml`.
+
+## Sign a release
+
+`assembleRelease` produces an unsigned APK unless four Gradle properties are present: `sesameReleaseStoreFile`, `sesameReleaseStorePassword`, `sesameReleaseKeyAlias` and `sesameReleaseKeyPassword`. Add them to `~/.gradle/gradle.properties` or pass them with `-P` flags. The store file path may be absolute or relative to the `app` module. Keep the keystore and its passwords out of this repository. When all four properties are present, Gradle signs the release with that key. When any property is missing, the build still produces `app/build/outputs/apk/release/app-release-unsigned.apk`.
 
 ## Isolated instrumented tests
 

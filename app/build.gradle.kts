@@ -11,6 +11,16 @@ kotlin {
     }
 }
 
+val releaseSigningProperties = listOf(
+    "sesameReleaseStoreFile",
+    "sesameReleaseStorePassword",
+    "sesameReleaseKeyAlias",
+    "sesameReleaseKeyPassword",
+)
+val releaseSigningConfigured = releaseSigningProperties.all {
+    providers.gradleProperty(it).isPresent
+}
+
 android {
     namespace = "app.usesesame.android"
     compileSdk = 37
@@ -30,6 +40,17 @@ android {
         }
     }
 
+    signingConfigs {
+        if (releaseSigningConfigured) {
+            create("release") {
+                storeFile = file(providers.gradleProperty("sesameReleaseStoreFile").get())
+                storePassword = providers.gradleProperty("sesameReleaseStorePassword").get()
+                keyAlias = providers.gradleProperty("sesameReleaseKeyAlias").get()
+                keyPassword = providers.gradleProperty("sesameReleaseKeyPassword").get()
+            }
+        }
+    }
+
     buildTypes {
         debug {
             when {
@@ -40,6 +61,7 @@ android {
             }
         }
         release {
+            signingConfig = signingConfigs.findByName("release")
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(
