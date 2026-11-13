@@ -1,3 +1,4 @@
+mod conflict;
 mod files;
 mod http;
 mod join;
@@ -29,7 +30,8 @@ pub enum SyncOutcome {
     UpToDate,
     Pulled,
     Pushed,
-    ConflictResolvedWithBackup,
+    Conflict,
+    NeedsNewKey,
     Offline,
     ServerRefused,
     IncompatibleVersion,
@@ -89,6 +91,50 @@ pub struct SyncInspection {
     pub fingerprint_in_link: bool,
     pub code_in_link: bool,
     pub plain_http: bool,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, uniffi::Enum)]
+pub enum SyncConflictChoice {
+    ThisDevice,
+    OtherDevice,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
+pub struct SyncConflictSide {
+    pub device_label: String,
+    pub revision: u64,
+    pub changed_at: String,
+    pub entry_count: u64,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
+pub struct SyncConflictDetails {
+    pub this_device: SyncConflictSide,
+    pub other_device: SyncConflictSide,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
+pub struct SyncConflictResolution {
+    pub revision: u64,
+    pub vault_epoch: u64,
+    pub entry_count: u64,
+    pub recovery_copies: Vec<String>,
+    pub removed_old_copies: u32,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
+pub struct SyncConflictBackup {
+    pub name: String,
+    pub side: String,
+    pub revision: u64,
+    pub entry_count: u64,
+    pub created_at: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
+pub struct SyncRestoreResult {
+    pub revision: u64,
+    pub entry_count: u64,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, uniffi::Record)]
@@ -434,6 +480,36 @@ impl SyncService {
 
     pub fn sync_now(&self, session: Arc<VaultSession>) -> Result<SyncRunStatus, SyncFailure> {
         transfer::sync_now(&self.inner, &session)
+    }
+
+    pub fn sync_conflict_details(
+        &self,
+        session: Arc<VaultSession>,
+    ) -> Result<SyncConflictDetails, SyncFailure> {
+        conflict::conflict_details(&self.inner, &session)
+    }
+
+    pub fn sync_resolve_conflict(
+        &self,
+        session: Arc<VaultSession>,
+        keep: SyncConflictChoice,
+    ) -> Result<SyncConflictResolution, SyncFailure> {
+        conflict::resolve_conflict(&self.inner, &session, keep)
+    }
+
+    pub fn sync_list_conflict_backups(
+        &self,
+        session: Arc<VaultSession>,
+    ) -> Result<Vec<SyncConflictBackup>, SyncFailure> {
+        conflict::list_backups(&self.inner, &session)
+    }
+
+    pub fn sync_restore_conflict_backup(
+        &self,
+        session: Arc<VaultSession>,
+        name: String,
+    ) -> Result<SyncRestoreResult, SyncFailure> {
+        conflict::restore_backup(&self.inner, &session, &name)
     }
 
     pub fn leave(

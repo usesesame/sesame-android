@@ -14,12 +14,14 @@ use sesame_sync::header::Header;
 use sesame_sync::identity::DeviceIdentity;
 use sesame_sync::state::{payload_digest, SyncState};
 
-use super::fake::{FakeKeys, FakeProtector, FakeReply, FakeServer, RecordingPause, PASSWORD};
+use super::fake::{
+    FakeKeys, FakeProtector, FakeReply, FakeServer, RecordingPause, OFFICIAL_URL, PASSWORD,
+};
 use super::link_tests::{inner, service};
 use crate::session::VaultSession;
 use crate::sync::files;
 use crate::sync::protector::ProtectionAdapter;
-use crate::sync::SyncOutcome;
+use crate::sync::{SyncConflictChoice, SyncFailure, SyncOutcome};
 
 const ACCEPTED_AT: &str = "2026-01-01T00:00:00Z";
 const ACCEPTED_UNIX: u64 = 1_767_225_600;
@@ -186,6 +188,7 @@ impl RoutineWorld {
             }
             ("GET", "/v1/sync/snapshot") => self.snapshot(),
             ("POST", "/v1/sync/snapshots") => self.upload(request),
+            ("DELETE", "/v1/desktop/connection") => FakeReply::empty(204),
             ("POST", "/v1/sync/devices/remove") => {
                 let body: RemoveBody = serde_json::from_slice(&request.body).expect("remove");
                 assert_eq!(body.entry.kind, sesame_sync::devicelist::ENTRY_REMOVE);
@@ -291,6 +294,75 @@ fn routine(
     (service, server, protector)
 }
 
+struct ConflictRun {
+    world: Arc<Mutex<RoutineWorld>>,
+    service: Arc<crate::sync::SyncService>,
+    server: Arc<FakeServer>,
+    protector: Arc<FakeProtector>,
+    session: Arc<VaultSession>,
+    directory: crate::test_support::TestDir,
+}
+
+fn conflicted() -> ConflictRun {
+    let world = RoutineWorld::new();
+    let mut remote = fixture_payload();
+    world.lock().expect("world").add_payload(&remote);
+    remote.vault_name = "Fictional other device edit".to_string();
+    remote.revision += 1;
+    world.lock().expect("world").add_payload(&remote);
+    let (service, server, protector) = routine(&world);
+    service
+        .link_official("a".repeat(32), "Android phone".to_string())
+        .expect("linked");
+    let (session, directory) = local_session();
+    install_state(
+        &service,
+        &world.lock().expect("world"),
+        local_digest(&session),
+    );
+    session
+        .with_core(|core| {
+            let mut changed = core.open_payload()?.clone();
+            changed.vault_name = "Fictional local edit".to_string();
+            core.commit(changed)
+        })
+        .expect("edit");
+    let status = service.sync_now(Arc::clone(&session)).expect("sync");
+    assert_eq!(status.outcome, SyncOutcome::Conflict);
+    ConflictRun {
+        world,
+        service,
+        server,
+        protector,
+        session,
+        directory,
+    }
+}
+
+fn backup_count(service: &Arc<crate::sync::SyncService>) -> usize {
+    std::fs::read_dir(sesame_sync::conflict_backup::backup_dir(
+        &inner(service).dir,
+    ))
+    .map(|entries| entries.count())
+    .unwrap_or(0)
+}
+
+fn state_of(service: &Arc<crate::sync::SyncService>) -> SyncState {
+    sesame_sync::state::read_protected_with(
+        &files::state_path(&inner(service).dir),
+        &ProtectionAdapter::new(Arc::clone(&inner(service).protector)),
+    )
+    .expect("state")
+}
+
+fn snapshot_posts(server: &Arc<FakeServer>) -> usize {
+    server
+        .requests()
+        .iter()
+        .filter(|request| request.method == "POST" && request.endpoint() == "/v1/sync/snapshots")
+        .count()
+}
+
 #[test]
 fn a_clean_phone_pulls_a_newer_snapshot_and_writes_a_checkpoint() {
     let world = RoutineWorld::new();
@@ -365,40 +437,146 @@ fn a_changed_phone_pushes_a_signed_header_and_verifies_the_receipt() {
 }
 
 #[test]
-fn two_changed_sides_write_recovery_copies_and_keep_the_phone_vault() {
-    let world = RoutineWorld::new();
-    let mut remote = fixture_payload();
-    world.lock().expect("world").add_payload(&remote);
-    remote.vault_name = "Fictional other device edit".to_string();
-    remote.revision += 1;
-    world.lock().expect("world").add_payload(&remote);
-    let (service, _server, _protector) = routine(&world);
-    service
-        .link_official("a".repeat(32), "Android phone".to_string())
-        .expect("linked");
-    let (session, _directory) = local_session();
-    install_state(
-        &service,
-        &world.lock().expect("world"),
-        local_digest(&session),
+fn a_conflict_writes_two_recovery_copies_and_uploads_nothing() {
+    let run = conflicted();
+    assert_eq!(
+        run.session.vault_name().expect("name"),
+        "Fictional local edit"
     );
-    session
-        .with_core(|core| {
-            let mut changed = core.open_payload()?.clone();
-            changed.vault_name = "Fictional local edit".to_string();
-            core.commit(changed)
-        })
-        .expect("edit");
-    let status = service.sync_now(Arc::clone(&session)).expect("sync");
-    assert_eq!(status.outcome, SyncOutcome::ConflictResolvedWithBackup);
-    assert_eq!(session.vault_name().expect("name"), "Fictional local edit");
-    assert_eq!(world.lock().expect("world").current, 3);
-    let backups = std::fs::read_dir(sesame_sync::conflict_backup::backup_dir(
-        &inner(&service).dir,
-    ))
-    .expect("backups")
-    .count();
-    assert_eq!(backups, 2);
+    assert_eq!(run.world.lock().expect("world").current, 2);
+    assert_eq!(snapshot_posts(&run.server), 0);
+    assert_eq!(backup_count(&run.service), 2);
+    assert_eq!(state_of(&run.service).head_revision(), 1);
+}
+
+#[test]
+fn a_conflict_stays_a_conflict_across_a_new_service() {
+    let run = conflicted();
+    let keys = run.world.lock().expect("world").keys.clone();
+    let dir = inner(&run.service).dir.to_string_lossy().into_owned();
+    let transport: Arc<dyn crate::sync::SyncTransport> = run.server.clone();
+    let protector: Arc<dyn crate::sync::SyncDeviceProtector> = run.protector.clone();
+    let second = crate::sync::SyncService::build(
+        dir,
+        "0.1.0".to_string(),
+        OFFICIAL_URL.to_string(),
+        keys.public_key(),
+        transport,
+        protector,
+        RecordingPause::new(),
+    )
+    .expect("service");
+    let status = second.sync_now(Arc::clone(&run.session)).expect("sync");
+    assert_eq!(status.outcome, SyncOutcome::Conflict);
+    assert_eq!(run.world.lock().expect("world").current, 2);
+    assert_eq!(snapshot_posts(&run.server), 0);
+    assert_eq!(
+        run.session.vault_name().expect("name"),
+        "Fictional local edit"
+    );
+    assert_eq!(backup_count(&second), 4);
+    assert_eq!(state_of(&second).head_revision(), 1);
+}
+
+#[test]
+fn conflict_details_show_both_sides() {
+    let run = conflicted();
+    let details = run
+        .service
+        .sync_conflict_details(Arc::clone(&run.session))
+        .expect("details");
+    assert_eq!(details.this_device.device_label, "This device");
+    assert_eq!(details.this_device.revision, 1);
+    assert_eq!(details.this_device.entry_count, 3);
+    assert_eq!(details.other_device.device_label, "Android phone");
+    assert_eq!(details.other_device.revision, 2);
+    assert_eq!(details.other_device.entry_count, 3);
+    assert_eq!(details.other_device.changed_at, ACCEPTED_AT);
+}
+
+#[test]
+fn resolving_by_keeping_this_device_uploads_over_the_other_head() {
+    let run = conflicted();
+    let resolution = run
+        .service
+        .sync_resolve_conflict(Arc::clone(&run.session), SyncConflictChoice::ThisDevice)
+        .expect("resolved");
+    assert_eq!(resolution.revision, 3);
+    assert_eq!(resolution.vault_epoch, 1);
+    assert_eq!(resolution.entry_count, 3);
+    assert_eq!(resolution.recovery_copies.len(), 2);
+    assert_eq!(run.world.lock().expect("world").current, 3);
+    assert_eq!(
+        run.session.vault_name().expect("name"),
+        "Fictional local edit"
+    );
+    assert_eq!(state_of(&run.service).head_revision(), 3);
+    assert_eq!(snapshot_posts(&run.server), 1);
+}
+
+#[test]
+fn resolving_by_keeping_the_other_device_replaces_the_local_vault() {
+    let run = conflicted();
+    let resolution = run
+        .service
+        .sync_resolve_conflict(Arc::clone(&run.session), SyncConflictChoice::OtherDevice)
+        .expect("resolved");
+    assert_eq!(resolution.revision, 2);
+    assert_eq!(resolution.vault_epoch, 1);
+    assert_eq!(resolution.entry_count, 3);
+    assert_eq!(
+        run.session.vault_name().expect("name"),
+        "Fictional other device edit"
+    );
+    let state = state_of(&run.service);
+    assert_eq!(state.head_revision(), 2);
+    assert_eq!(state.payload_digest, local_digest(&run.session));
+    assert_eq!(snapshot_posts(&run.server), 0);
+}
+
+#[test]
+fn restoring_a_conflict_backup_brings_back_the_other_vault() {
+    let run = conflicted();
+    let backups = run
+        .service
+        .sync_list_conflict_backups(Arc::clone(&run.session))
+        .expect("backups");
+    assert_eq!(backups.len(), 2);
+    let other = backups
+        .iter()
+        .find(|backup| backup.side == "other-device")
+        .expect("other copy");
+    assert_eq!(other.revision, 2);
+    let restored = run
+        .service
+        .sync_restore_conflict_backup(Arc::clone(&run.session), other.name.clone())
+        .expect("restored");
+    assert_eq!(restored.revision, 2);
+    assert_eq!(restored.entry_count, 3);
+    assert_eq!(
+        run.session.vault_name().expect("name"),
+        "Fictional other device edit"
+    );
+    assert_eq!(backup_count(&run.service), 3);
+    assert!(state_of(&run.service).payload_digest.is_empty());
+}
+
+#[test]
+fn a_resolution_after_lock_is_refused_and_changes_nothing() {
+    let run = conflicted();
+    run.session.lock();
+    let result = run
+        .service
+        .sync_resolve_conflict(Arc::clone(&run.session), SyncConflictChoice::OtherDevice);
+    assert_eq!(result, Err(SyncFailure::Locked));
+    assert_eq!(backup_count(&run.service), 2);
+    let path = run.directory.path("vault.sesame");
+    let reopened = VaultSession::unlock(
+        path.to_string_lossy().into_owned(),
+        PASSWORD.as_bytes().to_vec(),
+    )
+    .expect("unlocked");
+    assert_eq!(reopened.vault_name().expect("name"), "Fictional local edit");
 }
 
 #[test]
