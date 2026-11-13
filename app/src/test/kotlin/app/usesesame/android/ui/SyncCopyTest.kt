@@ -60,8 +60,8 @@ class SyncCopyTest {
         assertEquals(SyncCopy.DEVICES_UNKNOWN, SyncCopy.deviceCount(0))
         assertEquals("1 device", SyncCopy.deviceCount(1))
         assertEquals("3 devices", SyncCopy.deviceCount(3))
-        assertEquals("1 entry", SyncCopy.entries(1UL))
-        assertEquals("4 entries", SyncCopy.entries(4UL))
+        assertEquals("1 item", SyncCopy.entries(1UL))
+        assertEquals("4 items", SyncCopy.entries(4UL))
     }
 
     @Test
@@ -73,12 +73,12 @@ class SyncCopyTest {
     }
 
     @Test
-    fun conflictSidesShowRevisionEntriesAndTime() {
+    fun conflictSidesShowItemsAndTimeWithoutRevisionJargon() {
         val side = SyncConflictSide("Work desktop", 11UL, "2026-11-13T09:20:00Z", 23UL)
         val text = SyncCopy.conflictSide(side, ZoneOffset.UTC, Locale.US)
         assertTrue(text.startsWith("Work desktop"))
-        assertTrue(text.contains("revision 11"))
-        assertTrue(text.contains("23 entries"))
+        assertFalse(text.contains("revision", ignoreCase = true))
+        assertTrue(text.contains("23 items"))
         assertTrue(text.contains("Changed"))
         plain(text)
     }
@@ -88,7 +88,7 @@ class SyncCopyTest {
         val side = SyncConflictSide("This device", 7UL, "", 4UL)
         val text = SyncCopy.conflictSide(side, ZoneOffset.UTC, Locale.US)
         assertFalse(text.contains("Changed"))
-        assertEquals("This device at revision 7 with 4 entries.", text)
+        assertEquals("This device has 4 items.", text)
     }
 
     @Test
@@ -97,7 +97,7 @@ class SyncCopyTest {
         val other = SyncConflictBackup("b.sesame", "other-device", 6UL, 3UL, "1793870000")
         assertEquals("This phone's copy", SyncCopy.backupTitle(thisPhone))
         assertEquals("Other device's copy", SyncCopy.backupTitle(other))
-        assertTrue(SyncCopy.backupDetail(thisPhone, ZoneOffset.UTC, Locale.US).contains("4 entries"))
+        assertTrue(SyncCopy.backupDetail(thisPhone, ZoneOffset.UTC, Locale.US).contains("4 items"))
     }
 
     @Test

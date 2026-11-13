@@ -44,7 +44,7 @@ object SyncCopy {
     const val LINK_SERVER = "Link this server"
     const val LINKING_SERVER = "Linking this server"
     const val WEBSITE_CODE = "Website code"
-    const val WEBSITE_CODE_HINT = "Enter the code shown on the Sesame website after you sign in."
+    const val CUSTOM_CODE_HINT = "Enter the code from your server's linking page."
     const val CODE_IN_LINK_HINT = "The address already includes the code, so you can leave this empty."
     const val OFFICIAL_LINK_BODY =
         "Sign in on the Sesame website, choose Create desktop code under Connect a desktop, and enter the code it shows here. The same code links a phone."
@@ -59,6 +59,7 @@ object SyncCopy {
     const val MASTER_PASSWORD = "Master password"
     const val MASTER_PASSWORD_HINT =
         "Sesame uses it to open the joined vault on this phone. It stays on this phone."
+    const val NEW_KEY_PASSWORD_HINT = "Sesame uses it to open the new key. It stays on this phone."
     const val JOIN = "Join Sync"
     const val WAITING_TITLE = "Waiting for the desktop"
     const val WAITING_BODY =
@@ -86,7 +87,7 @@ object SyncCopy {
         "Leave Sync removes this phone from the synced vault and deletes its Sync data here. The vault stays on this phone."
     const val UNLINK = "Unlink account"
     const val UNLINK_BODY =
-        "Unlink account removes the saved account link and all Sync data on this phone, and it does not remove this phone from the vault. The vault stays on this phone. Do this only if you will link again."
+        "Unlink account deletes the account link and the Sync data on this phone. The vault stays here, and the other devices still list this phone until one of them removes it."
     const val LEFT = "This phone left Sync. The vault stays on this phone."
     const val UNLINKED = "The account link and Sync data were removed from this phone."
 
@@ -170,7 +171,7 @@ object SyncCopy {
         else -> "$count devices"
     }
 
-    fun entries(count: ULong): String = if (count == 1UL) "1 entry" else "$count entries"
+    fun entries(count: ULong): String = if (count == 1UL) "1 item" else "$count items"
 
     fun conflictSide(side: SyncConflictSide, zone: ZoneId = ZoneId.systemDefault(), locale: Locale = Locale.getDefault()): String {
         val label = side.deviceLabel.ifBlank { OTHER_DEVICE }
@@ -180,7 +181,7 @@ object SyncCopy {
         } else {
             " Changed ${conflictTime(changed, zone, locale)}."
         }
-        return "$label at revision ${side.revision} with ${entries(side.entryCount)}.$whenText"
+        return "$label has ${entries(side.entryCount)}.$whenText"
     }
 
     fun backupTitle(backup: SyncConflictBackup): String =
@@ -193,7 +194,7 @@ object SyncCopy {
     ): String {
         val at = backup.createdAt.trim().toULongOrNull()
         val whenText = if (at == null) "" else " Saved ${formatSeconds(at, zone, locale)}."
-        return "Revision ${backup.revision} with ${entries(backup.entryCount)}.$whenText"
+        return "${entries(backup.entryCount).replaceFirstChar { it.uppercase() }}.$whenText"
     }
 
     fun groupFingerprint(value: String): String =

@@ -183,7 +183,7 @@ private fun SyncNotLinked(
                     enabled = !busy,
                     autoFocus = false,
                 )
-                MetaText(SyncCopy.WEBSITE_CODE_HINT, Modifier.padding(top = Spacing.s2))
+                MetaText(SyncCopy.CUSTOM_CODE_HINT, Modifier.padding(top = Spacing.s2))
                 if (inspection.codeInLink) {
                     MetaText(SyncCopy.CODE_IN_LINK_HINT, Modifier.padding(top = Spacing.s2))
                 }
@@ -199,7 +199,6 @@ private fun SyncNotLinked(
                 enabled = !busy,
                 autoFocus = false,
             )
-            MetaText(SyncCopy.WEBSITE_CODE_HINT, Modifier.padding(top = Spacing.s2))
         }
         ErrorText(stage.error, Modifier.padding(top = Spacing.s3))
     }
@@ -335,7 +334,7 @@ private fun SyncConflict(stage: SyncStage.Conflict, actions: SyncActions) {
             ErrorText(stage.error)
             Spacer(Modifier.height(Spacing.s2))
             ButtonStack {
-                PrimaryButton(
+                SecondaryButton(
                     SyncCopy.KEEP_THIS,
                     actions.onKeepThisPhone,
                     enabled = !stage.resolving && stage.details != null,
@@ -391,7 +390,7 @@ private fun SyncNeedsNewKey(stage: SyncStage.NeedsNewKey, actions: SyncActions, 
             enabled = !stage.working,
             onSubmit = actions.onTakeKey,
         )
-        MetaText(SyncCopy.MASTER_PASSWORD_HINT, Modifier.padding(top = Spacing.s2))
+        MetaText(SyncCopy.NEW_KEY_PASSWORD_HINT, Modifier.padding(top = Spacing.s2))
         ErrorText(stage.passwordError, Modifier.padding(top = Spacing.s3))
         Spacer(Modifier.height(Spacing.s4))
     }
