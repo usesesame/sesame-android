@@ -65,9 +65,11 @@ pub use setup::{create_vault, NewVault};
 #[cfg(feature = "e2e")]
 pub use sync::E2eConnection;
 pub use sync::{
-    SyncConnectionStatus, SyncDeviceProtector, SyncFailure, SyncHttpHeader, SyncHttpRequest,
-    SyncHttpResponse, SyncInspection, SyncJoinStatus, SyncLinkStatus, SyncLocalStatus, SyncOutcome,
-    SyncProtectionError, SyncRunStatus, SyncService, SyncTransport, SyncTransportError,
+    SyncConflictBackup, SyncConflictChoice, SyncConflictDetails, SyncConflictResolution,
+    SyncConflictSide, SyncConnectionStatus, SyncDeviceProtector, SyncFailure, SyncHttpHeader,
+    SyncHttpRequest, SyncHttpResponse, SyncInspection, SyncJoinStatus, SyncLinkStatus,
+    SyncLocalStatus, SyncOutcome, SyncProtectionError, SyncRestoreResult, SyncRunStatus,
+    SyncService, SyncTakeKeyResult, SyncTransport, SyncTransportError,
 };
 pub use target::FillTarget;
 pub use versions::{HistoryEntry, VersionOperation};
