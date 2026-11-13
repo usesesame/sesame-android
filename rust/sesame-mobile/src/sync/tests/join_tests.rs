@@ -1,0 +1,451 @@
+use std::sync::{Arc, Mutex};
+
+use base64::engine::general_purpose::URL_SAFE_NO_PAD;
+use base64::Engine;
+use serde_json::json;
+use sesame_core::crypto::{encrypt_bytes, serialize_payload};
+use sesame_core::types::VaultPayload;
+use sesame_sync::devicelist::{DeviceList, DeviceListEntry};
+use sesame_sync::engine::{
+    add_entry, build_header, create_entry, plan_header, seal_label, NewDevice,
+};
+use sesame_sync::header::Header;
+use sesame_sync::identity::DeviceIdentity;
+use sesame_sync::pairing::ApproverIdentity;
+use sesame_sync::pake::{self, Answered};
+use sesame_sync::request::KeyPackageV3;
+
+use serde::Deserialize;
+use zeroize::Zeroize;
+
+use super::fake::{
+    FakeKeys, FakeProtector, FakeReply, FakeServer, RecordingPause, PASSWORD, VAULT_ID,
+};
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct BeginBody {
+    device_id: String,
+    signing_key: String,
+    package_key: String,
+    message: String,
+}
+
+#[derive(Deserialize)]
+struct MessageBody {
+    message: String,
+}
+use super::link_tests::{inner, service};
+use crate::session::VaultSession;
+use crate::sync::files;
+use crate::sync::SyncFailure;
+
+const ACCEPTED_AT: &str = "2026-01-01T00:00:00Z";
+const ACCEPTED_UNIX: u64 = 1_767_225_600;
+
+struct Newcomer {
+    device_id: String,
+    signing_key: String,
+    package_key: String,
+    label: String,
+}
+
+struct JoinWorld {
+    keys: FakeKeys,
+    approver: DeviceIdentity,
+    vault_key: [u8; 32],
+    code: String,
+    list: DeviceList,
+    entries: Vec<DeviceListEntry>,
+    newcomer: Option<Newcomer>,
+    answered: Option<Answered>,
+    confirmed: bool,
+    package: Option<KeyPackageV3>,
+    header: Option<Header>,
+    ciphertext: Option<String>,
+    activated: bool,
+    rate_limit_once: bool,
+}
+
+impl JoinWorld {
+    fn new() -> Arc<Mutex<Self>> {
+        let keys = FakeKeys::new(9, "official-key");
+        let approver = DeviceIdentity::generate().expect("approver");
+        let vault_key = [7u8; 32];
+        let create = create_entry(
+            &approver,
+            VAULT_ID,
+            &seal_label(
+                &vault_key,
+                VAULT_ID,
+                &approver.device_id,
+                "Fictional laptop",
+            )
+            .expect("label"),
+        );
+        let list = DeviceList::verify(std::slice::from_ref(&create)).expect("list");
+        Arc::new(Mutex::new(Self {
+            keys,
+            approver,
+            vault_key,
+            code: pake::generate_code().expect("code"),
+            list,
+            entries: vec![create],
+            newcomer: None,
+            answered: None,
+            confirmed: false,
+            package: None,
+            header: None,
+            ciphertext: None,
+            activated: false,
+            rate_limit_once: false,
+        }))
+    }
+
+    fn state(&self) -> FakeReply {
+        let device_id = self
+            .newcomer
+            .as_ref()
+            .map(|newcomer| newcomer.device_id.clone())
+            .unwrap_or_else(|| self.approver.device_id.clone());
+        let state = if self.package.is_some() && self.confirmed {
+            "approved"
+        } else {
+            "pairing"
+        };
+        FakeReply::json(
+            200,
+            json!({
+                "vaultId": VAULT_ID,
+                "vaultEpoch": 1,
+                "currentRevision": 1,
+                "deviceState": state,
+                "activatedEpoch": if self.activated { 1 } else { 0 },
+                "deviceId": device_id,
+            }),
+        )
+    }
+
+    fn begin(&mut self, request: &super::fake::Recorded) -> FakeReply {
+        let body: BeginBody = request.json();
+        let offer = URL_SAFE_NO_PAD.decode(body.message).expect("offer message");
+        let approver = ApproverIdentity {
+            device_id: self.approver.device_id.clone(),
+            signing_key: URL_SAFE_NO_PAD.encode(self.approver.signing_public_key()),
+            vault_id: VAULT_ID.to_string(),
+            head_digest: self.list.head_digest().to_string(),
+        }
+        .encode()
+        .expect("approver ad");
+        let (answered, _new_device_ad) =
+            sesame_sync::pake::answer(&self.code, &offer, &approver).expect("answer");
+        self.newcomer = Some(Newcomer {
+            device_id: body.device_id.to_string(),
+            signing_key: body.signing_key.to_string(),
+            package_key: body.package_key.to_string(),
+            label: "Android phone".to_string(),
+        });
+        self.answered = Some(answered);
+        FakeReply::empty(201)
+    }
+
+    fn confirm(&mut self, request: &super::fake::Recorded) -> FakeReply {
+        let body: MessageBody = request.json();
+        let confirmation = URL_SAFE_NO_PAD.decode(body.message).expect("confirmation");
+        let answered = self.answered.take().expect("answered");
+        if answered.verify_confirmation(&confirmation).is_err() {
+            return FakeReply::empty(400);
+        }
+        self.confirmed = true;
+        self.build_snapshot();
+        FakeReply::empty(204)
+    }
+
+    fn build_snapshot(&mut self) {
+        let newcomer = self.newcomer.as_ref().expect("newcomer");
+        let add = add_entry(
+            &self.approver,
+            &self.list,
+            &NewDevice {
+                device_id: &newcomer.device_id,
+                signing_key: &newcomer.signing_key,
+                package_key: &newcomer.package_key,
+            },
+            &seal_label(
+                &self.vault_key,
+                VAULT_ID,
+                &newcomer.device_id,
+                &newcomer.label,
+            )
+            .expect("label"),
+            1,
+        )
+        .expect("add");
+        self.list.extend(&add).expect("extend");
+        self.entries.push(add.clone());
+        let recipient = URL_SAFE_NO_PAD
+            .decode(&newcomer.package_key)
+            .expect("package key");
+        let sealed = sesame_sync::keys::seal_for_recipient(
+            &self.vault_key,
+            &recipient,
+            VAULT_ID,
+            add.epoch_after,
+        )
+        .expect("package");
+        self.package = Some(self.approver.sign_key_package(KeyPackageV3 {
+            vault_id: VAULT_ID.to_string(),
+            sender_device_id: self.approver.device_id.clone(),
+            recipient_device_id: newcomer.device_id.clone(),
+            vault_epoch: add.epoch_after,
+            entry_digest: add.digest(),
+            ciphertext: URL_SAFE_NO_PAD.encode(sealed),
+            signature: String::new(),
+        }));
+        let mut payload = VaultPayload::default();
+        payload.vault_name = "Fictional synced vault".to_string();
+        payload.vault_id = Some(VAULT_ID.to_string());
+        payload.revision = 3;
+        let plan = plan_header(&self.approver.device_id, &self.list, None).expect("plan");
+        let serialized = serialize_payload(&payload).expect("serialize");
+        let blob = encrypt_bytes(&self.vault_key, &serialized, &plan.aad()).expect("encrypt");
+        let nonce = URL_SAFE_NO_PAD.decode(&blob.nonce).expect("nonce");
+        let ciphertext = URL_SAFE_NO_PAD
+            .decode(&blob.ciphertext)
+            .expect("ciphertext");
+        let header = build_header(&self.approver, &plan, &nonce, &ciphertext);
+        payload.zeroize();
+        self.header = Some(header);
+        self.ciphertext = Some(blob.ciphertext);
+    }
+
+    fn served_header(&self) -> serde_json::Value {
+        let header = self.header.as_ref().expect("header");
+        let mut value = serde_json::to_value(header).expect("header");
+        value["digest"] = json!(header.digest());
+        value["receipt"] = json!(self.keys.receipt(header, ACCEPTED_UNIX));
+        value["acceptedAt"] = json!(ACCEPTED_AT);
+        value
+    }
+
+    fn handle(&mut self, request: &super::fake::Recorded) -> FakeReply {
+        let endpoint = request.endpoint().split('?').next().unwrap_or_default();
+        match (request.method.as_str(), endpoint) {
+            ("GET", "/v1/capabilities") => FakeReply::bytes(200, self.keys.capabilities(None)),
+            ("POST", "/v1/desktop/link") => super::fake::link_response("Android phone"),
+            ("GET", "/v1/sync/state") => self.state(),
+            ("POST", "/v1/sync/pairings") => self.begin(request),
+            ("GET", "/v1/sync/pairings/mine") => {
+                if self.rate_limit_once {
+                    self.rate_limit_once = false;
+                    let mut reply =
+                        FakeReply::json(429, json!({"error":{"code":"too_many_attempts"}}));
+                    reply
+                        .headers
+                        .insert("retry-after".to_string(), "2".to_string());
+                    return reply;
+                }
+                if self.confirmed {
+                    FakeReply::json(200, json!({"state": "confirmed"}))
+                } else if let Some(answered) = &self.answered {
+                    FakeReply::json(
+                        200,
+                        json!({
+                            "state": "answered",
+                            "answer": URL_SAFE_NO_PAD.encode(&answered.message),
+                        }),
+                    )
+                } else {
+                    FakeReply::json(200, json!({"state": "offered"}))
+                }
+            }
+            ("POST", "/v1/sync/pairings/mine/confirm") => self.confirm(request),
+            ("GET", "/v1/sync/key-package") => match &self.package {
+                Some(package) => FakeReply::json(200, json!({"package": package})),
+                None => FakeReply::json(403, json!({"error":{"code":"sync_forbidden"}})),
+            },
+            ("GET", "/v1/sync/device-list") => {
+                let after = query_number(request.endpoint(), "after");
+                let entries: Vec<&DeviceListEntry> = self
+                    .entries
+                    .iter()
+                    .filter(|entry| entry.index > after)
+                    .collect();
+                FakeReply::json(200, json!({"entries": entries}))
+            }
+            ("GET", "/v1/sync/headers") => {
+                let after = query_number(request.endpoint(), "after");
+                let headers: Vec<serde_json::Value> = self
+                    .header
+                    .as_ref()
+                    .filter(|header| header.revision > after)
+                    .map(|_| vec![self.served_header()])
+                    .unwrap_or_default();
+                FakeReply::json(200, json!({"headers": headers}))
+            }
+            ("GET", "/v1/sync/snapshot") => FakeReply::json(
+                200,
+                json!({
+                    "header": self.header,
+                    "acceptedAt": ACCEPTED_AT,
+                    "ciphertext": self.ciphertext,
+                }),
+            ),
+            ("POST", "/v1/sync/activate") => {
+                self.activated = true;
+                FakeReply::empty(204)
+            }
+            ("DELETE", _) => FakeReply::empty(204),
+            _ => FakeReply::json(404, json!({"error":{"code":"sync_not_found"}})),
+        }
+    }
+}
+
+fn query_number(endpoint: &str, name: &str) -> u64 {
+    endpoint
+        .split('?')
+        .nth(1)
+        .and_then(|query| {
+            query.split('&').find_map(|pair| {
+                let (key, value) = pair.split_once('=')?;
+                (key == name).then(|| value.parse().ok())?
+            })
+        })
+        .unwrap_or(0)
+}
+
+fn local_session() -> (Arc<VaultSession>, crate::test_support::TestDir) {
+    let directory = crate::test_support::TestDir::new();
+    let path = crate::test_support::write_fixture(&directory);
+    let session = VaultSession::unlock(path, PASSWORD.as_bytes().to_vec()).expect("unlocked");
+    (session, directory)
+}
+
+fn joined_service(
+    world: &Arc<Mutex<JoinWorld>>,
+) -> (
+    Arc<crate::sync::SyncService>,
+    Arc<FakeServer>,
+    Arc<RecordingPause>,
+) {
+    let keys = world.lock().expect("world").keys.clone();
+    let server = FakeServer::new({
+        let world = Arc::clone(world);
+        move |request| world.lock().expect("world").handle(request)
+    });
+    let pause = RecordingPause::new();
+    let service = service(
+        Arc::clone(&server),
+        FakeProtector::new(),
+        Arc::clone(&pause),
+        &keys,
+    );
+    (service, server, pause)
+}
+
+#[test]
+fn the_newcomer_joins_with_the_right_code_and_adopts_the_synced_vault() {
+    let world = JoinWorld::new();
+    let code = world.lock().expect("world").code.clone();
+    let (service, server, _pause) = joined_service(&world);
+    service
+        .link_official("a".repeat(32), "Android phone".to_string())
+        .expect("linked");
+    let (session, _directory) = local_session();
+    let status = service
+        .join_with_code(
+            Arc::clone(&session),
+            code,
+            "Android phone".to_string(),
+            PASSWORD.as_bytes().to_vec(),
+        )
+        .expect("joined");
+    assert_eq!(status.entry_count, 0);
+    assert_eq!(
+        session.vault_name().expect("name"),
+        "Fictional synced vault"
+    );
+    let state = files::read_connection(inner(&service)).expect("read");
+    assert!(state.is_some());
+    assert!(world.lock().expect("world").package.is_some());
+    let state = sesame_sync::state::read_protected_with(
+        &files::state_path(&inner(&service).dir),
+        &crate::sync::protector::ProtectionAdapter::new(Arc::clone(&inner(&service).protector)),
+    )
+    .expect("state");
+    assert!(state.pending_join.is_none());
+    assert_eq!(state.activated_epoch, 1);
+    let backups = std::fs::read_dir(sesame_sync::conflict_backup::backup_dir(
+        &inner(&service).dir,
+    ))
+    .expect("backups")
+    .count();
+    assert_eq!(backups, 1);
+    assert!(!status.recovery_kit.is_empty());
+    let requests = server.requests();
+    assert!(requests
+        .iter()
+        .any(|request| { request.endpoint() == "/v1/sync/activate" && request.method == "POST" }));
+    assert!(requests.iter().any(|request| {
+        request.endpoint().starts_with("/v1/sync/device-list") && request.authorized()
+    }));
+}
+
+#[test]
+fn the_wrong_code_is_refused_and_the_local_vault_is_unchanged() {
+    let world = JoinWorld::new();
+    let (service, _server, _pause) = joined_service(&world);
+    service
+        .link_official("a".repeat(32), "Android phone".to_string())
+        .expect("linked");
+    let (session, _directory) = local_session();
+    let before = session.vault_name().expect("name");
+    let result = service.join_with_code(
+        Arc::clone(&session),
+        "AAAAAAAAAA".to_string(),
+        "Android phone".to_string(),
+        PASSWORD.as_bytes().to_vec(),
+    );
+    assert_eq!(result, Err(SyncFailure::ServerRefused));
+    assert_eq!(session.vault_name().expect("name"), before);
+    assert!(!files::state_path(&inner(&service).dir).exists());
+}
+
+#[test]
+fn a_rate_limited_pairing_poll_waits_before_asking_again() {
+    let world = JoinWorld::new();
+    world.lock().expect("world").rate_limit_once = true;
+    let code = world.lock().expect("world").code.clone();
+    let (service, server, pause) = joined_service(&world);
+    service
+        .link_official("a".repeat(32), "Android phone".to_string())
+        .expect("linked");
+    let (session, _directory) = local_session();
+    service
+        .join_with_code(
+            session,
+            code,
+            "Android phone".to_string(),
+            PASSWORD.as_bytes().to_vec(),
+        )
+        .expect("joined after backoff");
+    let sleeps = pause.slept();
+    assert!(sleeps
+        .iter()
+        .any(|duration| *duration >= std::time::Duration::from_secs(3)));
+    let polls = server
+        .requests()
+        .iter()
+        .filter(|request| request.endpoint() == "/v1/sync/pairings/mine")
+        .count();
+    assert!(polls >= 2);
+}
+
+impl Clone for FakeKeys {
+    fn clone(&self) -> Self {
+        Self {
+            signing: self.signing.clone(),
+            key_id: self.key_id.clone(),
+        }
+    }
+}
