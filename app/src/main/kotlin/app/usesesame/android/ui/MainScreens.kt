@@ -405,7 +405,7 @@ fun SettingsScreen(
                 )
             }
             SettingsGroup(Copy.SECTION_SECURITY) {
-                NavigationRow("Recovery kit", onOpenRecovery)
+                NavigationRow(Copy.RECOVERY_KIT, onOpenRecovery)
                 NavigationRow(PasswordChangeCopy.TITLE, onOpenPasswordChange)
                 NavigationRow(
                     label = Copy.AUTOFILL,
@@ -418,7 +418,7 @@ fun SettingsScreen(
                 NavigationRow(Copy.TRASH, onOpenTrash)
             }
             SettingsGroup(Copy.SECTION_APP) {
-                NavigationRow("App settings", onOpenAppSettings)
+                NavigationRow(Copy.APP_SETTINGS, onOpenAppSettings)
             }
             Spacer(Modifier.height(Spacing.s5))
         }

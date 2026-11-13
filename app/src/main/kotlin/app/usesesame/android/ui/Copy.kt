@@ -66,6 +66,8 @@ object Copy {
     const val VAULT = "Vault"
     const val CODES = "Codes"
     const val SETTINGS = "Settings"
+    const val RECOVERY_KIT = "Recovery kit"
+    const val APP_SETTINGS = "App settings"
     const val SECTION_VAULT = "Vault"
     const val SECTION_SECURITY = "Security"
     const val SECTION_ORGANIZATION = "Organization"

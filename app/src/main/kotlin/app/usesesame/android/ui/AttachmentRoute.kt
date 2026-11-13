@@ -109,7 +109,7 @@ internal fun AttachmentListScreen(
     onAdd: () -> Unit,
 ) {
     PageScreen(
-        header = { PageHeader("Attachments", onBack = onBack) },
+        header = { PageHeader(AttachmentCopy.TITLE, onBack = onBack) },
         bottom = {
             PrimaryButton("Add attachment", onAdd, enabled = !busy && attachments.size < 5)
         },
@@ -128,8 +128,8 @@ internal fun AttachmentListScreen(
             Column {
                 BodyText(attachment.filename)
                 MetaText(AttachmentCopy.sizeLabel(attachment.sizeBytes))
-                TextAction("Save file", { onSave(attachment) }, enabled = !busy)
-                TextAction("Remove", { onRemove(attachment) }, enabled = !busy, destructive = true)
+                TextAction(AttachmentCopy.SAVE_FILE, { onSave(attachment) }, enabled = !busy)
+                TextAction(Copy.REMOVE, { onRemove(attachment) }, enabled = !busy, destructive = true)
                 HorizontalDivider(color = SesameTheme.colors.borderSoft)
             }
         }

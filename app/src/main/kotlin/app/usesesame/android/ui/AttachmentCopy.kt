@@ -21,6 +21,8 @@ fun attachmentProblem(error: Throwable, fallback: VaultErrorKind = VaultErrorKin
 }
 
 object AttachmentCopy {
+    const val TITLE = "Attachments"
+    const val SAVE_FILE = "Save file"
     const val EMPTY_LIST = "This document has no attachments."
     const val LIMITS = "Up to 5 files, 5 MiB each."
     const val LIMIT_REACHED =
