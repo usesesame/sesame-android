@@ -67,6 +67,8 @@ import app.usesesame.android.ui.PasswordScreen
 import app.usesesame.android.ui.PcLinkRoute
 import app.usesesame.android.ui.PcLinkViewModel
 import app.usesesame.android.ui.SettingsScreen
+import app.usesesame.android.ui.SyncRoute
+import app.usesesame.android.ui.SyncViewModel
 import app.usesesame.android.ui.SetupCheckingScreen
 import app.usesesame.android.ui.SetupRoute
 import app.usesesame.android.ui.SetupViewModel
@@ -380,7 +382,13 @@ private fun UnlockedRoot(
     val sessions = app.sessions
     var appSettingsOpen by remember { mutableStateOf(false) }
     var pcLinkOpen by rememberSaveable { mutableStateOf(false) }
+    var syncOpen by remember { mutableStateOf(false) }
     var removeVaultOpen by remember { mutableStateOf(false) }
+    val sync: SyncViewModel = viewModel(
+        factory = viewModelFactory {
+            initializer { SyncViewModel(app.sync, app.sessions, HandlerSearchScheduler()) }
+        },
+    )
     val removeVault: RemoveVaultViewModel = viewModel(
         factory = viewModelFactory {
             initializer {
@@ -391,6 +399,7 @@ private fun UnlockedRoot(
         },
     )
     LaunchedEffect(pcLink) { pcLink.open() }
+    LaunchedEffect(sync) { sync.open() }
     if (appSettingsOpen) {
         AppSettingsRoute { appSettingsOpen = false }
         return
@@ -464,6 +473,10 @@ private fun UnlockedRoot(
         PcLinkRoute(pcLink, { pcLinkOpen = false }, firstImport = false)
         return
     }
+    if (syncOpen) {
+        SyncRoute(sync, { syncOpen = false })
+        return
+    }
     if (removeVaultOpen) {
         RemoveVaultRoute(
             model = removeVault,
@@ -482,6 +495,7 @@ private fun UnlockedRoot(
         navigation.reset()
         healthOpen = false
         pcLinkOpen = false
+        syncOpen = false
         onSelect(it)
     }
     when (screen) {
@@ -535,6 +549,8 @@ private fun UnlockedRoot(
                         onOpenBackups = { onSetBackupsOpen(true) },
                         onOpenPcLink = { pcLinkOpen = true },
                         pcLinkDetail = pcLink.summary,
+                        onOpenSync = { syncOpen = true },
+                        syncDetail = sync.summary,
                         onOpenAppSettings = { appSettingsOpen = true },
                         onRemoveVault = {
                             removeVault.open()

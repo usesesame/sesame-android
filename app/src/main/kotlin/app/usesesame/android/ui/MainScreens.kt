@@ -374,6 +374,8 @@ fun SettingsScreen(
     onOpenBackups: () -> Unit = {},
     onOpenPcLink: () -> Unit = {},
     pcLinkDetail: String? = null,
+    onOpenSync: () -> Unit = {},
+    syncDetail: String? = null,
     onOpenAppSettings: () -> Unit = {},
     onRemoveVault: () -> Unit = {},
 ) {
@@ -397,6 +399,7 @@ fun SettingsScreen(
                 NavigationRow(ImportCopy.OPEN_ACTION, onOpenImport)
                 NavigationRow(BackupCopy.OPEN_ACTION, onOpenBackups)
                 NavigationRow(PcLinkCopy.SETTINGS_ENTRY, onOpenPcLink, detail = pcLinkDetail)
+                NavigationRow(SyncCopy.SETTINGS_ENTRY, onOpenSync, detail = syncDetail)
                 TextAction(
                     RemoveVaultCopy.TITLE,
                     onRemoveVault,
