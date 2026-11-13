@@ -1142,3 +1142,231 @@ fun DetailWide() = PreviewGallery(PreviewScreen.DetailLogin, dark = false, fontS
 @Preview(name = "Detail large wide", widthDp = 900, heightDp = 640, fontScale = 2f)
 @Composable
 fun DetailLargeWide() = PreviewGallery(PreviewScreen.DetailLogin, dark = false, fontScale = 2f)
+
+@Preview
+@Composable
+fun SyncLoadingLight() {
+    PreviewGallery(PreviewScreen.SyncLoading, dark = false, fontScale = 1f)
+}
+
+@Preview
+@Composable
+fun SyncLoadingDark() {
+    PreviewGallery(PreviewScreen.SyncLoading, dark = true, fontScale = 1f)
+}
+
+@Preview
+@Composable
+fun SyncNotLinkedLight() {
+    PreviewGallery(PreviewScreen.SyncNotLinked, dark = false, fontScale = 1f)
+}
+
+@Preview
+@Composable
+fun SyncNotLinkedDark() {
+    PreviewGallery(PreviewScreen.SyncNotLinked, dark = true, fontScale = 1f)
+}
+
+@Preview
+@Composable
+fun SyncSelfHostedLight() {
+    PreviewGallery(PreviewScreen.SyncSelfHosted, dark = false, fontScale = 1f)
+}
+
+@Preview
+@Composable
+fun SyncSelfHostedDark() {
+    PreviewGallery(PreviewScreen.SyncSelfHosted, dark = true, fontScale = 1f)
+}
+
+@Preview
+@Composable
+fun SyncLinkedLight() {
+    PreviewGallery(PreviewScreen.SyncLinked, dark = false, fontScale = 1f)
+}
+
+@Preview
+@Composable
+fun SyncLinkedDark() {
+    PreviewGallery(PreviewScreen.SyncLinked, dark = true, fontScale = 1f)
+}
+
+@Preview
+@Composable
+fun SyncWaitingLight() {
+    PreviewGallery(PreviewScreen.SyncWaiting, dark = false, fontScale = 1f)
+}
+
+@Preview
+@Composable
+fun SyncWaitingDark() {
+    PreviewGallery(PreviewScreen.SyncWaiting, dark = true, fontScale = 1f)
+}
+
+@Preview
+@Composable
+fun SyncJoinedLight() {
+    PreviewGallery(PreviewScreen.SyncJoined, dark = false, fontScale = 1f)
+}
+
+@Preview
+@Composable
+fun SyncJoinedDark() {
+    PreviewGallery(PreviewScreen.SyncJoined, dark = true, fontScale = 1f)
+}
+
+@Preview
+@Composable
+fun SyncConflictLight() {
+    PreviewGallery(PreviewScreen.SyncConflict, dark = false, fontScale = 1f)
+}
+
+@Preview
+@Composable
+fun SyncConflictDark() {
+    PreviewGallery(PreviewScreen.SyncConflict, dark = true, fontScale = 1f)
+}
+
+@Preview
+@Composable
+fun SyncNeedsKeyLight() {
+    PreviewGallery(PreviewScreen.SyncNeedsKey, dark = false, fontScale = 1f)
+}
+
+@Preview
+@Composable
+fun SyncNeedsKeyDark() {
+    PreviewGallery(PreviewScreen.SyncNeedsKey, dark = true, fontScale = 1f)
+}
+
+@Preview
+@Composable
+fun SyncKitLight() {
+    PreviewGallery(PreviewScreen.SyncKit, dark = false, fontScale = 1f)
+}
+
+@Preview
+@Composable
+fun SyncKitDark() {
+    PreviewGallery(PreviewScreen.SyncKit, dark = true, fontScale = 1f)
+}
+
+@Preview
+@Composable
+fun SyncBackupsLight() {
+    PreviewGallery(PreviewScreen.SyncBackups, dark = false, fontScale = 1f)
+}
+
+@Preview
+@Composable
+fun SyncBackupsDark() {
+    PreviewGallery(PreviewScreen.SyncBackups, dark = true, fontScale = 1f)
+}
+
+@Preview
+@Composable
+fun SyncRestoreLight() {
+    PreviewGallery(PreviewScreen.SyncRestore, dark = false, fontScale = 1f)
+}
+
+@Preview
+@Composable
+fun SyncRestoreDark() {
+    PreviewGallery(PreviewScreen.SyncRestore, dark = true, fontScale = 1f)
+}
+
+@Preview
+@Composable
+fun SyncLeaveLight() {
+    PreviewGallery(PreviewScreen.SyncLeave, dark = false, fontScale = 1f)
+}
+
+@Preview
+@Composable
+fun SyncLeaveDark() {
+    PreviewGallery(PreviewScreen.SyncLeave, dark = true, fontScale = 1f)
+}
+
+@Preview
+@Composable
+fun SyncUnlinkLight() {
+    PreviewGallery(PreviewScreen.SyncUnlink, dark = false, fontScale = 1f)
+}
+
+@Preview
+@Composable
+fun SyncUnlinkDark() {
+    PreviewGallery(PreviewScreen.SyncUnlink, dark = true, fontScale = 1f)
+}
+
+@Preview
+@Composable
+fun SyncIdentityLostLight() {
+    PreviewGallery(PreviewScreen.SyncIdentityLost, dark = false, fontScale = 1f)
+}
+
+@Preview
+@Composable
+fun SyncIdentityLostDark() {
+    PreviewGallery(PreviewScreen.SyncIdentityLost, dark = true, fontScale = 1f)
+}
+
+@Preview
+@Composable
+fun SyncRemovedLight() {
+    PreviewGallery(PreviewScreen.SyncRemoved, dark = false, fontScale = 1f)
+}
+
+@Preview
+@Composable
+fun SyncRemovedDark() {
+    PreviewGallery(PreviewScreen.SyncRemoved, dark = true, fontScale = 1f)
+}
+
+@Preview
+@Composable
+fun SyncIncompatibleLight() {
+    PreviewGallery(PreviewScreen.SyncIncompatible, dark = false, fontScale = 1f)
+}
+
+@Preview
+@Composable
+fun SyncIncompatibleDark() {
+    PreviewGallery(PreviewScreen.SyncIncompatible, dark = true, fontScale = 1f)
+}
+
+@Preview
+@Composable
+fun SyncOfflineLight() {
+    PreviewGallery(PreviewScreen.SyncOffline, dark = false, fontScale = 1f)
+}
+
+@Preview
+@Composable
+fun SyncOfflineDark() {
+    PreviewGallery(PreviewScreen.SyncOffline, dark = true, fontScale = 1f)
+}
+
+@Preview
+@Composable
+fun SyncServerRefusedLight() {
+    PreviewGallery(PreviewScreen.SyncServerRefused, dark = false, fontScale = 1f)
+}
+
+@Preview
+@Composable
+fun SyncServerRefusedDark() {
+    PreviewGallery(PreviewScreen.SyncServerRefused, dark = true, fontScale = 1f)
+}
+
+@Preview
+@Composable
+fun SyncForkLight() {
+    PreviewGallery(PreviewScreen.SyncFork, dark = false, fontScale = 1f)
+}
+
+@Preview
+@Composable
+fun SyncForkDark() {
+    PreviewGallery(PreviewScreen.SyncFork, dark = true, fontScale = 1f)
+}

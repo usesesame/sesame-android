@@ -1,0 +1,124 @@
+package app.usesesame.android.ui
+
+import app.usesesame.android.sync.SyncErrorKind
+import app.usesesame.android.sync.SyncException
+import app.usesesame.android.sync.toSyncErrorKind
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import uniffi.sesame_mobile.SyncConflictBackup
+import uniffi.sesame_mobile.SyncConflictSide
+import java.time.ZoneOffset
+import java.util.Locale
+
+class SyncCopyTest {
+    private fun plain(text: String) {
+        assertTrue(text, text.endsWith("."))
+        withoutForbiddenPunctuation(text)
+    }
+
+    private fun withoutForbiddenPunctuation(text: String) {
+        assertTrue(text, text.isNotBlank())
+        assertFalse(text, text.contains("!"))
+        assertFalse(text, text.contains("\u2014") || text.contains("\u2013"))
+        assertFalse(text, text.contains("(") || text.contains(")"))
+    }
+
+    @Test
+    fun everySyncErrorHasAPlainSentence() {
+        SyncErrorKind.entries.forEach { kind ->
+            plain(SyncCopy.errorMessage(SyncException(kind)))
+        }
+    }
+
+    @Test
+    fun everyProblemStateHasPlainCopyAndAnAction() {
+        SyncProblemKind.entries.forEach { kind ->
+            withoutForbiddenPunctuation(SyncCopy.problemTitle(kind))
+            plain(SyncCopy.problemBody(kind))
+            withoutForbiddenPunctuation(SyncCopy.problemAction(kind))
+        }
+    }
+
+    @Test
+    fun theLastCheckIsNeverCalledSyncedOrUpToDate() {
+        val never = SyncCopy.lastCheck(null)
+        assertTrue(never.contains("has not completed"))
+        assertFalse(never.contains("Synced", ignoreCase = true))
+        assertFalse(never.contains("Up to date", ignoreCase = true))
+
+        val at = SyncCopy.lastCheck(1_793_880_000UL, ZoneOffset.UTC, Locale.US)
+        assertTrue(at.isNotEmpty())
+        assertFalse(at.contains("Synced", ignoreCase = true))
+        assertFalse(at.contains("Up to date", ignoreCase = true))
+    }
+
+    @Test
+    fun peerConfirmationAndDeviceCountNeverGuess() {
+        assertEquals(SyncCopy.PEER_UNKNOWN, SyncCopy.peerConfirmed(null))
+        assertEquals(SyncCopy.DEVICES_UNKNOWN, SyncCopy.deviceCount(0))
+        assertEquals("1 device", SyncCopy.deviceCount(1))
+        assertEquals("3 devices", SyncCopy.deviceCount(3))
+        assertEquals("1 entry", SyncCopy.entries(1UL))
+        assertEquals("4 entries", SyncCopy.entries(4UL))
+    }
+
+    @Test
+    fun fingerprintsAreGroupedForComparisonWithoutChangingTheValue() {
+        val grouped = SyncCopy.groupFingerprint("9f393513565e92a03b73bcc4c89d3be9014ad28c8dc023911089ca8f3e319c32")
+        assertEquals(79, grouped.length)
+        assertEquals(16, grouped.split(" ").size)
+        assertEquals(grouped, SyncCopy.groupFingerprint(grouped))
+    }
+
+    @Test
+    fun conflictSidesShowRevisionEntriesAndTime() {
+        val side = SyncConflictSide("Work desktop", 11UL, "2026-11-13T09:20:00Z", 23UL)
+        val text = SyncCopy.conflictSide(side, ZoneOffset.UTC, Locale.US)
+        assertTrue(text.startsWith("Work desktop"))
+        assertTrue(text.contains("revision 11"))
+        assertTrue(text.contains("23 entries"))
+        assertTrue(text.contains("Changed"))
+        plain(text)
+    }
+
+    @Test
+    fun aConflictSideWithoutATimeDoesNotLeaveAnEmptyClaim() {
+        val side = SyncConflictSide("This device", 7UL, "", 4UL)
+        val text = SyncCopy.conflictSide(side, ZoneOffset.UTC, Locale.US)
+        assertFalse(text.contains("Changed"))
+        assertEquals("This device at revision 7 with 4 entries.", text)
+    }
+
+    @Test
+    fun conflictBackupsAreNamedBySide() {
+        val thisPhone = SyncConflictBackup("a.sesame", "this-device", 7UL, 4UL, "1793880000")
+        val other = SyncConflictBackup("b.sesame", "other-device", 6UL, 3UL, "1793870000")
+        assertEquals("This phone's copy", SyncCopy.backupTitle(thisPhone))
+        assertEquals("Other device's copy", SyncCopy.backupTitle(other))
+        assertTrue(SyncCopy.backupDetail(thisPhone, ZoneOffset.UTC, Locale.US).contains("4 entries"))
+    }
+
+    @Test
+    fun everyScreenTitleIsPlain() {
+        listOf(
+            SyncCopy.TITLE,
+            SyncCopy.LINKED_TITLE,
+            SyncCopy.WAITING_TITLE,
+            SyncCopy.CONFLICT_TITLE,
+            SyncCopy.KEY_TITLE,
+            SyncCopy.KIT_TITLE,
+            SyncCopy.BACKUPS_TITLE,
+            SyncCopy.LEAVE_TITLE,
+            SyncCopy.UNLINK_TITLE,
+        ).forEach(::withoutForbiddenPunctuation)
+    }
+
+    @Test
+    fun aCorrectableCodeErrorIsNotReportedAsAnInternalFailure() {
+        val error = SyncException(SyncErrorKind.InvalidInput)
+        assertEquals(SyncCopy.JOIN_CODE_WRONG, SyncCopy.joinError(error))
+        assertEquals(SyncErrorKind.InvalidInput, error.toSyncErrorKind())
+    }
+}

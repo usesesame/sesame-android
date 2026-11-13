@@ -1,0 +1,385 @@
+package app.usesesame.android.ui
+
+import app.usesesame.android.session.ManualScheduler
+import app.usesesame.android.session.NoIdleScheduler
+import app.usesesame.android.session.SessionHolder
+import app.usesesame.android.sync.FINGERPRINT
+import app.usesesame.android.sync.FakeSyncGateway
+import app.usesesame.android.sync.SyncAuthority
+import app.usesesame.android.sync.SyncController
+import app.usesesame.android.sync.status
+import app.usesesame.android.vault.FakeVaultEngine
+import org.junit.Assert.assertArrayEquals
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import uniffi.sesame_mobile.SyncConflictChoice
+import uniffi.sesame_mobile.SyncConnectionStatus
+import uniffi.sesame_mobile.SyncLocalStatus
+import uniffi.sesame_mobile.SyncOutcome
+
+class SyncViewModelTest {
+    private lateinit var engine: FakeVaultEngine
+    private lateinit var sessions: SessionHolder
+    private lateinit var gateway: FakeSyncGateway
+    private lateinit var controller: SyncController
+    private lateinit var controllerScheduler: ManualScheduler
+    private lateinit var uiScheduler: ManualScheduler
+    private lateinit var model: SyncViewModel
+
+    @Before
+    fun setUp() {
+        engine = FakeVaultEngine()
+        sessions = SessionHolder(engine, { 1_000L }, NoIdleScheduler())
+        gateway = FakeSyncGateway()
+        controllerScheduler = ManualScheduler()
+        controller = SyncController(
+            gateway = gateway,
+            sessions = sessions,
+            controllerScheduler,
+            SyncAuthority { sessions.currentEpoch() },
+            wallClock = { 1_793_880_000_000L },
+        )
+        uiScheduler = ManualScheduler()
+        model = SyncViewModel(controller, sessions, uiScheduler)
+    }
+
+    private fun unlock() {
+        sessions.unlock("/vault/vault.sesame", engine.correctPassword.copyOf())
+    }
+
+    private fun joinedLocal() {
+        gateway.local = SyncLocalStatus(enrolled = true, joined = true, identityPresent = true)
+        gateway.connection = SyncConnectionStatus(
+            connected = true,
+            state = "connected",
+            deviceName = "Android phone",
+            expiresAt = null,
+            serverAddress = null,
+            serverName = null,
+            serverFingerprint = null,
+            syncAvailable = true,
+        )
+    }
+
+    private fun linkedNotJoinedLocal() {
+        gateway.local = SyncLocalStatus(enrolled = true, joined = false, identityPresent = false)
+        gateway.connection = SyncConnectionStatus(
+            connected = true,
+            state = "connected",
+            deviceName = "Android phone",
+            expiresAt = null,
+            serverAddress = null,
+            serverName = null,
+            serverFingerprint = null,
+            syncAvailable = true,
+        )
+    }
+
+    private fun open() {
+        model.open()
+        controllerScheduler.settle()
+    }
+
+    private fun settle() {
+        controllerScheduler.settle()
+        uiScheduler.settle()
+    }
+
+    private fun openedJoined() {
+        unlock()
+        joinedLocal()
+        open()
+        assertTrue(model.stage is SyncStage.Joined)
+    }
+
+    @Test
+    fun noAccountOpensTheServerChoice() {
+        open()
+        assertTrue(model.stage is SyncStage.NotLinked)
+        assertEquals(SyncCopy.SUMMARY_NOT_LINKED, model.summary)
+    }
+
+    @Test
+    fun aLinkedAccountOpensThePairingForm() {
+        linkedNotJoinedLocal()
+        open()
+        assertTrue(model.stage is SyncStage.LinkedNotJoined)
+        assertEquals(SyncCopy.SUMMARY_LINKED, model.summary)
+    }
+
+    @Test
+    fun linkingTheSesameAccountMovesToThePairingForm() {
+        gateway.local = SyncLocalStatus(enrolled = false, joined = false, identityPresent = false)
+        open()
+        gateway.local = SyncLocalStatus(enrolled = true, joined = false, identityPresent = true)
+        val code = "fictional-website-code".toByteArray()
+        model.linkOfficial(code)
+        settle()
+        assertTrue(model.stage is SyncStage.LinkedNotJoined)
+        assertTrue(code.all { it == 0.toByte() })
+    }
+
+    @Test
+    fun aSelfHostedServerShowsItsNameAndFingerprintBeforeLinking() {
+        open()
+        model.selectServer(SyncServerChoice.SelfHosted)
+        model.inspectServer("https://sync.example.test")
+        settle()
+        val stage = model.stage as SyncStage.NotLinked
+        assertEquals("Example Sync", stage.inspection?.name)
+        assertEquals(SyncCopy.groupFingerprint(FINGERPRINT), SyncCopy.groupFingerprint(stage.inspection!!.fingerprint))
+    }
+
+    @Test
+    fun aSelfHostedLinkUsesTheAddressThatWasChecked() {
+        open()
+        model.selectServer(SyncServerChoice.SelfHosted)
+        model.inspectServer("https://sync.example.test")
+        settle()
+        gateway.local = SyncLocalStatus(enrolled = true, joined = false, identityPresent = false)
+        model.linkCustomServer("fictional-website-code".toByteArray())
+        settle()
+        assertEquals("https://sync.example.test", gateway.lastCustomInput)
+        assertTrue(model.stage is SyncStage.LinkedNotJoined)
+    }
+
+    @Test
+    fun aLostIdentityOnOpenShowsTheResetScreen() {
+        unlock()
+        gateway.local = SyncLocalStatus(enrolled = true, joined = true, identityPresent = false)
+        open()
+        assertEquals(SyncProblemKind.IdentityLost, (model.stage as SyncStage.Problem).kind)
+        assertEquals(SyncCopy.SUMMARY_ATTENTION, model.summary)
+    }
+
+    @Test
+    fun aSelfHostedLinkKeepsACodeThatCameWithTheAddress() {
+        open()
+        model.selectServer(SyncServerChoice.SelfHosted)
+        model.inspectServer("https://sync.example.test/link#code=fictional-code")
+        settle()
+        gateway.local = SyncLocalStatus(enrolled = true, joined = false, identityPresent = false)
+        model.linkCustomServer(ByteArray(0))
+        settle()
+        assertEquals("https://sync.example.test/link#code=fictional-code", gateway.lastCustomInput)
+    }
+
+    @Test
+    fun joiningShowsTheNewKitThenTheJoinedScreen() {
+        unlock()
+        linkedNotJoinedLocal()
+        open()
+        val code = "ABCDEFGHJK".toByteArray()
+        val password = "fictional-otter-meadow-42".toByteArray()
+        model.join(code, password)
+        settle()
+        val kit = model.stage as SyncStage.ShowKit
+        assertEquals(SyncKitKind.Joined, kit.kind)
+        assertArrayEquals("ABCDE-FGHJK-LMNPQ-RSTUV-WXYZ2".toByteArray(), kit.kit)
+        assertTrue(code.all { it == 0.toByte() })
+        assertTrue(password.all { it == 0.toByte() })
+
+        joinedLocal()
+        model.continueAfterKit()
+        settle()
+        assertTrue(model.stage is SyncStage.Joined)
+    }
+
+    @Test
+    fun reopeningTheScreenKeepsAnUnsavedKit() {
+        unlock()
+        linkedNotJoinedLocal()
+        open()
+        model.join("ABCDEFGHJK".toByteArray(), "fictional-otter-meadow-42".toByteArray())
+        settle()
+        val before = model.stage as SyncStage.ShowKit
+
+        model.open()
+        settle()
+        val after = model.stage as SyncStage.ShowKit
+        assertArrayEquals(before.kit, after.kit)
+    }
+
+    @Test
+    fun aJoinFailureStaysOnThePairingForm() {
+        unlock()
+        linkedNotJoinedLocal()
+        open()
+        gateway.joinFailure = uniffi.sesame_mobile.SyncFailure.InvalidInput()
+        model.join("ABCDEFGHJK".toByteArray(), "fictional-otter-meadow-42".toByteArray())
+        settle()
+        val stage = model.stage as SyncStage.LinkedNotJoined
+        assertFalse(stage.waiting)
+        assertEquals(SyncCopy.JOIN_CODE_WRONG, stage.error)
+    }
+
+    @Test
+    fun cancellingAJoinReturnsToThePairingForm() {
+        unlock()
+        linkedNotJoinedLocal()
+        open()
+        model.join("ABCDEFGHJK".toByteArray(), "fictional-otter-meadow-42".toByteArray())
+        assertTrue((model.stage as SyncStage.LinkedNotJoined).waiting)
+        model.cancelJoin()
+        settle()
+        assertEquals(1, gateway.cancelJoinCalls)
+        assertFalse((model.stage as SyncStage.LinkedNotJoined).waiting)
+    }
+
+    @Test
+    fun aConflictShowsBothSidesAndKeepsTheChosenCopy() {
+        openedJoined()
+        gateway.runStatus = status(SyncOutcome.CONFLICT)
+        model.syncNow()
+        settle()
+        val conflict = model.stage as SyncStage.Conflict
+        assertEquals("This device", conflict.details?.thisDevice?.deviceLabel)
+        assertEquals("Work desktop", conflict.details?.otherDevice?.deviceLabel)
+
+        model.resolveConflict(SyncConflictChoice.OTHER_DEVICE)
+        settle()
+        assertEquals(SyncConflictChoice.OTHER_DEVICE, gateway.lastKeep)
+        val joined = model.stage as SyncStage.Joined
+        assertEquals(SyncCopy.KEPT_OTHER_DEVICE, joined.notice)
+    }
+
+    @Test
+    fun aNeededKeyAsksForThePasswordAndShowsTheReplacementKit() {
+        openedJoined()
+        gateway.runStatus = status(SyncOutcome.NEEDS_NEW_KEY)
+        model.syncNow()
+        settle()
+        assertTrue(model.stage is SyncStage.NeedsNewKey)
+
+        val password = "fictional-otter-meadow-42".toByteArray()
+        model.takeNewKey(password)
+        settle()
+        val kit = model.stage as SyncStage.ShowKit
+        assertEquals(SyncKitKind.NewKey, kit.kind)
+        assertEquals("HJKLM-NPQRS-TUVWX-YZ234-56789", String(kit.kit, Charsets.UTF_8))
+        assertTrue(password.all { it == 0.toByte() })
+    }
+
+    @Test
+    fun aWrongKeyPasswordStaysOnThePasswordForm() {
+        openedJoined()
+        gateway.runStatus = status(SyncOutcome.NEEDS_NEW_KEY)
+        model.syncNow()
+        settle()
+        gateway.takeKeyFailure = uniffi.sesame_mobile.SyncFailure.InvalidInput()
+        model.takeNewKey("fictional".toByteArray())
+        settle()
+        val stage = model.stage as SyncStage.NeedsNewKey
+        assertEquals(SyncCopy.PASSWORD_WRONG, stage.passwordError)
+    }
+
+    @Test
+    fun eachProblemOutcomeShowsTheMatchingScreen() {
+        val expected = mapOf(
+            SyncOutcome.IDENTITY_LOST to SyncProblemKind.IdentityLost,
+            SyncOutcome.LEFT_OR_REMOVED to SyncProblemKind.Removed,
+            SyncOutcome.INCOMPATIBLE_VERSION to SyncProblemKind.Incompatible,
+            SyncOutcome.OFFLINE to SyncProblemKind.Offline,
+            SyncOutcome.SERVER_REFUSED to SyncProblemKind.ServerRefused,
+            SyncOutcome.FORK_ALARM to SyncProblemKind.Fork,
+        )
+        expected.forEach { (outcome, kind) ->
+            setUp()
+            openedJoined()
+            gateway.runStatus = status(outcome)
+            model.syncNow()
+            settle()
+            assertEquals(outcome.name, kind, (model.stage as SyncStage.Problem).kind)
+            model.release()
+        }
+    }
+
+    @Test
+    fun conflictBackupsCanBeListedAndRestoredWithAConfirmation() {
+        openedJoined()
+        model.openBackups()
+        settle()
+        val backups = model.stage as SyncStage.Backups
+        assertEquals(1, backups.backups?.size)
+
+        model.requestRestore(backups.backups!!.first())
+        assertTrue((model.stage as SyncStage.Backups).confirming != null)
+        model.confirmRestore()
+        settle()
+        assertEquals("this-device.sesame", gateway.lastRestoredName)
+        val joined = model.stage as SyncStage.Joined
+        assertEquals(SyncCopy.RESTORED, joined.notice)
+    }
+
+    @Test
+    fun retryingAProblemRunsAnotherCheck() {
+        openedJoined()
+        gateway.runStatus = status(SyncOutcome.OFFLINE)
+        model.syncNow()
+        settle()
+        assertTrue(model.stage is SyncStage.Problem)
+
+        gateway.runStatus = status(SyncOutcome.UP_TO_DATE)
+        model.retry()
+        settle()
+        assertEquals(2, gateway.syncCalls)
+        assertTrue(model.stage is SyncStage.Joined)
+    }
+
+    @Test
+    fun leavingNeedsThePasswordAndReturnsToTheLinkedScreen() {
+        openedJoined()
+        model.requestLeave()
+        assertTrue(model.stage is SyncStage.Leave)
+        linkedNotJoinedLocal()
+        model.leave("fictional-otter-meadow-42".toByteArray())
+        settle()
+        assertTrue(model.stage is SyncStage.LinkedNotJoined)
+        assertEquals(1, gateway.leaveCalls)
+    }
+
+    @Test
+    fun unlinkingConfirmsAndReturnsToTheServerChoice() {
+        openedJoined()
+        model.requestUnlink()
+        assertTrue(model.stage is SyncStage.Unlink)
+        gateway.local = SyncLocalStatus(enrolled = false, joined = false, identityPresent = false)
+        model.unlink()
+        settle()
+        assertTrue(model.stage is SyncStage.NotLinked)
+        assertEquals(1, gateway.unlinkCalls)
+    }
+
+    @Test
+    fun lockingClearsTheScreenAndRefusesALateResult() {
+        openedJoined()
+        gateway.syncGate = { sessions.lock() }
+        model.syncNow()
+        controllerScheduler.runBackground()
+        assertEquals(SyncStage.Loading, model.stage)
+        settle()
+        assertEquals(SyncStage.Loading, model.stage)
+    }
+
+    @Test
+    fun theSettingsSummaryNeverClaimsTheVaultIsUpToDate() {
+        openedJoined()
+        assertEquals(SyncCopy.SUMMARY_JOINED, model.summary)
+        assertFalse(model.summary.contains("Synced", ignoreCase = true))
+        assertFalse(model.summary.contains("Up to date", ignoreCase = true))
+    }
+
+    @Test
+    fun aFreshSyncCheckUpdatesTheJoinedDetails() {
+        openedJoined()
+        gateway.runStatus = status(SyncOutcome.PULLED, revision = 12UL, deviceCount = 4u)
+        model.syncNow()
+        settle()
+        val stage = model.stage as SyncStage.Joined
+        assertEquals(12UL, stage.run?.revision)
+        assertEquals(4, stage.run?.deviceCount)
+    }
+}

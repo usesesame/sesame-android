@@ -1,6 +1,8 @@
 package app.usesesame.android.session
 
 import app.usesesame.android.vault.FakeVaultEngine
+import app.usesesame.android.vault.ItemDraft
+import app.usesesame.android.vault.ItemKind
 import app.usesesame.android.vault.VaultErrorKind
 import app.usesesame.android.vault.VaultException
 import java.util.concurrent.CountDownLatch
@@ -420,5 +422,54 @@ class SessionHolderTest {
         assertLocked { holder.adopt(created.session, started) }
         assertFalse(holder.isUnlocked())
         assertTrue(engine.createdSessions.single().closed)
+    }
+
+    @Test
+    fun aBorrowedSessionIsNotReturnedAfterALock() {
+        unlock()
+        val epoch = holder.currentEpoch()
+        assertNotNull(holder.sessionAtEpoch(epoch))
+        holder.lock()
+        assertLocked { holder.sessionAtEpoch(epoch) }
+    }
+
+    @Test
+    fun anUnlockListenerRunsOnlyAfterTheSessionIsInstalled() {
+        var unlocks = 0
+        holder.addUnlockListener {
+            unlocks += 1
+            holder.withSession { }
+        }
+        unlock()
+        assertEquals(1, unlocks)
+        holder.lock()
+        assertEquals(1, unlocks)
+        unlock()
+        assertEquals(2, unlocks)
+    }
+
+    @Test
+    fun aSuccessfulWriteNotifiesTheListenerOnce() {
+        var writes = 0
+        val writing = SessionHolder(engine, { now }, scheduler, onVaultWrite = { writes += 1 })
+        writing.unlock("/vault/vault.sesame", "correct horse".toByteArray())
+        writing.withSession {
+            it.items(null)
+            assertEquals(0, writes)
+            it.saveItem(
+                ItemDraft(
+                    id = null,
+                    kind = ItemKind.Login,
+                    expectedRevision = null,
+                    title = "Example login",
+                    folderId = null,
+                    tags = emptyList(),
+                    fields = emptyList(),
+                    secrets = emptyList(),
+                    totp = null,
+                ),
+            )
+        }
+        assertEquals(1, writes)
     }
 }

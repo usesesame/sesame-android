@@ -11,6 +11,9 @@ import app.usesesame.android.autofill.FillRefusal
 import app.usesesame.android.autofill.RefusalReason
 import app.usesesame.android.generator.PassphraseOptions
 import app.usesesame.android.generator.PasswordOptions
+import app.usesesame.android.sync.SyncBlocker
+import app.usesesame.android.sync.SyncOverview
+import app.usesesame.android.sync.SyncRunSummary
 import app.usesesame.android.theme.SesameTheme
 import app.usesesame.android.vault.BackupInspection
 import app.usesesame.android.vault.BackupStatus
@@ -42,6 +45,11 @@ import app.usesesame.android.vault.ItemSummary
 import app.usesesame.android.vault.LoginSummary
 import app.usesesame.android.vault.PolicyRule
 import app.usesesame.android.vault.VaultErrorKind
+import uniffi.sesame_mobile.SyncConflictBackup
+import uniffi.sesame_mobile.SyncConflictDetails
+import uniffi.sesame_mobile.SyncConflictSide
+import uniffi.sesame_mobile.SyncInspection
+import uniffi.sesame_mobile.SyncOutcome
 
 enum class PreviewScreen {
     ImportIntro,
@@ -108,6 +116,25 @@ enum class PreviewScreen {
     EditorSshNew,
     EditorCustomNew,
     EditorDiscard,
+    SyncLoading,
+    SyncNotLinked,
+    SyncSelfHosted,
+    SyncLinked,
+    SyncWaiting,
+    SyncJoined,
+    SyncConflict,
+    SyncNeedsKey,
+    SyncKit,
+    SyncBackups,
+    SyncRestore,
+    SyncLeave,
+    SyncUnlink,
+    SyncIdentityLost,
+    SyncRemoved,
+    SyncIncompatible,
+    SyncOffline,
+    SyncServerRefused,
+    SyncFork,
 }
 
 private val previewFormats = listOf(
@@ -649,7 +676,12 @@ fun PreviewGallery(screen: PreviewScreen, dark: Boolean = false, fontScale: Floa
                     onSecondary = {},
                 )
                 PreviewScreen.Settings -> PreviewFrame(Destination.Settings) {
-                    SettingsScreen(autofillSelected = false, onLock = {}, onOpenAutofillSettings = {})
+                    SettingsScreen(
+                        autofillSelected = false,
+                        onLock = {},
+                        onOpenAutofillSettings = {},
+                        syncDetail = SyncCopy.SUMMARY_JOINED,
+                    )
                 }
                 PreviewScreen.Health -> PreviewFrame(Destination.Settings) {
                     HealthScreen(
@@ -863,9 +895,161 @@ fun PreviewGallery(screen: PreviewScreen, dark: Boolean = false, fontScale: Floa
                 PreviewScreen.EditorSshNew -> PreviewEditor(::newSshEditor)
                 PreviewScreen.EditorCustomNew -> PreviewEditor(::newCustomEditor)
                 PreviewScreen.EditorDiscard -> PreviewEditor(::discardingEditor)
+                PreviewScreen.SyncLoading,
+                PreviewScreen.SyncNotLinked,
+                PreviewScreen.SyncSelfHosted,
+                PreviewScreen.SyncLinked,
+                PreviewScreen.SyncWaiting,
+                PreviewScreen.SyncJoined,
+                PreviewScreen.SyncConflict,
+                PreviewScreen.SyncNeedsKey,
+                PreviewScreen.SyncKit,
+                PreviewScreen.SyncBackups,
+                PreviewScreen.SyncRestore,
+                PreviewScreen.SyncLeave,
+                PreviewScreen.SyncUnlink,
+                PreviewScreen.SyncIdentityLost,
+                PreviewScreen.SyncRemoved,
+                PreviewScreen.SyncIncompatible,
+                PreviewScreen.SyncOffline,
+                PreviewScreen.SyncServerRefused,
+                PreviewScreen.SyncFork,
+                -> SyncPreview(syncPreviewStage(screen))
             }
         }
     }
+}
+
+private val previewSyncOverview = SyncOverview(
+    configured = true,
+    joined = true,
+    identityPresent = true,
+    official = true,
+    serverAddress = null,
+    serverName = null,
+    serverFingerprint = null,
+    connectionState = "connected",
+    deviceName = "Android phone",
+    syncAvailable = true,
+    blocker = SyncBlocker.None,
+)
+
+private val previewSyncInspection = SyncInspection(
+    address = "https://sync.example.test",
+    name = "Example Sync",
+    version = "1.0.0",
+    fingerprint = "9f393513565e92a03b73bcc4c89d3be9014ad28c8dc023911089ca8f3e319c32",
+    fingerprintInLink = false,
+    codeInLink = false,
+    plainHttp = false,
+)
+
+private val previewSyncRun = SyncRunSummary(
+    outcome = SyncOutcome.UP_TO_DATE,
+    revision = 12UL,
+    deviceCount = 3,
+    lastConfirmedAt = 1_793_880_000UL,
+    peerConfirmedAt = 1_793_870_000UL,
+)
+
+private val previewSyncConflict = SyncConflictDetails(
+    thisDevice = SyncConflictSide("This device", 12UL, "2026-11-13T09:30:00Z", 24UL),
+    otherDevice = SyncConflictSide("Work desktop", 11UL, "2026-11-13T09:20:00Z", 23UL),
+)
+
+private val previewSyncBackups = listOf(
+    SyncConflictBackup(
+        "sync-conflict-this-device-12-1793880000.sesame",
+        "this-device",
+        12UL,
+        24UL,
+        "1793880000",
+    ),
+    SyncConflictBackup(
+        "sync-conflict-other-device-11-1793879000.sesame",
+        "other-device",
+        11UL,
+        23UL,
+        "1793879000",
+    ),
+)
+
+private fun syncPreviewStage(screen: PreviewScreen): SyncStage = when (screen) {
+    PreviewScreen.SyncLoading -> SyncStage.Loading
+    PreviewScreen.SyncNotLinked -> SyncStage.NotLinked()
+    PreviewScreen.SyncSelfHosted -> SyncStage.NotLinked(
+        choice = SyncServerChoice.SelfHosted,
+        inspection = previewSyncInspection,
+    )
+    PreviewScreen.SyncLinked -> SyncStage.LinkedNotJoined(previewSyncOverview.copy(joined = false))
+    PreviewScreen.SyncWaiting -> SyncStage.LinkedNotJoined(
+        previewSyncOverview.copy(joined = false),
+        waiting = true,
+    )
+    PreviewScreen.SyncJoined -> SyncStage.Joined(previewSyncOverview, previewSyncRun)
+    PreviewScreen.SyncConflict -> SyncStage.Conflict(previewSyncConflict)
+    PreviewScreen.SyncNeedsKey -> SyncStage.NeedsNewKey()
+    PreviewScreen.SyncKit -> SyncStage.ShowKit(previewKit, SyncKitKind.NewKey)
+    PreviewScreen.SyncBackups -> SyncStage.Backups(backups = previewSyncBackups)
+    PreviewScreen.SyncRestore -> SyncStage.Backups(
+        backups = previewSyncBackups,
+        confirming = previewSyncBackups.first(),
+    )
+    PreviewScreen.SyncLeave -> SyncStage.Leave()
+    PreviewScreen.SyncUnlink -> SyncStage.Unlink()
+    PreviewScreen.SyncIdentityLost -> SyncStage.Problem(SyncProblemKind.IdentityLost)
+    PreviewScreen.SyncRemoved -> SyncStage.Problem(SyncProblemKind.Removed)
+    PreviewScreen.SyncIncompatible -> SyncStage.Problem(SyncProblemKind.Incompatible)
+    PreviewScreen.SyncOffline -> SyncStage.Problem(SyncProblemKind.Offline)
+    PreviewScreen.SyncServerRefused -> SyncStage.Problem(SyncProblemKind.ServerRefused)
+    PreviewScreen.SyncFork -> SyncStage.Problem(SyncProblemKind.Fork)
+    else -> SyncStage.Loading
+}
+
+@Composable
+private fun SyncPreview(stage: SyncStage) {
+    val address = remember { TextFieldState("https://sync.example.test") }
+    val websiteCode = remember { PasswordInput("fictional-website-code") }
+    val pairingCode = remember { PasswordInput("ABCDEFGHJK") }
+    val joinPassword = remember { PasswordInput("fictional") }
+    val keyPassword = remember { PasswordInput("fictional") }
+    val leavePassword = remember { PasswordInput("fictional") }
+    SyncScreen(
+        ui = SyncUi(stage = stage, kitReadable = true, kitSaved = true),
+        actions = SyncActions(
+            onBack = {},
+            onSelectServer = { _ -> },
+            onCheckServer = {},
+            onLinkOfficial = {},
+            onLinkSelfHosted = {},
+            onJoin = {},
+            onCancelJoin = {},
+            onSyncNow = {},
+            onShowBackups = {},
+            onRequestLeave = {},
+            onRequestUnlink = {},
+            onRetry = {},
+            onReset = {},
+            onConfirmLeave = {},
+            onConfirmUnlink = {},
+            onTakeKey = {},
+            onToggleKitReadable = {},
+            onSaveKit = {},
+            onContinueKit = {},
+            onKeepThisPhone = {},
+            onKeepOtherDevice = {},
+            onReloadConflict = {},
+            onRestore = { _ -> },
+            onConfirmRestore = {},
+            onCancelRestore = {},
+        ),
+        address = address,
+        websiteCode = websiteCode,
+        pairingCode = pairingCode,
+        joinPassword = joinPassword,
+        keyPassword = keyPassword,
+        leavePassword = leavePassword,
+    )
 }
 
 @Composable
