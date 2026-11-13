@@ -74,10 +74,10 @@ fn verified_vault_id(
 }
 
 fn forget_local(inner: &Inner) -> bool {
-    let _ = remove_state(&inner.dir);
-    let _ = remove_identity(&inner.dir);
-    let _ = std::fs::remove_file(files::connection_path(&inner.dir));
-    inner.protector.delete_key().is_ok_and(|deleted| deleted)
+    let state_removed = remove_state(&inner.dir).is_ok();
+    let identity_removed = remove_identity(&inner.dir).is_ok();
+    let journal_removed = files::remove_journal(&inner.dir).is_ok();
+    state_removed && identity_removed && journal_removed
 }
 
 pub(crate) fn leave(
@@ -115,6 +115,18 @@ pub(crate) fn leave(
         }
         Err(_) => return Err(SyncFailure::ServerRefused),
     };
+    let current = refreshed
+        .update
+        .list
+        .member(&state.device_id)
+        .is_some_and(|member| member.removed_index == 0);
+    if refreshed.server.device_state != "approved" || !current {
+        let _ = forget_local(inner);
+        return Ok(true);
+    }
+    if refreshed.server.activated_epoch != refreshed.server.vault_epoch {
+        return Err(SyncFailure::ServerRefused);
+    }
     let list = &refreshed.update.list;
     let entry = remove_entry(&identity, list, &identity.device_id)
         .map_err(|_| SyncFailure::ServerRefused)?;

@@ -463,7 +463,7 @@ fn the_token_is_never_sent_before_the_capability_check_passes() {
 }
 
 #[test]
-fn leaving_removes_this_device_signs_a_rekey_and_deletes_local_sync_state() {
+fn leaving_removes_the_sync_identity_and_state_but_keeps_the_account_link() {
     let world = RoutineWorld::new();
     let payload = fixture_payload();
     world.lock().expect("world").add_payload(&payload);
@@ -478,16 +478,44 @@ fn leaving_removes_this_device_signs_a_rekey_and_deletes_local_sync_state() {
         local_digest(&session),
     );
     let before = session.vault_name().expect("name");
-    let key_deleted = service
+    let left = service
         .leave(Arc::clone(&session), PASSWORD.as_bytes().to_vec())
         .expect("left");
-    assert!(key_deleted);
+    assert!(left);
     assert_eq!(session.vault_name().expect("name"), before);
-    assert!(protector.deleted.load(std::sync::atomic::Ordering::SeqCst));
+    assert!(!protector.deleted.load(std::sync::atomic::Ordering::SeqCst));
     assert!(!files::state_path(&inner(&service).dir).exists());
     assert!(!files::identity_path(&inner(&service).dir).exists());
+    assert!(files::read_connection(inner(&service))
+        .expect("read")
+        .is_some());
     assert!(server
         .requests()
         .iter()
         .any(|request| request.endpoint() == "/v1/sync/devices/remove"));
+}
+
+#[test]
+fn unlinking_deletes_the_account_connection_and_the_protector_key() {
+    let world = RoutineWorld::new();
+    let payload = fixture_payload();
+    world.lock().expect("world").add_payload(&payload);
+    let (service, _server, protector) = routine(&world);
+    service
+        .link_official("a".repeat(32), "Android phone".to_string())
+        .expect("linked");
+    let (session, _directory) = local_session();
+    install_state(
+        &service,
+        &world.lock().expect("world"),
+        local_digest(&session),
+    );
+    let revoked = service.unlink().expect("unlinked");
+    assert!(revoked);
+    assert!(files::read_connection(inner(&service))
+        .expect("read")
+        .is_none());
+    assert!(!files::state_path(&inner(&service).dir).exists());
+    assert!(!files::identity_path(&inner(&service).dir).exists());
+    assert!(protector.deleted.load(std::sync::atomic::Ordering::SeqCst));
 }

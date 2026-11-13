@@ -33,6 +33,10 @@ pub(crate) fn meta_path(dir: &Path) -> PathBuf {
     dir.join(META_FILE_NAME)
 }
 
+pub(crate) fn journal_path(dir: &Path) -> PathBuf {
+    sesame_sync::rekey_journal::journal_path(dir)
+}
+
 pub(crate) fn read_meta(dir: &Path) -> Option<u64> {
     let text = std::fs::read_to_string(meta_path(dir)).ok()?;
     text.trim().parse().ok()
@@ -218,4 +222,8 @@ pub(crate) fn remove_state(dir: &Path) -> Result<(), SyncFailure> {
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
         Err(_) => Err(SyncFailure::StorageFailed),
     }
+}
+
+pub(crate) fn remove_journal(dir: &Path) -> Result<(), SyncFailure> {
+    sesame_sync::rekey_journal::forget(&journal_path(dir)).map_err(|_| SyncFailure::StorageFailed)
 }
