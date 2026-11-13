@@ -47,13 +47,13 @@ object SyncCopy {
     const val WEBSITE_CODE_HINT = "Enter the code shown on the Sesame website after you sign in."
     const val CODE_IN_LINK_HINT = "The address already includes the code, so you can leave this empty."
     const val OFFICIAL_LINK_BODY =
-        "Sign in on the Sesame website, open the page for linking a desktop or phone, and enter the code it shows here."
+        "Sign in on the Sesame website, choose Create desktop code under Connect a desktop, and enter the code it shows here. The same code links a phone."
     const val CUSTOM_LINK_BODY =
         "Check the server first, then enter the code from its linking page."
 
     const val LINKED_TITLE = "Server linked"
     const val LINKED_BODY =
-        "This phone is linked to your account, so open Sync in the Sesame desktop app, choose Add a phone, and enter the 10-character code it shows."
+        "This phone is linked to your account, so open Sync in the Sesame desktop app, choose Add a device, and enter the 10-character code it shows."
     const val PAIRING_CODE = "Pairing code"
     const val PAIRING_HINT = "Enter the 10-character code shown on the desktop."
     const val MASTER_PASSWORD = "Master password"
