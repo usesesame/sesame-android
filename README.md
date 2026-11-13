@@ -2,7 +2,7 @@
 
 Sesame Android is an offline, writable vault app. It can create a vault, import items, search and edit records, generate passwords, show codes, and fill logins through Android Autofill. It also supports encrypted backups, recovery kits, document attachments, folders, tags, trash, history and an offline password checkup.
 
-The optional PC link connects this phone to a Sesame desktop app on the same local network and fetches an encrypted copy of the desktop vault. The link uses the INTERNET permission so the two apps can reach each other on that network. The vault file itself stays on the phone.
+The optional PC link connects this phone to a Sesame desktop app on the same local network and fetches an encrypted copy of the desktop vault. The link uses the INTERNET permission so the two apps can reach each other on that network.
 
 The Kotlin and Jetpack Compose app calls the Rust library `sesame-mobile` through UniFFI. The library links `sesame-core` from the desktop repository. The source stays local and is licensed under AGPL-3.0-or-later.
 
