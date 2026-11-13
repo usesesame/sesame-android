@@ -27,6 +27,7 @@ mod search;
 mod session;
 mod setup;
 mod site;
+mod sync;
 mod target;
 #[cfg(test)]
 mod test_support;
@@ -61,6 +62,11 @@ pub use rotation::ChangedMasterPassword;
 pub use search::{Home, ItemKind, ItemSummary};
 pub use session::{LoginSummary, ReleasedLogin, VaultSession};
 pub use setup::{create_vault, NewVault};
+pub use sync::{
+    SyncConnectionStatus, SyncDeviceProtector, SyncFailure, SyncHttpHeader, SyncHttpRequest,
+    SyncHttpResponse, SyncInspection, SyncJoinStatus, SyncLinkStatus, SyncLocalStatus, SyncOutcome,
+    SyncProtectionError, SyncRunStatus, SyncService, SyncTransport, SyncTransportError,
+};
 pub use target::FillTarget;
 pub use versions::{HistoryEntry, VersionOperation};
 pub use write::TrashEntry;

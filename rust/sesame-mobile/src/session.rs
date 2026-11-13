@@ -375,6 +375,45 @@ impl SessionCore {
         self.epoch
     }
 
+    pub(crate) fn sync_epoch(&self) -> u64 {
+        self.epoch
+    }
+
+    pub(crate) fn require_sync_epoch(&self, expected: u64) -> Result<(), MobileError> {
+        if self.epoch != expected
+            || self.vault.is_none()
+            || self.pending_restore.is_some()
+            || self.pending_import.is_some()
+        {
+            return Err(MobileError::SyncStale);
+        }
+        Ok(())
+    }
+
+    pub(crate) fn vault_mut_for_sync(&mut self) -> Result<&mut UnlockedVault, MobileError> {
+        self.vault.as_mut().ok_or(MobileError::Locked)
+    }
+
+    pub(crate) fn sync_commit_payload(
+        &mut self,
+        expected_epoch: u64,
+        next_payload: VaultPayload,
+    ) -> Result<(), MobileError> {
+        self.require_sync_epoch(expected_epoch)?;
+        self.commit(next_payload)
+    }
+
+    pub(crate) fn finish_sync_adoption(&mut self, expected_epoch: u64) -> Result<(), MobileError> {
+        self.require_sync_epoch(expected_epoch)?;
+        let payload = self
+            .vault()?
+            .open_payload()
+            .map_err(|_| MobileError::Internal)?;
+        self.index = Some(SearchIndex::from_payload(&payload));
+        self.advance_epoch();
+        Ok(())
+    }
+
     pub(crate) fn open_payload(&self) -> Result<OpenedPayload, MobileError> {
         self.vault()?
             .open_payload()

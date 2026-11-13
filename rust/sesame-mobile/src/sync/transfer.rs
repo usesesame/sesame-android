@@ -1,0 +1,859 @@
+use base64::engine::general_purpose::URL_SAFE_NO_PAD;
+use base64::Engine;
+use sesame_core::crypto::{encrypt_bytes, serialize_payload};
+use sesame_core::loader::VaultLoader;
+use sesame_core::types::{CipherBlob, VaultPayload};
+use sesame_core::unix_timestamp;
+use sesame_sync::canonical::{ProofError, ProofKind, MAX_CIPHERTEXT_BYTES};
+use sesame_sync::checkpoint::Checkpoint;
+use sesame_sync::engine::{
+    build_header, check_peer_checkpoints, oldest_revision_to_compare, plan_header, verify_accepted,
+    verify_server_view, PeerView, ServedCheckpoint, ServerView, VerifiedUpdate,
+};
+use sesame_sync::header::{verify_header_chain, Header};
+use sesame_sync::identity::DeviceIdentity;
+use sesame_sync::state::{
+    checkpoint_due, decide_upload, landed_state, payload_digest, pending_outcome, UploadDecision,
+};
+use sesame_sync::wire::{
+    headers_path, Accepted, Checkpoints, Entries, Headers, StateView, UploadBody,
+    MAX_RESPONSE_BYTES, PATH_CHECKPOINTS, PATH_DEVICE_LIST, PATH_SNAPSHOT, PATH_SNAPSHOTS,
+    PATH_STATE,
+};
+
+use crate::error::MobileError;
+use crate::session::VaultSession;
+use crate::sync::files::{read_meta, state_path, write_meta};
+use crate::sync::http::{Call, CallProblem};
+use crate::sync::link::connect;
+use crate::sync::protector::{load_identity, ProtectionAdapter};
+use crate::sync::{Inner, SyncFailure, SyncOutcome, SyncRunStatus};
+
+const SEAL_OVERHEAD_BYTES: usize = 16;
+
+pub(crate) enum RunError {
+    Offline,
+    Refused(String),
+    Incompatible(String),
+    Removed(String),
+    Fork(String),
+    NotActivated(String),
+    IdentityLost,
+    Storage(String),
+    VaultChanged,
+    Invalid(String),
+}
+
+impl RunError {
+    fn message(&self) -> String {
+        match self {
+            Self::Offline => "Sesame could not reach Sesame Sync.".to_string(),
+            Self::Refused(message)
+            | Self::Incompatible(message)
+            | Self::Removed(message)
+            | Self::Fork(message)
+            | Self::NotActivated(message)
+            | Self::Storage(message)
+            | Self::Invalid(message) => message.clone(),
+            Self::IdentityLost => {
+                "This phone's Sync identity can no longer be read. Leave Sync and join again."
+                    .to_string()
+            }
+            Self::VaultChanged => {
+                "The vault changed while Sync was working. Try again.".to_string()
+            }
+        }
+    }
+}
+
+impl From<CallProblem> for RunError {
+    fn from(problem: CallProblem) -> Self {
+        match problem {
+            CallProblem::Offline | CallProblem::RateLimited(_) => Self::Offline,
+            CallProblem::Incompatible(message) => Self::Incompatible(message),
+            CallProblem::Removed => Self::Removed(
+                "This device is no longer approved to sync. The local vault was kept.".to_string(),
+            ),
+            CallProblem::NotActivated => {
+                Self::NotActivated("This device has not taken the new vault key yet.".to_string())
+            }
+            CallProblem::NotFound => Self::Removed(
+                "The service no longer has this vault. The local vault was kept.".to_string(),
+            ),
+            CallProblem::TooLarge
+            | CallProblem::Refused(_)
+            | CallProblem::Conflict
+            | CallProblem::StorageFull
+            | CallProblem::Rejected => Self::Refused(problem.message()),
+        }
+    }
+}
+
+impl From<SyncFailure> for RunError {
+    fn from(failure: SyncFailure) -> Self {
+        match failure {
+            SyncFailure::Offline => Self::Offline,
+            SyncFailure::Incompatible => {
+                Self::Incompatible("This version of Sesame can no longer use Sync.".to_string())
+            }
+            SyncFailure::IdentityLost => Self::IdentityLost,
+            SyncFailure::VaultChanged => Self::VaultChanged,
+            SyncFailure::StorageFailed => {
+                Self::Storage("Sesame could not save Sync data.".to_string())
+            }
+            other => Self::Invalid(other.to_string()),
+        }
+    }
+}
+
+fn proof_error(error: ProofError) -> RunError {
+    match error.kind {
+        ProofKind::DeviceList | ProofKind::History => RunError::Fork(error.to_string()),
+        ProofKind::Invalid => RunError::Refused(error.to_string()),
+    }
+}
+
+fn mobile_error(error: MobileError) -> RunError {
+    match error {
+        MobileError::SyncStale => RunError::VaultChanged,
+        MobileError::Locked => RunError::Invalid("Unlock the vault before syncing.".to_string()),
+        MobileError::PasswordIncorrect => {
+            RunError::Invalid("That master password is not correct.".to_string())
+        }
+        _ => RunError::Storage("Sesame could not save the synced vault.".to_string()),
+    }
+}
+
+pub(crate) struct Refreshed {
+    pub(crate) server: StateView,
+    pub(crate) update: VerifiedUpdate,
+    pub(crate) peer_confirmed_at: Option<u64>,
+}
+
+fn parse<T: serde::de::DeserializeOwned>(bytes: &[u8]) -> Result<T, RunError> {
+    serde_json::from_slice(bytes)
+        .map_err(|_| RunError::Refused("Sesame could not read the Sync response.".to_string()))
+}
+
+fn peer_history_outcome(
+    fetched: Option<Vec<Header>>,
+    head: Option<&Header>,
+) -> (Vec<Header>, bool) {
+    let Some(plain) = fetched else {
+        return (Vec::new(), true);
+    };
+    let reaches_head = match (plain.last(), head) {
+        (Some(last), Some(head)) => last.digest() == head.digest(),
+        _ => false,
+    };
+    if reaches_head {
+        (plain, false)
+    } else {
+        (Vec::new(), true)
+    }
+}
+
+fn history_for_peers(
+    client: &Call,
+    update: &VerifiedUpdate,
+    own_device_id: &str,
+    checkpoints: &[ServedCheckpoint],
+) -> Result<(Vec<Header>, bool), RunError> {
+    let Some(oldest) = oldest_revision_to_compare(update.head.as_ref(), own_device_id, checkpoints)
+    else {
+        return Ok((Vec::new(), false));
+    };
+    let Ok(bytes) = client.get(
+        &headers_path(oldest.saturating_sub(1)),
+        MAX_RESPONSE_BYTES as i64,
+    ) else {
+        return Ok(peer_history_outcome(None, update.head.as_ref()));
+    };
+    let served: Headers = parse(&bytes)?;
+    let plain: Vec<Header> = served.headers.into_iter().map(|item| item.header).collect();
+    verify_header_chain(&update.list, None, &plain).map_err(proof_error)?;
+    Ok(peer_history_outcome(Some(plain), update.head.as_ref()))
+}
+
+pub(crate) fn refresh(
+    client: &Call,
+    state: &sesame_sync::state::SyncState,
+) -> Result<Refreshed, RunError> {
+    let peer_checkpoints: Option<Vec<ServedCheckpoint>> = client
+        .get(PATH_CHECKPOINTS, MAX_RESPONSE_BYTES as i64)
+        .ok()
+        .and_then(|bytes| parse::<Checkpoints>(&bytes).ok())
+        .map(|view| view.checkpoints);
+    let _peer_checkpoints_missing = peer_checkpoints.is_none();
+    let server: StateView = parse(&client.get(PATH_STATE, MAX_RESPONSE_BYTES as i64)?)?;
+    if server.vault_id != state.vault_id {
+        return Err(RunError::Invalid(
+            "This device is set up for a different synced vault.".to_string(),
+        ));
+    }
+    let known = u64::try_from(state.entries.len())
+        .map_err(|_| RunError::Invalid("The stored device list is too long.".to_string()))?;
+    let entries_after: Entries = parse(&client.get(
+        &format!("{PATH_DEVICE_LIST}?after={known}"),
+        MAX_RESPONSE_BYTES as i64,
+    )?)?;
+    let after = match &state.head {
+        Some(head) => head.revision.saturating_sub(1),
+        None => server.current_revision.saturating_sub(1),
+    };
+    let headers = if server.current_revision == 0 {
+        Vec::new()
+    } else {
+        let mut collected = Vec::new();
+        let mut cursor = after;
+        loop {
+            let page: Headers =
+                parse(&client.get(&headers_path(cursor), MAX_RESPONSE_BYTES as i64)?)?;
+            let count = page.headers.len();
+            if let Some(last) = page.headers.last() {
+                cursor = last.header.revision;
+            }
+            collected.extend(page.headers);
+            if collected.len() > sesame_sync::wire::MAX_HEADERS {
+                return Err(RunError::Fork(
+                    "The service returned more history than Sesame will read.".to_string(),
+                ));
+            }
+            if count < sesame_sync::wire::HEADER_PAGE_SIZE {
+                break;
+            }
+        }
+        collected
+    };
+    let update = verify_server_view(
+        state,
+        &client.instance_key,
+        &ServerView {
+            entries_after: &entries_after.entries,
+            headers: &headers,
+            latest_revision: server.current_revision,
+        },
+    )
+    .map_err(proof_error)?;
+    let peer_confirmed_at = match peer_checkpoints {
+        Some(checkpoints) if !checkpoints.is_empty() => {
+            let (history, _history_missing) =
+                history_for_peers(client, &update, &state.device_id, &checkpoints)?;
+            check_peer_checkpoints(
+                &update.list,
+                update.head.as_ref(),
+                &state.device_id,
+                &PeerView {
+                    checkpoints: &checkpoints,
+                    history: &history,
+                },
+                unix_timestamp(),
+            )
+            .map_err(proof_error)?
+        }
+        _ => None,
+    };
+    if server.device_state != "approved" {
+        return Err(RunError::Removed(
+            "This device is no longer approved to sync. The local vault was kept.".to_string(),
+        ));
+    }
+    match update.list.member(&state.device_id) {
+        Some(member) if member.removed_index == 0 => {}
+        _ => {
+            return Err(RunError::Removed(
+                "This device is no longer in the vault's device list. The local vault was kept."
+                    .to_string(),
+            ))
+        }
+    }
+    if server.activated_epoch != server.vault_epoch {
+        return Err(RunError::NotActivated(
+            "This device has not taken the new vault key yet.".to_string(),
+        ));
+    }
+    Ok(Refreshed {
+        server,
+        update,
+        peer_confirmed_at,
+    })
+}
+
+fn save_state(inner: &Inner, state: &sesame_sync::state::SyncState) -> Result<(), RunError> {
+    crate::sync::protector::ensure_protection(&inner.protector).map_err(
+        |failure| match failure {
+            SyncFailure::IdentityLost => RunError::IdentityLost,
+            _ => RunError::Storage("Sesame Sync device protection is unavailable.".to_string()),
+        },
+    )?;
+    let protector = ProtectionAdapter::new(std::sync::Arc::clone(&inner.protector));
+    sesame_sync::state::write_protected_with(&state_path(&inner.dir), state, &protector)
+        .map_err(|_| RunError::Storage("Sesame could not save Sync state.".to_string()))
+}
+
+pub(crate) fn load_join_state(
+    inner: &Inner,
+) -> Result<Option<sesame_sync::state::SyncState>, SyncFailure> {
+    load_state(inner).map_err(|error| match error {
+        RunError::IdentityLost => SyncFailure::IdentityLost,
+        _ => SyncFailure::StorageFailed,
+    })
+}
+
+fn load_state(inner: &Inner) -> Result<Option<sesame_sync::state::SyncState>, RunError> {
+    crate::sync::protector::ensure_protection(&inner.protector).map_err(
+        |failure| match failure {
+            SyncFailure::IdentityLost => RunError::IdentityLost,
+            _ => RunError::Storage("Sesame Sync device protection is unavailable.".to_string()),
+        },
+    )?;
+    let protector = ProtectionAdapter::new(std::sync::Arc::clone(&inner.protector));
+    Ok(sesame_sync::state::read_protected_with(
+        &state_path(&inner.dir),
+        &protector,
+    ))
+}
+
+struct Remote {
+    header: Header,
+    ciphertext: String,
+    accepted_at: String,
+}
+
+fn fetch_remote(client: &Call, refreshed: &Refreshed) -> Result<Remote, RunError> {
+    let head = refreshed
+        .update
+        .head
+        .clone()
+        .ok_or_else(|| RunError::Refused("This vault has not been synced yet.".to_string()))?;
+    let body: sesame_sync::wire::ServedSnapshot =
+        parse(&client.get(PATH_SNAPSHOT, MAX_RESPONSE_BYTES as i64)?)?;
+    if body.header.digest() != head.digest() {
+        return Err(RunError::Fork(
+            "The snapshot the service sent is not the one its history names.".to_string(),
+        ));
+    }
+    Ok(Remote {
+        header: head,
+        ciphertext: body.ciphertext,
+        accepted_at: body.accepted_at,
+    })
+}
+
+pub(crate) fn digest_after_commit(payload: &VaultPayload) -> Result<String, String> {
+    let mut committed = payload.clone();
+    committed.revision = committed.revision.saturating_add(1);
+    let bytes = serde_json::to_vec(&committed)
+        .map_err(|_| "Sesame could not read the synced vault.".to_string())?;
+    Ok(payload_digest(&bytes))
+}
+
+fn local_payload(session: &VaultSession) -> Result<(Vec<u8>, String, u64), RunError> {
+    session
+        .with_core(|core| {
+            let vault = core.vault_ref()?;
+            let payload = vault.open_payload().map_err(|_| MobileError::Internal)?;
+            let bytes = serde_json::to_vec(&*payload).map_err(|_| MobileError::Internal)?;
+            Ok((bytes, payload.entries.len() as u64))
+        })
+        .map(|(bytes, entries)| {
+            let digest = payload_digest(&bytes);
+            (bytes, digest, entries)
+        })
+        .map_err(mobile_error)
+}
+
+fn decrypt_remote(
+    session: &VaultSession,
+    remote: &Remote,
+) -> Result<(Vec<u8>, VaultPayload), RunError> {
+    session
+        .with_core(|core| {
+            let vault = core.vault_ref()?;
+            let ciphertext = URL_SAFE_NO_PAD
+                .decode(&remote.ciphertext)
+                .map_err(|_| MobileError::Internal)?;
+            remote
+                .header
+                .verify_ciphertext(&ciphertext)
+                .map_err(|_| MobileError::Internal)?;
+            let blob = CipherBlob {
+                nonce: remote.header.nonce.clone(),
+                ciphertext: remote.ciphertext.clone(),
+            };
+            let authenticated = vault
+                .expose_vault_key(|key| {
+                    VaultLoader::open_snapshot(
+                        remote.header.version,
+                        key,
+                        &blob,
+                        &remote.header.aad(),
+                    )
+                    .map_err(|_| "Sesame could not open the synced vault.".to_string())
+                })
+                .map_err(|_| MobileError::Internal)?;
+            Ok((
+                authenticated.bytes().to_vec(),
+                (*authenticated.payload()).clone(),
+            ))
+        })
+        .map_err(mobile_error)
+}
+
+fn apply_remote(
+    session: &VaultSession,
+    expected_epoch: u64,
+    payload: VaultPayload,
+) -> Result<String, RunError> {
+    let digest = digest_after_commit(&payload)
+        .map_err(|_| RunError::Storage("Sesame could not read the synced vault.".to_string()))?;
+    session
+        .with_core(|core| {
+            core.sync_commit_payload(expected_epoch, payload)?;
+            Ok(())
+        })
+        .map_err(mobile_error)?;
+    Ok(digest)
+}
+
+fn build_upload(
+    session: &VaultSession,
+    identity: &DeviceIdentity,
+    list: &sesame_sync::devicelist::DeviceList,
+    previous: Option<&Header>,
+) -> Result<(Header, Vec<u8>, String, u64), RunError> {
+    let plan = plan_header(&identity.device_id, list, previous).map_err(proof_error)?;
+    session
+        .with_core(|core| {
+            let vault = core.vault_mut_for_sync()?;
+            let payload = vault.open_payload().map_err(|_| MobileError::Internal)?;
+            let bytes = serde_json::to_vec(&*payload).map_err(|_| MobileError::Internal)?;
+            let digest = payload_digest(&bytes);
+            let padded = serialize_payload(&payload).map_err(|_| MobileError::Internal)?;
+            if padded.len() + SEAL_OVERHEAD_BYTES > MAX_CIPHERTEXT_BYTES as usize {
+                return Err(MobileError::InvalidInput);
+            }
+            let blob = vault
+                .expose_vault_key(|key| encrypt_bytes(key, &padded, &plan.aad()))
+                .map_err(|_| MobileError::Internal)?;
+            let nonce = URL_SAFE_NO_PAD
+                .decode(&blob.nonce)
+                .map_err(|_| MobileError::Internal)?;
+            let ciphertext = URL_SAFE_NO_PAD
+                .decode(&blob.ciphertext)
+                .map_err(|_| MobileError::Internal)?;
+            Ok((nonce, ciphertext, digest, payload.entries.len() as u64))
+        })
+        .map(|(nonce, ciphertext, digest, entries)| {
+            let header = build_header(identity, &plan, &nonce, &ciphertext);
+            (header, ciphertext, digest, entries)
+        })
+        .map_err(mobile_error)
+}
+
+fn upload(
+    inner: &Inner,
+    client: &Call,
+    identity: &DeviceIdentity,
+    session: &VaultSession,
+    state: &mut sesame_sync::state::SyncState,
+    refreshed: &Refreshed,
+    previous: Option<&Header>,
+) -> Result<u64, RunError> {
+    let (header, ciphertext, digest, _entries) =
+        build_upload(session, identity, &refreshed.update.list, previous)?;
+    let encoded = URL_SAFE_NO_PAD.encode(&ciphertext);
+    let staged = {
+        let mut staged = state.clone();
+        staged.entries = refreshed.update.entries.clone();
+        staged.pending_upload = Some(sesame_sync::state::PendingUpload {
+            header: header.clone(),
+            payload_digest: digest.clone(),
+        });
+        staged.head = previous.cloned();
+        staged
+    };
+    save_state(inner, &staged)?;
+    let body = serde_json::to_vec(&UploadBody {
+        header: &header,
+        ciphertext: &encoded,
+    })
+    .map_err(|_| RunError::Refused("Sesame could not prepare the upload.".to_string()))?;
+    let raw = client
+        .signed(
+            identity,
+            "POST",
+            PATH_SNAPSHOTS,
+            Some(body),
+            MAX_RESPONSE_BYTES as i64,
+        )
+        .map_err(RunError::from)?;
+    let accepted: Accepted = parse(&raw)?;
+    let receipt = verify_accepted(
+        &header,
+        &accepted.digest,
+        accepted.revision,
+        &accepted.receipt,
+        &accepted.accepted_at,
+        &client.instance_key,
+    )
+    .map_err(proof_error)?;
+    state.pending_upload = None;
+    state.entries = refreshed.update.entries.clone();
+    state.head = Some(header.clone());
+    state.payload_digest = digest;
+    state.receipt = Some(receipt);
+    save_state(inner, state)?;
+    Ok(header.revision)
+}
+
+fn conflict(
+    inner: &Inner,
+    client: &Call,
+    identity: &DeviceIdentity,
+    session: &VaultSession,
+    state: &mut sesame_sync::state::SyncState,
+    refreshed: &Refreshed,
+) -> Result<u64, RunError> {
+    let remote = fetch_remote(client, refreshed)?;
+    let (remote_bytes, _remote_payload) = decrypt_remote(session, &remote)?;
+    let stamp = unix_timestamp().to_string();
+    let directory = sesame_sync::conflict_backup::backup_dir(&inner.dir);
+    session
+        .with_core(|core| {
+            let vault = core.vault_ref()?;
+            let local = vault.open_payload().map_err(|_| MobileError::Internal)?;
+            let local_bytes = serde_json::to_vec(&*local).map_err(|_| MobileError::Internal)?;
+            let local_path = sesame_sync::conflict_backup::write_verified(
+                &directory,
+                vault,
+                sesame_sync::conflict_backup::Side::ThisDevice,
+                i64::try_from(state.head_revision()).unwrap_or(i64::MAX),
+                &local_bytes,
+                &stamp,
+            )
+            .map_err(|_| MobileError::StorageFailed)?;
+            let remote_path = sesame_sync::conflict_backup::write_verified(
+                &directory,
+                vault,
+                sesame_sync::conflict_backup::Side::OtherDevice,
+                i64::try_from(remote.header.revision).unwrap_or(i64::MAX),
+                &remote_bytes,
+                &stamp,
+            )
+            .map_err(|_| MobileError::StorageFailed)?;
+            let _ = sesame_sync::conflict_backup::prune_counting(
+                &directory,
+                &[local_path, remote_path],
+            );
+            Ok(())
+        })
+        .map_err(|_| {
+            RunError::Storage(
+                "Sesame could not write a recovery copy, so nothing was changed.".to_string(),
+            )
+        })?;
+    let revision = upload(
+        inner,
+        client,
+        identity,
+        session,
+        state,
+        refreshed,
+        Some(&remote.header),
+    )?;
+    let _ = remote.accepted_at;
+    Ok(revision)
+}
+
+fn post_checkpoint(
+    inner: &Inner,
+    client: &Call,
+    identity: &DeviceIdentity,
+    state: &mut sesame_sync::state::SyncState,
+) -> bool {
+    let Ok(list) = state.list() else {
+        return false;
+    };
+    let head = state.head.as_ref();
+    let now = unix_timestamp();
+    let revision = head.map_or(0, |header| header.revision);
+    if !checkpoint_due(state.last_checkpoint.as_ref(), list.head(), revision, now) {
+        return false;
+    }
+    let checkpoint =
+        identity.sign_checkpoint(Checkpoint::observe(&list, head, &state.device_id, now));
+    let body = match serde_json::to_vec(&sesame_sync::wire::CheckpointBody {
+        checkpoint: &checkpoint,
+    }) {
+        Ok(body) => body,
+        Err(_) => return false,
+    };
+    if client
+        .signed(
+            identity,
+            "POST",
+            PATH_CHECKPOINTS,
+            Some(body),
+            MAX_RESPONSE_BYTES as i64,
+        )
+        .is_err()
+    {
+        return false;
+    }
+    state.last_checkpoint = Some(sesame_sync::state::PostedCheckpoint {
+        device_list_index: checkpoint.device_list_index,
+        header_revision: checkpoint.header_revision,
+        at: now,
+    });
+    let _ = save_state(inner, state);
+    let _ = write_meta(&inner.dir, now);
+    true
+}
+
+fn status_from(
+    inner: &Inner,
+    state: Option<&sesame_sync::state::SyncState>,
+    outcome: SyncOutcome,
+    alarm: Option<String>,
+    peer_confirmed_at: Option<u64>,
+) -> SyncRunStatus {
+    let device_count = state
+        .and_then(|state| state.list().ok())
+        .map(|list| list.current().len() as u32)
+        .unwrap_or(0);
+    SyncRunStatus {
+        outcome,
+        enrolled: state.is_some(),
+        revision: state.map_or(0, |state| state.head_revision()),
+        vault_epoch: state.map_or(0, |state| state.activated_epoch),
+        device_count,
+        last_confirmed_at: read_meta(&inner.dir),
+        peer_confirmed_at,
+        alarm,
+    }
+}
+
+fn status_for_error(
+    inner: &Inner,
+    state: Option<&sesame_sync::state::SyncState>,
+    error: &RunError,
+    peer_confirmed_at: Option<u64>,
+) -> Result<SyncRunStatus, SyncFailure> {
+    let (outcome, alarm) = match error {
+        RunError::Offline => (SyncOutcome::Offline, None),
+        RunError::Refused(message) => (SyncOutcome::ServerRefused, Some(message.clone())),
+        RunError::Incompatible(message) => {
+            (SyncOutcome::IncompatibleVersion, Some(message.clone()))
+        }
+        RunError::Removed(message) => (SyncOutcome::LeftOrRemoved, Some(message.clone())),
+        RunError::Fork(message) => (SyncOutcome::ForkAlarm, Some(message.clone())),
+        RunError::NotActivated(message) => (SyncOutcome::ServerRefused, Some(message.clone())),
+        RunError::IdentityLost => (SyncOutcome::IdentityLost, Some(error.message())),
+        RunError::Storage(_) => return Err(SyncFailure::StorageFailed),
+        RunError::VaultChanged => return Err(SyncFailure::VaultChanged),
+        RunError::Invalid(_) => return Err(SyncFailure::Internal),
+    };
+    Ok(status_from(inner, state, outcome, alarm, peer_confirmed_at))
+}
+
+enum TransferRun {
+    UpToDate,
+    Pulled,
+    Pushed,
+    Conflict,
+}
+
+fn run_transfer(
+    inner: &Inner,
+    client: &Call,
+    session: &VaultSession,
+    identity: &DeviceIdentity,
+    state: &mut sesame_sync::state::SyncState,
+) -> Result<(TransferRun, Option<u64>), RunError> {
+    let mut refreshed = refresh(client, state)?;
+    if let Some(pending) = state.pending_upload.clone() {
+        let head_digest = refreshed.update.head.as_ref().map(Header::digest);
+        match pending_outcome(
+            &pending,
+            state.head_revision(),
+            refreshed.server.current_revision,
+            head_digest.as_deref(),
+        ) {
+            sesame_sync::state::PendingOutcome::Landed => {
+                let receipt =
+                    refreshed.update.receipt.clone().ok_or_else(|| {
+                        RunError::Refused("The service sent no receipt.".to_string())
+                    })?;
+                *state = landed_state(state, &pending, refreshed.update.entries.clone(), receipt);
+                save_state(inner, state)?;
+            }
+            sesame_sync::state::PendingOutcome::NotLanded
+            | sesame_sync::state::PendingOutcome::Diverged => {
+                state.pending_upload = None;
+                save_state(inner, state)?;
+            }
+        }
+        refreshed = refresh(client, state)?;
+    }
+    if state.entries != refreshed.update.entries {
+        state.entries = refreshed.update.entries.clone();
+        save_state(inner, state)?;
+    }
+    let (plaintext, _digest, _entries) = local_payload(session)?;
+    let choice = sesame_sync::flow::plan_transfer(state, &refreshed.server, &plaintext);
+    let run = match choice {
+        sesame_sync::flow::TransferChoice::Upload => {
+            match decide_upload(state.head_revision(), refreshed.server.current_revision) {
+                UploadDecision::Offer { .. } => {
+                    let previous = state.head.clone();
+                    upload(
+                        inner,
+                        client,
+                        identity,
+                        session,
+                        state,
+                        &refreshed,
+                        previous.as_ref(),
+                    )?;
+                    TransferRun::Pushed
+                }
+                UploadDecision::Conflict { .. } => {
+                    conflict(inner, client, identity, session, state, &refreshed)?;
+                    TransferRun::Conflict
+                }
+            }
+        }
+        sesame_sync::flow::TransferChoice::Download { .. } => {
+            let expected_epoch = session
+                .with_core(|core| Ok(core.sync_epoch()))
+                .map_err(mobile_error)?;
+            let remote = fetch_remote(client, &refreshed)?;
+            let (_bytes, payload) = decrypt_remote(session, &remote)?;
+            let digest = apply_remote(session, expected_epoch, payload)?;
+            state.entries = refreshed.update.entries.clone();
+            state.head = Some(remote.header.clone());
+            state.payload_digest = digest;
+            state.receipt = refreshed.update.receipt.clone();
+            save_state(inner, state)?;
+            TransferRun::Pulled
+        }
+        sesame_sync::flow::TransferChoice::AlreadyCurrent => TransferRun::UpToDate,
+    };
+    post_checkpoint(inner, client, identity, state);
+    let _ = write_meta(&inner.dir, unix_timestamp());
+    Ok((run, refreshed.peer_confirmed_at))
+}
+
+pub(crate) fn sync_now(
+    inner: &Inner,
+    session: &VaultSession,
+) -> Result<SyncRunStatus, SyncFailure> {
+    let _run = inner
+        .coordinator
+        .begin_manual()
+        .ok_or(SyncFailure::Internal)?;
+    let locked = session
+        .with_core(|core| Ok(core.is_locked()))
+        .map_err(|_| SyncFailure::Locked)?;
+    if locked {
+        return Err(SyncFailure::Locked);
+    }
+    let mut state =
+        match load_state(inner) {
+            Ok(Some(state)) => state,
+            Ok(None) => return Err(SyncFailure::NotEnrolled),
+            Err(RunError::IdentityLost) => return Ok(status_from(
+                inner,
+                None,
+                SyncOutcome::IdentityLost,
+                Some(
+                    "This phone's Sync identity can no longer be read. Leave Sync and join again."
+                        .to_string(),
+                ),
+                None,
+            )),
+            Err(error) => return status_for_error(inner, None, &error, None),
+        };
+    let identity =
+        match load_identity(&inner.dir, &inner.protector) {
+            Ok(Some(identity)) => identity,
+            Ok(None) => {
+                return Ok(status_from(
+                    inner,
+                    Some(&state),
+                    SyncOutcome::IdentityLost,
+                    Some("This phone has no Sync identity. Leave Sync and join again.".to_string()),
+                    None,
+                ))
+            }
+            Err(SyncFailure::IdentityLost) => return Ok(status_from(
+                inner,
+                Some(&state),
+                SyncOutcome::IdentityLost,
+                Some(
+                    "This phone's Sync identity can no longer be read. Leave Sync and join again."
+                        .to_string(),
+                ),
+                None,
+            )),
+            Err(_) => return Err(SyncFailure::StorageFailed),
+        };
+    let client =
+        match connect(inner) {
+            Ok(client) => client,
+            Err(SyncFailure::IdentityLost) => return Ok(status_from(
+                inner,
+                Some(&state),
+                SyncOutcome::IdentityLost,
+                Some(
+                    "This phone's Sync identity can no longer be read. Leave Sync and join again."
+                        .to_string(),
+                ),
+                None,
+            )),
+            Err(SyncFailure::Offline) => {
+                return status_for_error(inner, Some(&state), &RunError::Offline, None)
+            }
+            Err(SyncFailure::Incompatible) => {
+                return status_for_error(
+                    inner,
+                    Some(&state),
+                    &RunError::Incompatible(
+                        "This version of Sesame can no longer use Sync.".to_string(),
+                    ),
+                    None,
+                )
+            }
+            Err(SyncFailure::NotConfigured) => return Err(SyncFailure::NotConfigured),
+            Err(_) => {
+                return status_for_error(
+                    inner,
+                    Some(&state),
+                    &RunError::Refused("The Sync server refused the request.".to_string()),
+                    None,
+                )
+            }
+        };
+    match run_transfer(inner, &client, session, &identity, &mut state) {
+        Ok((run, peer_confirmed_at)) => {
+            let outcome = match run {
+                TransferRun::UpToDate => SyncOutcome::UpToDate,
+                TransferRun::Pulled => SyncOutcome::Pulled,
+                TransferRun::Pushed => SyncOutcome::Pushed,
+                TransferRun::Conflict => SyncOutcome::ConflictResolvedWithBackup,
+            };
+            Ok(status_from(
+                inner,
+                Some(&state),
+                outcome,
+                None,
+                peer_confirmed_at,
+            ))
+        }
+        Err(RunError::Storage(_)) => Err(SyncFailure::StorageFailed),
+        Err(RunError::VaultChanged) => Err(SyncFailure::VaultChanged),
+        Err(RunError::Invalid(_)) => Err(SyncFailure::Internal),
+        Err(error) => status_for_error(inner, Some(&state), &error, None),
+    }
+}

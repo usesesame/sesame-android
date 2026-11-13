@@ -1,0 +1,447 @@
+mod files;
+mod http;
+mod join;
+mod leave;
+mod link;
+mod protector;
+mod transfer;
+
+use std::fmt;
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
+use std::time::Duration;
+
+use base64::engine::general_purpose::URL_SAFE_NO_PAD;
+use base64::Engine;
+use sesame_sync::coordinator::Coordinator;
+use sesame_sync::server_address::ServerAddress;
+
+use crate::session::VaultSession;
+
+pub(crate) use http::CallProblem;
+
+const KEY_INVALIDATED_MESSAGE: &str = "sesame-sync-key-invalidated";
+const SERVICE_RESPONSE_LIMIT: i64 = 64 * 1024;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, uniffi::Enum)]
+pub enum SyncOutcome {
+    UpToDate,
+    Pulled,
+    Pushed,
+    ConflictResolvedWithBackup,
+    Offline,
+    ServerRefused,
+    IncompatibleVersion,
+    LeftOrRemoved,
+    ForkAlarm,
+    IdentityLost,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
+pub struct SyncRunStatus {
+    pub outcome: SyncOutcome,
+    pub enrolled: bool,
+    pub revision: u64,
+    pub vault_epoch: u64,
+    pub device_count: u32,
+    pub last_confirmed_at: Option<u64>,
+    pub peer_confirmed_at: Option<u64>,
+    pub alarm: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
+pub struct SyncLinkStatus {
+    pub device_name: String,
+    pub server_address: String,
+    pub server_name: Option<String>,
+    pub server_fingerprint: Option<String>,
+    pub expires_at: Option<u64>,
+    pub sync_available: bool,
+    pub official: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
+pub struct SyncConnectionStatus {
+    pub connected: bool,
+    pub state: String,
+    pub device_name: Option<String>,
+    pub expires_at: Option<u64>,
+    pub server_address: Option<String>,
+    pub server_name: Option<String>,
+    pub server_fingerprint: Option<String>,
+    pub sync_available: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
+pub struct SyncJoinStatus {
+    pub entry_count: u64,
+    pub revision: u64,
+    pub recovery_kit: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
+pub struct SyncInspection {
+    pub address: String,
+    pub name: String,
+    pub version: String,
+    pub fingerprint: String,
+    pub fingerprint_in_link: bool,
+    pub code_in_link: bool,
+    pub plain_http: bool,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, uniffi::Record)]
+pub struct SyncLocalStatus {
+    pub enrolled: bool,
+    pub joined: bool,
+    pub identity_present: bool,
+}
+
+#[derive(Debug, PartialEq, Eq, uniffi::Error)]
+pub enum SyncFailure {
+    NotConfigured,
+    NotEnrolled,
+    IdentityLost,
+    Locked,
+    InvalidInput,
+    VaultChanged,
+    Offline,
+    ServerRefused,
+    Incompatible,
+    Fork,
+    Cancelled,
+    StorageFailed,
+    Internal,
+}
+
+impl SyncFailure {
+    pub(crate) fn from_message(message: String) -> Self {
+        match message.as_str() {
+            KEY_INVALIDATED_MESSAGE => Self::IdentityLost,
+            sesame_sync::floor::REFUSAL => Self::Incompatible,
+            sesame_sync::floor::DAMAGED_REFUSAL => Self::StorageFailed,
+            _ => Self::ServerRefused,
+        }
+    }
+}
+
+impl From<String> for SyncFailure {
+    fn from(message: String) -> Self {
+        Self::from_message(message)
+    }
+}
+
+impl fmt::Display for SyncFailure {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str(match self {
+            Self::NotConfigured => "Link this phone to a Sesame account first.",
+            Self::NotEnrolled => "Join a synced vault before syncing.",
+            Self::IdentityLost => {
+                "This phone's Sync identity can no longer be read. Leave Sync and join again."
+            }
+            Self::Locked => "Unlock the vault before syncing.",
+            Self::InvalidInput => "Some Sync input is not valid.",
+            Self::VaultChanged => "The vault changed while Sync was working. Try again.",
+            Self::Offline => "Sesame Sync could not be reached.",
+            Self::ServerRefused => "The Sync server refused the request.",
+            Self::Incompatible => "This version of Sesame can no longer be used with Sync.",
+            Self::Fork => "Your devices disagree about Sync history.",
+            Self::Cancelled => "Pairing was cancelled.",
+            Self::StorageFailed => "Sesame could not save Sync data.",
+            Self::Internal => "Sesame hit an internal problem.",
+        })
+    }
+}
+
+impl std::error::Error for SyncFailure {}
+
+#[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
+pub struct SyncHttpHeader {
+    pub name: String,
+    pub value: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
+pub struct SyncHttpRequest {
+    pub method: String,
+    pub url: String,
+    pub headers: Vec<SyncHttpHeader>,
+    pub body: Option<Vec<u8>>,
+    pub max_response_bytes: i64,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
+pub struct SyncHttpResponse {
+    pub status: i32,
+    pub headers: std::collections::HashMap<String, String>,
+    pub body: Vec<u8>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, uniffi::Error)]
+pub enum SyncTransportError {
+    Offline,
+    Timeout,
+    TooLarge,
+    Refused,
+    Tls,
+    InvalidRequest,
+}
+
+impl fmt::Display for SyncTransportError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str(match self {
+            Self::Offline => "offline",
+            Self::Timeout => "timeout",
+            Self::TooLarge => "response too large",
+            Self::Refused => "connection refused",
+            Self::Tls => "tls failure",
+            Self::InvalidRequest => "invalid request",
+        })
+    }
+}
+
+impl std::error::Error for SyncTransportError {}
+
+#[uniffi::export(with_foreign)]
+pub trait SyncTransport: Send + Sync {
+    fn execute(&self, request: SyncHttpRequest) -> Result<SyncHttpResponse, SyncTransportError>;
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, uniffi::Error)]
+pub enum SyncProtectionError {
+    KeyInvalidated,
+    Unavailable,
+    Malformed,
+    UnsupportedVersion,
+    Tampered,
+}
+
+impl fmt::Display for SyncProtectionError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str(match self {
+            Self::KeyInvalidated => "key invalidated",
+            Self::Unavailable => "protection unavailable",
+            Self::Malformed => "malformed protected data",
+            Self::UnsupportedVersion => "unsupported protection version",
+            Self::Tampered => "protection authentication failed",
+        })
+    }
+}
+
+impl std::error::Error for SyncProtectionError {}
+
+#[uniffi::export(with_foreign)]
+pub trait SyncDeviceProtector: Send + Sync {
+    fn protect(&self, plaintext: Vec<u8>) -> Result<Vec<u8>, SyncProtectionError>;
+
+    fn unprotect(&self, blob: Vec<u8>) -> Result<Vec<u8>, SyncProtectionError>;
+
+    fn ensure_available(&self) -> Result<(), SyncProtectionError>;
+
+    fn delete_key(&self) -> Result<bool, SyncProtectionError>;
+}
+
+pub(crate) trait Pause: Send + Sync {
+    fn pause(&self, duration: Duration);
+}
+
+struct ThreadPause;
+
+impl Pause for ThreadPause {
+    fn pause(&self, duration: Duration) {
+        std::thread::sleep(duration);
+    }
+}
+
+pub(crate) struct Inner {
+    pub(crate) dir: PathBuf,
+    pub(crate) app_version: String,
+    pub(crate) official_address: ServerAddress,
+    pub(crate) official_key: String,
+    pub(crate) transport: Arc<dyn SyncTransport>,
+    pub(crate) protector: Arc<dyn SyncDeviceProtector>,
+    pub(crate) coordinator: Coordinator,
+    pub(crate) join_cancel: AtomicBool,
+    pub(crate) pause: Arc<dyn Pause>,
+}
+
+impl Inner {
+    pub(crate) fn official_pin(
+        &self,
+    ) -> Result<sesame_sync::server_trust::CustomServerPin, SyncFailure> {
+        let raw = URL_SAFE_NO_PAD
+            .decode(&self.official_key)
+            .map_err(|_| SyncFailure::NotConfigured)?;
+        if raw.len() != 32 {
+            return Err(SyncFailure::NotConfigured);
+        }
+        Ok(sesame_sync::server_trust::CustomServerPin {
+            instance_id: "official".to_string(),
+            name: "Sesame".to_string(),
+            capability_key_id: "official".to_string(),
+            capability_public_key: self.official_key.clone(),
+            fingerprint: sesame_sync::server_address::fingerprint_of_public_key(&raw),
+        })
+    }
+
+    pub(crate) fn refused_to_failure(&self, problem: CallProblem) -> SyncFailure {
+        match problem {
+            CallProblem::Offline | CallProblem::RateLimited(_) => SyncFailure::Offline,
+            CallProblem::Incompatible(_) => SyncFailure::Incompatible,
+            CallProblem::Removed => SyncFailure::IdentityLost,
+            CallProblem::NotActivated => SyncFailure::ServerRefused,
+            CallProblem::NotFound => SyncFailure::NotEnrolled,
+            CallProblem::TooLarge => SyncFailure::ServerRefused,
+            CallProblem::Conflict => SyncFailure::ServerRefused,
+            CallProblem::StorageFull | CallProblem::Refused(_) | CallProblem::Rejected => {
+                SyncFailure::ServerRefused
+            }
+        }
+    }
+}
+
+#[derive(uniffi::Object)]
+pub struct SyncService {
+    inner: Arc<Inner>,
+}
+
+impl SyncService {
+    fn build(
+        sync_dir: String,
+        app_version: String,
+        official_server_url: String,
+        official_capability_key: String,
+        transport: Arc<dyn SyncTransport>,
+        protector: Arc<dyn SyncDeviceProtector>,
+        pause: Arc<dyn Pause>,
+    ) -> Result<Arc<Self>, SyncFailure> {
+        let dir = PathBuf::from(sync_dir);
+        if !dir.is_absolute() {
+            return Err(SyncFailure::InvalidInput);
+        }
+        std::fs::create_dir_all(&dir).map_err(|_| SyncFailure::StorageFailed)?;
+        let address = ServerAddress::parse(&official_server_url)?;
+        if address.is_plain_http() {
+            return Err(SyncFailure::InvalidInput);
+        }
+        let key = official_capability_key.trim();
+        let raw = URL_SAFE_NO_PAD
+            .decode(key)
+            .map_err(|_| SyncFailure::InvalidInput)?;
+        if raw.len() != 32 {
+            return Err(SyncFailure::InvalidInput);
+        }
+        if sesame_sync::version::parse(&app_version).is_none() {
+            return Err(SyncFailure::InvalidInput);
+        }
+        Ok(Arc::new(Self {
+            inner: Arc::new(Inner {
+                dir,
+                app_version,
+                official_address: address,
+                official_key: key.to_string(),
+                transport,
+                protector,
+                coordinator: Coordinator::new(),
+                join_cancel: AtomicBool::new(false),
+                pause,
+            }),
+        }))
+    }
+}
+
+#[uniffi::export]
+impl SyncService {
+    #[uniffi::constructor]
+    pub fn new(
+        sync_dir: String,
+        app_version: String,
+        official_server_url: String,
+        official_capability_key: String,
+        transport: Arc<dyn SyncTransport>,
+        protector: Arc<dyn SyncDeviceProtector>,
+    ) -> Result<Arc<Self>, SyncFailure> {
+        Self::build(
+            sync_dir,
+            app_version,
+            official_server_url,
+            official_capability_key,
+            transport,
+            protector,
+            Arc::new(ThreadPause),
+        )
+    }
+
+    pub fn link_official(
+        &self,
+        code: String,
+        device_name: String,
+    ) -> Result<SyncLinkStatus, SyncFailure> {
+        link::link_official(&self.inner, &code, &device_name)
+    }
+
+    pub fn inspect_custom_server(&self, input: String) -> Result<SyncInspection, SyncFailure> {
+        link::inspect_custom_server(&self.inner, &input)
+    }
+
+    pub fn link_custom_server(
+        &self,
+        input: String,
+        code: String,
+        confirmed_fingerprint: String,
+        device_name: String,
+    ) -> Result<SyncLinkStatus, SyncFailure> {
+        link::link_custom_server(
+            &self.inner,
+            &input,
+            &code,
+            &confirmed_fingerprint,
+            &device_name,
+        )
+    }
+
+    pub fn local_status(&self) -> SyncLocalStatus {
+        files::local_status(&self.inner)
+    }
+
+    pub fn connection_status(&self) -> Result<SyncConnectionStatus, SyncFailure> {
+        link::connection_status(&self.inner)
+    }
+
+    pub fn refresh_connection_status(&self) -> Result<SyncConnectionStatus, SyncFailure> {
+        link::refresh_connection_status(&self.inner)
+    }
+
+    pub fn unlink(&self) -> Result<bool, SyncFailure> {
+        link::unlink(&self.inner)
+    }
+
+    pub fn cancel_join(&self) {
+        self.inner.join_cancel.store(true, Ordering::SeqCst);
+    }
+
+    pub fn join_with_code(
+        &self,
+        session: Arc<VaultSession>,
+        code: String,
+        device_name: String,
+        master_password: Vec<u8>,
+    ) -> Result<SyncJoinStatus, SyncFailure> {
+        self.inner.join_cancel.store(false, Ordering::SeqCst);
+        join::join_with_code(&self.inner, &session, &code, &device_name, &master_password)
+    }
+
+    pub fn sync_now(&self, session: Arc<VaultSession>) -> Result<SyncRunStatus, SyncFailure> {
+        transfer::sync_now(&self.inner, &session)
+    }
+
+    pub fn leave(
+        &self,
+        session: Arc<VaultSession>,
+        master_password: Vec<u8>,
+    ) -> Result<bool, SyncFailure> {
+        leave::leave(&self.inner, &session, &master_password)
+    }
+}
+

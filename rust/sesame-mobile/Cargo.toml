@@ -13,11 +13,18 @@ crate-type = ["cdylib", "lib"]
 fixtures = []
 
 [dependencies]
-sesame-core = { git = "https://github.com/usesesame/sesame-desktop", rev = "401b88de1908597bb9c255e8c3cb0e63860a3db9" }
+sesame-core = { git = "file:///home/domka/.t3/worktrees/Sesame/extract-sync-crate-1ffb4290c4e299ba", rev = "0b52706a9430c6726a937b06896b78b04e61920f" }
+sesame-sync = { git = "file:///home/domka/.t3/worktrees/Sesame/extract-sync-crate-1ffb4290c4e299ba", rev = "0b52706a9430c6726a937b06896b78b04e61920f" }
 uniffi = "=0.32.2"
 zeroize = "=1.9.1"
 rand = "=0.10.3"
 unicode-normalization = "=0.1.26"
+base64 = "=0.23.1"
+chrono = "=0.4.45"
+serde = "=1.0.229"
+serde_json = "=1.0.154"
 
 [dev-dependencies]
 sesame-mobile = { path = ".", features = ["fixtures"] }
+sesame-sync = { git = "file:///home/domka/.t3/worktrees/Sesame/extract-sync-crate-1ffb4290c4e299ba", rev = "0b52706a9430c6726a937b06896b78b04e61920f", features = ["test-util"] }
+ed25519-dalek = "=3.0.0"

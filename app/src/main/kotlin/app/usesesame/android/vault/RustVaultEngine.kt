@@ -413,6 +413,7 @@ private fun MobileException.toKind(): VaultErrorKind = when (this) {
     is MobileException.BackupNotUpgradable -> VaultErrorKind.BackupNotUpgradable
     is MobileException.BackupStale -> VaultErrorKind.BackupStale
     is MobileException.BackupCaseMismatch -> VaultErrorKind.BackupCaseMismatch
+    is MobileException.SyncStale -> VaultErrorKind.Internal
     is MobileException.PcVaultMismatch -> VaultErrorKind.PcVaultMismatch
     is MobileException.SafetyCopyNotFound -> VaultErrorKind.SafetyCopyNotFound
     is MobileException.Validation -> VaultErrorKind.Validation
