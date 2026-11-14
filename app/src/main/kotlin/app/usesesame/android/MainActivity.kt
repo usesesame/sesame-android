@@ -531,10 +531,14 @@ private fun UnlockedRoot(
                         onOpenImport = { onSetImportOpen(true) },
                     )
                 }
-                Destination.Codes -> CodesTab(codes)
+                Destination.Codes -> {
+                    BackHandler { leave(Destination.Vault) }
+                    CodesTab(codes)
+                }
                 Destination.Settings -> if (healthOpen) {
                     HealthRoute(onBack = { healthOpen = false }, onOpenItem = navigation::openItem)
                 } else {
+                    BackHandler { leave(Destination.Vault) }
                     SettingsScreen(
                         autofillSelected = autofillSelected,
                         settingsError = settingsError,
