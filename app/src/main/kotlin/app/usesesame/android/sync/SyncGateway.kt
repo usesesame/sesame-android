@@ -48,6 +48,7 @@ interface SyncGateway {
         code: String,
         deviceName: String,
         masterPassword: ByteArray,
+        keepRecoveryKit: ByteArray?,
     ): SyncJoinStatus
 
     fun syncNow(session: VaultSessionHandle): SyncRunStatus
@@ -94,7 +95,9 @@ class RustSyncGateway(private val createService: () -> SyncService) : SyncGatewa
         code: String,
         deviceName: String,
         masterPassword: ByteArray,
-    ): SyncJoinStatus = service.joinWithCode(session.rustSession(), code, deviceName, masterPassword)
+        keepRecoveryKit: ByteArray?,
+    ): SyncJoinStatus =
+        service.joinWithCode(session.rustSession(), code, deviceName, masterPassword, keepRecoveryKit)
 
     override fun syncNow(session: VaultSessionHandle): SyncRunStatus =
         service.syncNow(session.rustSession())

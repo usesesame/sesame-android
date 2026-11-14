@@ -120,6 +120,7 @@ class SyncViewModel(
     private var closed = false
     private var staleReloads = 0
     private var loadGeneration: Int? = null
+    private var keptKit: ByteArray? = null
     private val removeLockListener = sessions.addLockListener {
         scheduler.runOnMain { invalidated() }
     }
@@ -258,6 +259,16 @@ class SyncViewModel(
         }
     }
 
+    fun keepRecoveryKit(kit: ByteArray) {
+        keptKit?.fill(0)
+        keptKit = if (closed) {
+            kit.fill(0)
+            null
+        } else {
+            kit
+        }
+    }
+
     fun join(code: ByteArray, masterPassword: ByteArray) {
         val current = stage as? SyncStage.LinkedNotJoined
         if (current == null || current.waiting) {
@@ -269,12 +280,19 @@ class SyncViewModel(
         code.fill(0)
         stage = current.copy(waiting = true, error = null)
         val expected = generation
-        controller.join(text, SyncCopy.DEVICE_NAME, masterPassword) { result ->
+        controller.join(text, SyncCopy.DEVICE_NAME, masterPassword, keptKit?.copyOf()) { result ->
             if (!isCurrent(expected)) return@join
             val shown = stage as? SyncStage.LinkedNotJoined ?: return@join
             result.fold(
                 onSuccess = { joined ->
-                    stage = SyncStage.ShowKit(joined.recoveryKit.toByteArray(Charsets.UTF_8), SyncKitKind.Joined)
+                    keptKit?.fill(0)
+                    keptKit = null
+                    val kit = joined.recoveryKit
+                    if (kit == null) {
+                        reload(SyncCopy.JOINED_NOTICE)
+                    } else {
+                        stage = SyncStage.ShowKit(kit.toByteArray(Charsets.UTF_8), SyncKitKind.Joined)
+                    }
                 },
                 onFailure = {
                     val problem = problemOrNull(it)
@@ -660,6 +678,8 @@ class SyncViewModel(
 
     private fun clearSecrets() {
         (stage as? SyncStage.ShowKit)?.kit?.fill(0)
+        keptKit?.fill(0)
+        keptKit = null
     }
 
     override fun onCleared() {

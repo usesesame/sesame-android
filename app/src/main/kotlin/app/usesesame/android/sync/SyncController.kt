@@ -104,6 +104,7 @@ class SyncController(
         code: String,
         deviceName: String,
         masterPassword: ByteArray,
+        keepRecoveryKit: ByteArray? = null,
         onDone: (Result<SyncJoinStatus>) -> Unit,
     ) {
         val token = authority.snapshot()
@@ -117,16 +118,18 @@ class SyncController(
         }
         if (!started) {
             masterPassword.fill(0)
+            keepRecoveryKit?.fill(0)
             onDone(Result.failure(SyncException(SyncErrorKind.Busy)))
             return
         }
         scheduler.runInBackground {
             val result = try {
                 withBorrowedSession(token) {
-                    gateway.joinWithCode(it, code, deviceName, masterPassword)
+                    gateway.joinWithCode(it, code, deviceName, masterPassword, keepRecoveryKit)
                 }
             } finally {
                 masterPassword.fill(0)
+                keepRecoveryKit?.fill(0)
             }
             deliver(token, result, mutate = true) { delivered ->
                 synchronized(monitor) { joinRunning = false }

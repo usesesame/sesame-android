@@ -190,6 +190,40 @@ class SyncViewModelTest {
     }
 
     @Test
+    fun joiningWithAKeptKitSkipsTheKitScreenAndForgetsTheKit() {
+        unlock()
+        linkedNotJoinedLocal()
+        open()
+        val kept = "ABCDE-FGHJK-LMNPQ-RSTUV-WXYZ2".toByteArray()
+        model.keepRecoveryKit(kept)
+        joinedLocal()
+        model.join("ABCDEFGHJK".toByteArray(), "fictional-otter-meadow-42".toByteArray())
+        settle()
+        assertArrayEquals("ABCDE-FGHJK-LMNPQ-RSTUV-WXYZ2".toByteArray(), gateway.lastKeptKit)
+        assertTrue(kept.all { it == 0.toByte() })
+        val joined = model.stage as SyncStage.Joined
+        assertEquals(SyncCopy.JOINED_NOTICE, joined.notice)
+    }
+
+    @Test
+    fun lockingForgetsAKeptKitSoTheJoinMakesANewOne() {
+        unlock()
+        linkedNotJoinedLocal()
+        open()
+        val kept = "ABCDE-FGHJK-LMNPQ-RSTUV-WXYZ2".toByteArray()
+        model.keepRecoveryKit(kept)
+        sessions.lock()
+        settle()
+        assertTrue(kept.all { it == 0.toByte() })
+        unlock()
+        open()
+        model.join("ABCDEFGHJK".toByteArray(), "fictional-otter-meadow-42".toByteArray())
+        settle()
+        assertEquals(null, gateway.lastKeptKit)
+        assertTrue(model.stage is SyncStage.ShowKit)
+    }
+
+    @Test
     fun reopeningTheScreenKeepsAnUnsavedKit() {
         unlock()
         linkedNotJoinedLocal()

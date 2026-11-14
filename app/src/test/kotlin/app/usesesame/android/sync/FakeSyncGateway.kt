@@ -65,6 +65,7 @@ internal class FakeSyncGateway : SyncGateway {
         codeInLink = false,
         plainHttp = false,
     )
+    var lastKeptKit: ByteArray? = null
     var joinStatus = SyncJoinStatus(entryCount = 4UL, revision = 7UL, recoveryKit = "ABCDE-FGHJK-LMNPQ-RSTUV-WXYZ2")
     var runStatus = status(SyncOutcome.UP_TO_DATE)
     var conflictDetails = SyncConflictDetails(
@@ -162,13 +163,15 @@ internal class FakeSyncGateway : SyncGateway {
         code: String,
         deviceName: String,
         masterPassword: ByteArray,
+        keepRecoveryKit: ByteArray?,
     ): SyncJoinStatus {
         joinCalls += 1
         lastJoinCode = code
         lastJoinPassword = masterPassword.copyOf()
+        lastKeptKit = keepRecoveryKit?.copyOf()
         joinGate?.invoke()
         joinFailure?.let { throw it }
-        return joinStatus
+        return if (keepRecoveryKit == null) joinStatus else joinStatus.copy(recoveryKit = null)
     }
 
     override fun syncNow(session: VaultSessionHandle): SyncRunStatus {
