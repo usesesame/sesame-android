@@ -73,6 +73,7 @@ object Copy {
     const val SECTION_ORGANIZATION = "Organization"
     const val SECTION_APP = "App"
     const val MANAGE = "Manage"
+    const val MORE = "More"
     const val DONE = "Done"
     const val MANAGE_TAGS = "Manage tags"
     const val NO_TAGS = "No tags"

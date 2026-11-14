@@ -18,13 +18,17 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -80,7 +84,6 @@ class DetailUi(
 @Composable
 fun ItemDetailScreen(ui: DetailUi, actions: DetailActions) {
     val loaded = ui.content as? DetailContent.Loaded
-    var manageOpen by rememberSaveable { mutableStateOf(false) }
     var tagsOpen by rememberSaveable { mutableStateOf(false) }
     val headerActions: (@Composable RowScope.() -> Unit)? = if (loaded == null) {
         null
@@ -89,11 +92,7 @@ fun ItemDetailScreen(ui: DetailUi, actions: DetailActions) {
             if (loaded.detail.kind in editableKinds) {
                 HeaderButton(Copy.EDIT, actions.onEdit, primary = true, enabled = !ui.working)
             }
-            TextAction(
-                if (manageOpen) Copy.DONE else Copy.MANAGE,
-                { manageOpen = !manageOpen },
-                enabled = !ui.working,
-            )
+            DetailMenu(loaded.detail, ui, actions)
         }
     }
     TabScreen(
@@ -126,7 +125,6 @@ fun ItemDetailScreen(ui: DetailUi, actions: DetailActions) {
                     content = content,
                     ui = ui,
                     actions = actions,
-                    manageOpen = manageOpen,
                     tagsOpen = tagsOpen,
                     onToggleTags = { tagsOpen = !tagsOpen },
                 )
@@ -160,7 +158,6 @@ private fun LoadedDetail(
     content: DetailContent.Loaded,
     ui: DetailUi,
     actions: DetailActions,
-    manageOpen: Boolean,
     tagsOpen: Boolean,
     onToggleTags: () -> Unit,
 ) {
@@ -191,9 +188,6 @@ private fun LoadedDetail(
                 .semantics { liveRegion = LiveRegionMode.Polite },
         )
     }
-    if (manageOpen) {
-        ManagePanel(detail, ui, actions)
-    }
     if (detail.hasTotp) {
         VerificationCodeSection(ui.code, ui.codeUnavailable, actions.onCopyCode)
     }
@@ -220,82 +214,67 @@ private fun LoadedDetail(
 }
 
 @Composable
-private fun ManagePanel(
+private fun DetailMenu(
     detail: app.usesesame.android.vault.ItemDetail,
     ui: DetailUi,
     actions: DetailActions,
 ) {
-    SectionLabel(Copy.MANAGE, Modifier.padding(top = Spacing.s5, bottom = Spacing.s1))
-    HorizontalDivider(color = SesameTheme.colors.borderSoft)
-    detailCommands(detail.kind).forEach { command ->
-        when (command) {
-            DetailCommand.Favourite -> ManageRow(
-                label = if (detail.favourite) Copy.FAVOURITE_REMOVE else Copy.FAVOURITE_ADD,
-                onClick = actions.onToggleFavourite,
-                enabled = !ui.working,
-            )
-            DetailCommand.Move -> ManageRow(
-                label = Copy.MOVE_TO_FOLDER,
-                onClick = actions.onMove,
-                enabled = !ui.working,
-            )
-            DetailCommand.History -> ManageRow(
-                label = Copy.HISTORY,
-                onClick = actions.onHistory,
-                enabled = !ui.working,
-            )
-            DetailCommand.Attachments -> ManageRow(
-                label = AttachmentCopy.TITLE,
-                onClick = actions.onAttachments,
-                enabled = !ui.working,
-            )
-            DetailCommand.Delete -> ManageRow(
-                label = Copy.DELETE,
-                onClick = actions.onDelete,
-                enabled = !ui.working,
-                destructive = true,
+    var expanded by remember { mutableStateOf(false) }
+    val colors = SesameTheme.colors
+    Box {
+        IconButton(
+            onClick = { expanded = true },
+            enabled = !ui.working,
+            modifier = Modifier.size(ControlSize.lg),
+        ) {
+            Icon(
+                painter = painterResource(R.drawable.ic_more),
+                contentDescription = Copy.MORE,
+                tint = colors.textMuted,
+                modifier = Modifier.size(20.dp),
             )
         }
-    }
-}
-
-@Composable
-private fun ManageRow(
-    label: String,
-    onClick: () -> Unit,
-    enabled: Boolean,
-    destructive: Boolean = false,
-) {
-    val colors = SesameTheme.colors
-    Column(Modifier.fillMaxWidth()) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier
-                .fillMaxWidth()
-                .heightIn(min = ControlSize.lg)
-                .clickable(enabled = enabled, onClick = onClick)
-                .padding(vertical = Spacing.s3),
+        DropdownMenu(
+            expanded = expanded,
+            onDismissRequest = { expanded = false },
+            modifier = Modifier.background(colors.surface),
         ) {
-            Text(
-                text = label,
-                style = MaterialTheme.typography.titleSmall,
-                color = when {
-                    !enabled -> colors.textMuted
-                    destructive -> colors.danger
-                    else -> colors.text
-                },
-                modifier = Modifier.weight(1f),
-            )
-            if (!destructive) {
-                Icon(
-                    painter = painterResource(R.drawable.ic_chevron_right),
-                    contentDescription = null,
-                    tint = colors.textMuted,
-                    modifier = Modifier.size(20.dp),
+            detailCommands(detail.kind).forEach { command ->
+                val label = when (command) {
+                    DetailCommand.Favourite ->
+                        if (detail.favourite) Copy.FAVOURITE_REMOVE else Copy.FAVOURITE_ADD
+                    DetailCommand.Move -> Copy.MOVE_TO_FOLDER
+                    DetailCommand.History -> Copy.HISTORY
+                    DetailCommand.Attachments -> AttachmentCopy.TITLE
+                    DetailCommand.Delete -> Copy.DELETE
+                }
+                val run = when (command) {
+                    DetailCommand.Favourite -> actions.onToggleFavourite
+                    DetailCommand.Move -> actions.onMove
+                    DetailCommand.History -> actions.onHistory
+                    DetailCommand.Attachments -> actions.onAttachments
+                    DetailCommand.Delete -> actions.onDelete
+                }
+                DropdownMenuItem(
+                    text = {
+                        Text(
+                            text = label,
+                            style = MaterialTheme.typography.titleSmall,
+                            color = when {
+                                ui.working -> colors.textMuted
+                                command == DetailCommand.Delete -> colors.danger
+                                else -> colors.text
+                            },
+                        )
+                    },
+                    onClick = {
+                        expanded = false
+                        run()
+                    },
+                    enabled = !ui.working,
                 )
             }
         }
-        HorizontalDivider(color = colors.borderSoft)
     }
 }
 
