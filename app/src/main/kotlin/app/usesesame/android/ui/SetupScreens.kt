@@ -7,6 +7,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -16,6 +17,7 @@ import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.nativeCanvas
@@ -311,7 +313,11 @@ private fun SetupNextStep(title: String, body: String, actions: @Composable () -
         Spacer(Modifier.height(Spacing.s2))
         BodyText(body)
         Spacer(Modifier.height(Spacing.s1))
-        Column(verticalArrangement = Arrangement.spacedBy(Spacing.s1)) { actions() }
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(Spacing.s2, Alignment.End),
+            verticalAlignment = Alignment.CenterVertically,
+        ) { actions() }
     }
 }
 

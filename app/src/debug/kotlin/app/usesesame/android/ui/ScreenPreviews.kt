@@ -1424,3 +1424,15 @@ fun SyncForkLight() {
 fun SyncForkDark() {
     PreviewGallery(PreviewScreen.SyncFork, dark = true, fontScale = 1f)
 }
+
+@Preview
+@Composable
+fun CreateVaultSyncLight() {
+    PreviewGallery(PreviewScreen.CreateVaultSync, dark = false, fontScale = 1f)
+}
+
+@Preview
+@Composable
+fun CreateVaultSyncDark() {
+    PreviewGallery(PreviewScreen.CreateVaultSync, dark = true, fontScale = 1f)
+}

@@ -2,6 +2,8 @@ package app.usesesame.android.ui
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -21,7 +23,7 @@ fun WelcomeScreen(
     onBringVault: () -> Unit,
 ) {
     PageScreen(
-        header = { PageHeader(Copy.WELCOME_TITLE) },
+        header = { PageHeader(Copy.WELCOME_TITLE, display = true) },
         bottom = {
             ErrorText(error)
             Spacer(Modifier.height(Spacing.s2))
@@ -32,6 +34,15 @@ fun WelcomeScreen(
         },
     ) {
         BodyText(Copy.WELCOME_BODY)
+        Spacer(Modifier.height(Spacing.s5))
+        SectionLabel(Copy.WELCOME_STEPS_LABEL)
+        Copy.WELCOME_STEPS.forEachIndexed { index, step ->
+            Spacer(Modifier.height(Spacing.s3))
+            Row {
+                MetaText("${index + 1}", Modifier.width(Spacing.s5))
+                BodyText(step, Modifier.weight(1f))
+            }
+        }
     }
 }
 

@@ -13,6 +13,12 @@ object Copy {
     const val WELCOME_TITLE = "Welcome to Sesame"
     const val WELCOME_BODY =
         "Sesame keeps your passwords in an encrypted vault on this phone. You can change any of this later in Settings."
+    const val WELCOME_STEPS_LABEL = "Setup has three short steps"
+    val WELCOME_STEPS = listOf(
+        "Choose a master password that opens your vault.",
+        "Write down a recovery kit that opens the vault if you forget that password.",
+        "Type two parts of the kit back so you know you saved it.",
+    )
     const val WELCOME_CREATE = "Create a new vault"
     const val WELCOME_HAVE_VAULT = "I already use Sesame"
     const val BRING_TITLE = "Bring your vault to this phone"

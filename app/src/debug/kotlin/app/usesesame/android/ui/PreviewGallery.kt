@@ -56,6 +56,7 @@ enum class PreviewScreen {
     BringVault,
     CreateVault,
     CreateVaultProblem,
+    CreateVaultSync,
     SetupKit,
     SetupKitSaved,
     SetupVerify,
@@ -494,6 +495,16 @@ fun PreviewGallery(screen: PreviewScreen, dark: Boolean = false, fontScale: Floa
                     busy = false,
                     onCreate = {},
                     onCancel = {},
+                )
+                PreviewScreen.CreateVaultSync -> CreateVaultScreen(
+                    name = setupName,
+                    password = password,
+                    confirmation = confirmation,
+                    problem = null,
+                    busy = false,
+                    onCreate = {},
+                    onCancel = {},
+                    forSync = true,
                 )
                 PreviewScreen.CreateVaultProblem -> CreateVaultScreen(
                     name = setupName,
