@@ -10,7 +10,7 @@ import app.usesesame.android.vault.ValidationReason
 import app.usesesame.android.vault.VaultErrorKind
 
 object Copy {
-    const val IMPORT_TITLE = "Import a vault"
+    const val IMPORT_TITLE = "Set up Sesame"
     const val IMPORT_BODY =
         "Choose a Sesame vault file on this phone. Sesame copies it into its own storage and does not keep access to the original file."
     const val IMPORT_CHOOSE = "Import a vault file"

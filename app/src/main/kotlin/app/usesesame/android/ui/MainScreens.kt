@@ -419,12 +419,6 @@ fun SettingsScreen(
                 NavigationRow(BackupCopy.OPEN_ACTION, onOpenBackups)
                 NavigationRow(PcLinkCopy.SETTINGS_ENTRY, onOpenPcLink, detail = pcLinkDetail)
                 NavigationRow(SyncCopy.SETTINGS_ENTRY, onOpenSync, detail = syncDetail)
-                TextAction(
-                    RemoveVaultCopy.TITLE,
-                    onRemoveVault,
-                    Modifier.padding(top = Spacing.s2),
-                    destructive = true,
-                )
             }
             SettingsGroup(Copy.SECTION_SECURITY) {
                 NavigationRow(Copy.RECOVERY_KIT, onOpenRecovery)
@@ -442,6 +436,12 @@ fun SettingsScreen(
             SettingsGroup(Copy.SECTION_APP) {
                 NavigationRow(Copy.APP_SETTINGS, onOpenAppSettings)
             }
+            TextAction(
+                RemoveVaultCopy.TITLE,
+                onRemoveVault,
+                Modifier.padding(top = Spacing.s5),
+                destructive = true,
+            )
             Spacer(Modifier.height(Spacing.s5))
         }
     }
