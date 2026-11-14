@@ -398,8 +398,6 @@ private fun UnlockedRoot(
             }
         },
     )
-    LaunchedEffect(pcLink) { pcLink.open() }
-    LaunchedEffect(sync) { sync.open() }
     if (appSettingsOpen) {
         AppSettingsRoute { appSettingsOpen = false }
         return
@@ -538,6 +536,10 @@ private fun UnlockedRoot(
                 Destination.Settings -> if (healthOpen) {
                     HealthRoute(onBack = { healthOpen = false }, onOpenItem = navigation::openItem)
                 } else {
+                    LaunchedEffect(Unit) {
+                        pcLink.open()
+                        sync.open()
+                    }
                     BackHandler { leave(Destination.Vault) }
                     SettingsScreen(
                         autofillSelected = autofillSelected,

@@ -119,13 +119,14 @@ class SyncViewModel(
     private var generation = 0
     private var closed = false
     private var staleReloads = 0
+    private var loadGeneration: Int? = null
     private val removeLockListener = sessions.addLockListener {
         scheduler.runOnMain { invalidated() }
     }
 
-    val summary: String
+    val summary: String?
         get() = when (stage) {
-            SyncStage.Loading -> SyncCopy.SUMMARY_CHECKING
+            SyncStage.Loading -> null
             is SyncStage.NotLinked -> SyncCopy.SUMMARY_NOT_LINKED
             is SyncStage.LinkedNotJoined -> SyncCopy.SUMMARY_LINKED
             is SyncStage.Joined -> SyncCopy.SUMMARY_JOINED
@@ -142,6 +143,7 @@ class SyncViewModel(
 
     fun open() {
         if (closed || stage is SyncStage.ShowKit) return
+        if (loadGeneration == generation) return
         staleReloads = 0
         reload()
     }
@@ -149,8 +151,10 @@ class SyncViewModel(
     fun reload(notice: String? = null) {
         if (closed) return
         val expected = ++generation
+        loadGeneration = expected
         stage = SyncStage.Loading
         controller.load { result ->
+            if (loadGeneration == expected) loadGeneration = null
             if (!isCurrent(expected)) return@load
             result.fold(
                 onSuccess = {
@@ -292,8 +296,10 @@ class SyncViewModel(
         if (stage !is SyncStage.Problem) return
         staleReloads = 0
         val expected = ++generation
+        loadGeneration = expected
         stage = SyncStage.Loading
         controller.load { result ->
+            if (loadGeneration == expected) loadGeneration = null
             if (!isCurrent(expected)) return@load
             result.fold(
                 onSuccess = {

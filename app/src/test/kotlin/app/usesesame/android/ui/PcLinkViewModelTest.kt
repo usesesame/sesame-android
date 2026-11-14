@@ -24,6 +24,7 @@ import app.usesesame.android.vault.VaultException
 import app.usesesame.android.vault.VaultRepository
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -116,6 +117,22 @@ class PcLinkViewModelTest {
         scheduler.settle()
         assertEquals(PcLinkLoad.None, model.link)
         assertEquals(PcLinkStage.Overview, model.stage)
+        assertEquals(PcLinkCopy.NOT_LINKED, model.summary)
+    }
+
+    @Test
+    fun aDroppedLoadIsRestartedWhenSettingsIsShown() {
+        model.open()
+        assertNull(model.summary)
+        scheduler.deferMain = true
+        scheduler.runBackground()
+        model.leave()
+        scheduler.runMain()
+        assertNull(model.summary)
+
+        scheduler.deferMain = false
+        model.open()
+        scheduler.settle()
         assertEquals(PcLinkCopy.NOT_LINKED, model.summary)
     }
 

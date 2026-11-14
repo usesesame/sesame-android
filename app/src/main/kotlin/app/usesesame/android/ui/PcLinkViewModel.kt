@@ -93,13 +93,14 @@ class PcLinkViewModel(
     private var forgetting = false
     private var generation = 0
     private var closed = false
+    private var loadGeneration: Int? = null
     private val removeLockListener = sessions.addLockListener {
         scheduler.runOnMain { invalidated() }
     }
 
-    val summary: String
+    val summary: String?
         get() = when (val loaded = link) {
-            null -> PcLinkCopy.LOADING
+            null -> null
             PcLinkLoad.None -> PcLinkCopy.NOT_LINKED
             is PcLinkLoad.Linked ->
                 if (loaded.record.active) PcLinkCopy.linked(loaded.record.vaultName) else PcLinkCopy.PENDING
@@ -108,15 +109,18 @@ class PcLinkViewModel(
 
     fun open() {
         if (closed || link != null) return
+        if (loadGeneration == generation) return
         reload()
     }
 
     fun reload() {
         if (closed) return
         val expected = generation
+        loadGeneration = expected
         scheduler.runInBackground {
             val loaded = runCatching { controller.load() }
             scheduler.runOnMain {
+                if (loadGeneration == expected) loadGeneration = null
                 if (expected != generation || closed) return@runOnMain
                 loaded.fold(
                     onSuccess = {

@@ -15,7 +15,6 @@ object SyncCopy {
     const val TITLE = "Sync"
     const val DEVICE_NAME = "Android phone"
 
-    const val SUMMARY_CHECKING = "Checking Sync setup"
     const val SUMMARY_NOT_LINKED = "Not set up"
     const val SUMMARY_LINKED = "Server linked, not joined"
     const val SUMMARY_JOINED = "Joined to a shared vault"

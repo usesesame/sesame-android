@@ -12,6 +12,7 @@ import app.usesesame.android.vault.FakeVaultEngine
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -354,6 +355,27 @@ class SyncViewModelTest {
     }
 
     @Test
+    fun aDroppedLoadIsRestartedWhenSettingsIsShown() {
+        unlock()
+        joinedLocal()
+        model.open()
+        assertTrue(model.stage is SyncStage.Loading)
+        assertNull(model.summary)
+
+        sessions.lock()
+        assertTrue(model.stage is SyncStage.Loading)
+        assertNull(model.summary)
+        settle()
+        assertNull(model.summary)
+
+        unlock()
+        joinedLocal()
+        model.open()
+        settle()
+        assertEquals(SyncCopy.SUMMARY_JOINED, model.summary)
+    }
+
+    @Test
     fun lockingClearsTheScreenAndRefusesALateResult() {
         openedJoined()
         gateway.syncGate = { sessions.lock() }
@@ -368,8 +390,8 @@ class SyncViewModelTest {
     fun theSettingsSummaryNeverClaimsTheVaultIsUpToDate() {
         openedJoined()
         assertEquals(SyncCopy.SUMMARY_JOINED, model.summary)
-        assertFalse(model.summary.contains("Synced", ignoreCase = true))
-        assertFalse(model.summary.contains("Up to date", ignoreCase = true))
+        assertFalse(model.summary.orEmpty().contains("Synced", ignoreCase = true))
+        assertFalse(model.summary.orEmpty().contains("Up to date", ignoreCase = true))
     }
 
     @Test
