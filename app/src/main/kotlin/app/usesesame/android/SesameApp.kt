@@ -22,6 +22,7 @@ import app.usesesame.android.session.HandlerIdleScheduler
 import app.usesesame.android.session.HandlerSearchScheduler
 import app.usesesame.android.session.SessionHolder
 import app.usesesame.android.settings.AppSettings
+import app.usesesame.android.settings.ThemeSettings
 import app.usesesame.android.sync.KeystoreDeviceProtector
 import app.usesesame.android.sync.RustSyncGateway
 import app.usesesame.android.sync.SyncAuthority
@@ -39,6 +40,8 @@ class SesameApp : Application() {
     lateinit var sessions: SessionHolder
         private set
     lateinit var settings: AppSettings
+        private set
+    lateinit var theme: ThemeSettings
         private set
     lateinit var repository: VaultRepository
         private set
@@ -62,6 +65,10 @@ class SesameApp : Application() {
         settings = AppSettings(
             { if (preferences.contains("auto-lock-ms")) preferences.getLong("auto-lock-ms", 300_000) else null },
             { preferences.edit().putLong("auto-lock-ms", it).commit() },
+        )
+        theme = ThemeSettings(
+            { preferences.getString("theme", null) },
+            { preferences.edit().putString("theme", it).commit() },
         )
         sessions = SessionHolder(
             engine,

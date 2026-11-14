@@ -15,7 +15,6 @@ import android.view.autofill.AutofillValue
 import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.compose.setContent
-import androidx.activity.enableEdgeToEdge
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -27,7 +26,7 @@ import androidx.compose.runtime.setValue
 import androidx.core.content.ContextCompat
 import app.usesesame.android.session.ReleaseFlow
 import app.usesesame.android.sesame
-import app.usesesame.android.theme.SesameTheme
+import app.usesesame.android.ui.SesameAppTheme
 import app.usesesame.android.ui.Copy
 import app.usesesame.android.ui.FillConfirmScreen
 import app.usesesame.android.ui.FillHeader
@@ -59,7 +58,6 @@ class FillActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         applySecureWindow(hideOverlays = true)
-        enableEdgeToEdge()
         ContextCompat.registerReceiver(
             this,
             screenOff,
@@ -76,7 +74,7 @@ class FillActivity : ComponentActivity() {
         )
         val outcome = readStructure()?.let { FillContext.evaluate(this, it) }
         setContent {
-            SesameTheme {
+            SesameAppTheme(this) {
                 when (outcome) {
                     is FillContextResult.Ready -> FillFlowScreen(outcome)
                     is FillContextResult.Refused -> FillRefusedScreen(

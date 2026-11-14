@@ -25,3 +25,32 @@ private fun readChoice(read: () -> Long?): AutoLockChoice {
     val stored = runCatching(read).getOrNull()
     return AutoLockChoice.entries.firstOrNull { it.milliseconds == stored } ?: AutoLockChoice.FiveMinutes
 }
+
+enum class ThemeChoice(val stored: String, val label: String) {
+    System("system", "Match the system"),
+    Light("light", "Light"),
+    Dark("dark", "Dark"),
+    ;
+
+    fun isDark(systemDark: Boolean): Boolean = when (this) {
+        System -> systemDark
+        Light -> false
+        Dark -> true
+    }
+}
+
+class ThemeSettings(read: () -> String?, private val write: (String) -> Boolean) {
+    var choice by mutableStateOf(readTheme(read))
+        private set
+
+    fun select(choice: ThemeChoice): Boolean {
+        if (!runCatching { write(choice.stored) }.getOrDefault(false)) return false
+        this.choice = choice
+        return true
+    }
+}
+
+private fun readTheme(read: () -> String?): ThemeChoice {
+    val stored = runCatching(read).getOrNull()
+    return ThemeChoice.entries.firstOrNull { it.stored == stored } ?: ThemeChoice.System
+}

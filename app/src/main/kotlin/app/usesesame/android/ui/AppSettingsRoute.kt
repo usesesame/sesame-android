@@ -12,6 +12,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import app.usesesame.android.sesame
 import app.usesesame.android.settings.AutoLockChoice
+import app.usesesame.android.settings.ThemeChoice
 import app.usesesame.android.theme.Spacing
 
 private val bundledLicences = listOf(
@@ -41,6 +42,13 @@ fun AppSettingsRoute(onBack: () -> Unit) {
         return
     }
     PageScreen(header = { PageHeader(Copy.APP_SETTINGS, onBack = back) }) {
+        SectionLabel("Theme")
+        ThemeChoice.entries.forEach { choice ->
+            ChoiceListRow(choice.label, choice == app.theme.choice) {
+                error = if (app.theme.select(choice)) null else "Sesame could not save this setting."
+            }
+        }
+        Spacer(Modifier.height(Spacing.s5))
         SectionLabel("Auto-lock")
         MetaText("Lock after this time without activity. Turning the screen off always locks the vault.")
         AutoLockChoice.entries.forEach { choice ->

@@ -9,7 +9,6 @@ import android.view.autofill.AutofillManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
-import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.compose.BackHandler
 import androidx.compose.runtime.Composable
@@ -30,7 +29,7 @@ import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
-import app.usesesame.android.theme.SesameTheme
+import app.usesesame.android.ui.SesameAppTheme
 import app.usesesame.android.session.HandlerSearchScheduler
 import app.usesesame.android.ui.BackupsRoute
 import app.usesesame.android.ui.BackupsViewModel
@@ -90,9 +89,8 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         applySecureWindow(hideOverlays = false)
-        enableEdgeToEdge()
         setContent {
-            SesameTheme {
+            SesameAppTheme(this) {
                 MainRoot()
             }
         }
