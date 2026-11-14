@@ -30,6 +30,9 @@ object Copy {
     const val CREATE_TITLE = "Create your vault"
     const val CREATE_BODY =
         "Choose a master password. You will get a one-time recovery kit to write down."
+    const val CREATE_SYNC_TITLE = "Set up this phone"
+    const val CREATE_SYNC_BODY =
+        "Choose a master password for this phone and write down one recovery kit. Sesame then opens Sync so you can join the vault from your desktop."
     const val CREATE_HINT = "Use at least 12 characters. A memorable passphrase is usually best."
     const val VAULT_NAME = "Vault name"
     const val DEFAULT_VAULT_NAME = "My Sesame vault"

@@ -94,17 +94,25 @@ fun CreateVaultScreen(
     busy: Boolean,
     onCreate: () -> Unit,
     onCancel: () -> Unit,
+    forSync: Boolean = false,
 ) {
     PageScreen(
-        header = { PageHeader(Copy.CREATE_TITLE, onBack = if (busy) null else onCancel) },
+        header = {
+            PageHeader(
+                if (forSync) Copy.CREATE_SYNC_TITLE else Copy.CREATE_TITLE,
+                onBack = if (busy) null else onCancel,
+            )
+        },
         bottom = { PrimaryButton(Copy.CREATE_ACTION, onCreate, enabled = !busy) },
     ) {
         MetaText(Copy.setupStep(1))
         Spacer(Modifier.height(Spacing.s2))
-        BodyText(Copy.CREATE_BODY)
+        BodyText(if (forSync) Copy.CREATE_SYNC_BODY else Copy.CREATE_BODY)
         Spacer(Modifier.height(Spacing.s5))
-        FilterField(name, Copy.VAULT_NAME, imeAction = ImeAction.Next)
-        Spacer(Modifier.height(Spacing.s4))
+        if (!forSync) {
+            FilterField(name, Copy.VAULT_NAME, imeAction = ImeAction.Next)
+            Spacer(Modifier.height(Spacing.s4))
+        }
         PasswordField(
             input = password,
             label = Copy.MASTER_PASSWORD,
@@ -353,6 +361,7 @@ fun SetupRoute(
                 busy = model.busy,
                 onCreate = { model.create(password.copyBytes(), confirmation.copyBytes()) },
                 onCancel = { model.back() },
+                forSync = model.forSync,
             )
         }
         SetupStep.Kit -> KitScreen(

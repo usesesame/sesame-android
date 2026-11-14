@@ -202,6 +202,13 @@ private fun MainRoot() {
     LaunchedEffect(unlocked, setup.step) {
         if (unlocked && setup.step == null) setup.inspect()
     }
+    LaunchedEffect(setup.syncKitWaiting) {
+        if (setup.syncKitWaiting) {
+            bringVaultOpen = false
+            destination = Destination.Vault
+            syncOpen = true
+        }
+    }
     LaunchedEffect(pcLink.firstImportComplete) {
         if (pcLink.firstImportComplete) {
             pcLinkOpen = false
@@ -304,6 +311,7 @@ private fun MainRoot() {
             onSetBackupsOpen = { backupsOpen = it },
             syncOpen = syncOpen,
             onSetSyncOpen = { syncOpen = it },
+            takeSyncKit = setup::takeSyncKit,
             pcLink = pcLink,
             autofillSelected = autofillSelected,
             settingsError = settingsError,
@@ -319,7 +327,10 @@ private fun MainRoot() {
                 pcLinkOpen = true
             },
             onFromFile = { picker.launch(arrayOf("*/*")) },
-            onJoinSync = null,
+            onJoinSync = {
+                error = null
+                setup.startForSync()
+            },
         )
 
         !hasVault && pickedFile == null -> WelcomeScreen(
@@ -403,6 +414,7 @@ private fun UnlockedRoot(
     onSetBackupsOpen: (Boolean) -> Unit,
     syncOpen: Boolean,
     onSetSyncOpen: (Boolean) -> Unit,
+    takeSyncKit: () -> ByteArray?,
     pcLink: PcLinkViewModel,
     autofillSelected: Boolean,
     settingsError: String?,
@@ -503,6 +515,7 @@ private fun UnlockedRoot(
         return
     }
     if (syncOpen) {
+        LaunchedEffect(sync) { takeSyncKit()?.let(sync::keepRecoveryKit) }
         SyncRoute(sync, { onSetSyncOpen(false) })
         return
     }

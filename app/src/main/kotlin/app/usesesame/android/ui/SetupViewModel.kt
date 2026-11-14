@@ -68,9 +68,14 @@ class SetupViewModel(
         private set
     var kitReadable by mutableStateOf(false)
         private set
+    var forSync by mutableStateOf(false)
+        private set
+    var syncKitWaiting by mutableStateOf(false)
+        private set
 
     var kit: ByteArray? = null
         private set
+    private var syncKit: ByteArray? = null
 
     @Volatile
     private var generation = 0
@@ -82,9 +87,25 @@ class SetupViewModel(
 
     fun start() {
         if (!closed && step == null && !busy) {
+            forSync = false
             problem = null
             step = SetupStep.Create
         }
+    }
+
+    fun startForSync() {
+        if (!closed && step == null && !busy) {
+            forSync = true
+            problem = null
+            step = SetupStep.Create
+        }
+    }
+
+    fun takeSyncKit(): ByteArray? {
+        val taken = syncKit
+        syncKit = null
+        syncKitWaiting = false
+        return taken
     }
 
     fun inspect() {
@@ -157,7 +178,7 @@ class SetupViewModel(
     fun create(password: ByteArray, confirmation: ByteArray) {
         val matches = MessageDigest.isEqual(password, confirmation)
         confirmation.fill(0)
-        val vaultName = name.text.toString().trim()
+        val vaultName = if (forSync) Copy.DEFAULT_VAULT_NAME else name.text.toString().trim()
         if (closed || busy || step != SetupStep.Create) {
             password.fill(0)
             return
@@ -275,10 +296,20 @@ class SetupViewModel(
             if (failureKind(failure) != VaultErrorKind.Locked) problem = problemOf(failure)
             return
         }
+        if (forSync) {
+            syncKit?.fill(0)
+            syncKit = kit?.copyOf()
+        }
         wipeKit()
         confirmGroups = emptyList()
         attempts = 0
-        step = SetupStep.Done
+        if (forSync && syncKit != null) {
+            forSync = false
+            step = null
+            syncKitWaiting = true
+        } else {
+            step = SetupStep.Done
+        }
     }
 
     fun saveKit(write: (ByteArray) -> Unit) {
@@ -353,6 +384,8 @@ class SetupViewModel(
         kitSaved = false
         confirmGroups = emptyList()
         attempts = 0
+        forSync = false
+        takeSyncKit()?.fill(0)
     }
 
     private fun wipeKit() {

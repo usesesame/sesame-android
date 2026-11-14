@@ -261,6 +261,54 @@ class SetupViewModelTest {
 
     private fun ByteArray.decapitalised(): ByteArray = String(this).lowercase().toByteArray()
 
+    private fun SetupViewModel.verifiedForSync(): SetupViewModel {
+        startForSync()
+        name.setTextAndPlaceCursorAtEnd("Ignored name")
+        create(bytes(), bytes())
+        scheduler.settle()
+        continueFromKit()
+        val groups = confirmGroups
+        verify(groupOf(SETUP_KIT, groups[0]), groupOf(SETUP_KIT, groups[1]))
+        scheduler.settle()
+        return this
+    }
+
+    @Test
+    fun settingUpForSyncHandsTheVerifiedKitToSyncOnceInsteadOfShowingDone() {
+        val model = model().verifiedForSync()
+        assertEquals(Copy.DEFAULT_VAULT_NAME, engine.creations.single().name)
+        assertTrue(created().setupComplete)
+        assertNull(model.step)
+        assertNull(model.kit)
+        assertTrue(model.syncKitWaiting)
+        assertFalse(model.forSync)
+        assertArrayEquals(SETUP_KIT.toByteArray(), model.takeSyncKit())
+        assertFalse(model.syncKitWaiting)
+        assertNull(model.takeSyncKit())
+    }
+
+    @Test
+    fun lockingBeforeSyncTakesTheKitWipesIt() {
+        val model = model().verifiedForSync()
+        sessions.lock()
+        assertFalse(model.syncKitWaiting)
+        assertNull(model.takeSyncKit())
+    }
+
+    @Test
+    fun anOrdinarySetupAfterASyncAttemptStillEndsOnDone() {
+        val model = model()
+        model.startForSync()
+        assertTrue(model.back())
+        val finished = model.confirming()
+        val groups = finished.confirmGroups
+        finished.verify(groupOf(SETUP_KIT, groups[0]), groupOf(SETUP_KIT, groups[1]))
+        scheduler.settle()
+        assertEquals(SetupStep.Done, finished.step)
+        assertFalse(finished.syncKitWaiting)
+        assertNull(finished.takeSyncKit())
+    }
+
     @Test
     fun theKitHandedToTheCoreIsACopyThatIsWipedAfterTheCall() {
         val model = model().confirming()
