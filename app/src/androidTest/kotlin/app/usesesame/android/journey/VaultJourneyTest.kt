@@ -60,13 +60,14 @@ class VaultJourneyTest {
         ActivityScenario.launch(MainActivity::class.java).use {
             field(Copy.MASTER_PASSWORD, MASTER_PASSWORD)
             click(Copy.UNLOCK)
-            click(Copy.ALL_ITEMS)
-            click("Example Login")
-            click(Copy.MANAGE)
+            clickScrolling("Example Login")
+            device.wait(Until.findObject(By.desc(Copy.MORE)), TIMEOUT)?.click()
+                ?: throw AssertionError("Did not see ${Copy.MORE}")
             await(Copy.FAVOURITE_ADD)
             await(Copy.MOVE_TO_FOLDER)
             await(Copy.HISTORY)
             await(Copy.DELETE)
+            device.pressBack()
             clickScrolling(Copy.MANAGE_TAGS)
             scrollTo(By.desc(Copy.ADD_TAG))
         }
