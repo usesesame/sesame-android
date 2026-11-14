@@ -1,6 +1,7 @@
 package app.usesesame.android.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -300,6 +301,7 @@ fun CodesScreen(
     notice: String?,
     onCopy: (CodeRow) -> Unit,
 ) {
+    val filter = rememberFilterState()
     TabScreen(
         header = { PageHeader(Copy.CODES, display = true) },
     ) {
@@ -320,8 +322,24 @@ fun CodesScreen(
                                 .semantics { liveRegion = LiveRegionMode.Polite },
                         )
                     }
-                    if (content.rows.isEmpty()) BodyText(Copy.NO_CODES)
-                    content.rows.forEach { row -> CodeListRow(row, onCopy) }
+                    if (content.rows.isEmpty()) {
+                        BodyText(Copy.NO_CODES)
+                    } else {
+                        val filtering = content.rows.size > CODES_FILTER_AFTER
+                        if (filtering) {
+                            SearchField(filter, Copy.FILTER_CODES, MAX_QUERY_LENGTH)
+                            Spacer(Modifier.height(Spacing.s2))
+                        }
+                        val shown = filterCodeRows(
+                            content.rows,
+                            if (filtering) filter.text.toString() else "",
+                        )
+                        if (shown.isEmpty()) {
+                            BodyText(Copy.NO_CODE_MATCHES)
+                        } else {
+                            shown.forEach { row -> CodeListRow(row, onCopy) }
+                        }
+                    }
                 }
             }
             Spacer(Modifier.height(Spacing.s5))
@@ -332,7 +350,12 @@ fun CodesScreen(
 @Composable
 private fun CodeListRow(row: CodeRow, onCopy: (CodeRow) -> Unit) {
     Column(modifier = Modifier.fillMaxWidth()) {
-        Column(modifier = Modifier.padding(top = Spacing.s3)) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable(onClickLabel = Copy.copyAction(row.title)) { onCopy(row) }
+                .padding(top = Spacing.s3),
+        ) {
             Text(
                 text = row.title,
                 style = MaterialTheme.typography.titleSmall,

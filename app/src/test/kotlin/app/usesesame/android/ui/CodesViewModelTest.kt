@@ -167,6 +167,19 @@ class CodesViewModelTest {
     }
 
     @Test
+    fun theFilterMatchesTheTitleAndSubtitleAndLeavesTheCodesAlone() {
+        val rows = listOf(
+            CodeRow("a", "Anchor bank", "anchor.otter", CurrentCode("111111", 20, 30)),
+            CodeRow("b", "Harbor mail", "river.otter", CurrentCode("222222", 20, 30)),
+        )
+        assertEquals(listOf("Anchor bank"), filterCodeRows(rows, "ANCHOR").map { it.title })
+        assertEquals(listOf("Harbor mail"), filterCodeRows(rows, "RIVER").map { it.title })
+        assertEquals(rows, filterCodeRows(rows, "   "))
+        assertTrue(filterCodeRows(rows, "missing").isEmpty())
+        assertEquals(listOf("111111", "222222"), filterCodeRows(rows, "").map { it.current?.code })
+    }
+
+    @Test
     fun releaseStopsTheTickAndShutsTheSchedulerDown() {
         model.onShown()
         scheduler.settle()

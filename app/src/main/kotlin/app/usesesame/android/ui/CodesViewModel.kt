@@ -19,6 +19,16 @@ class CodeRow(
     val current: CurrentCode?,
 )
 
+const val CODES_FILTER_AFTER: Int = 5
+
+fun filterCodeRows(rows: List<CodeRow>, query: String): List<CodeRow> {
+    val text = query.trim()
+    if (text.isEmpty()) return rows
+    return rows.filter {
+        it.title.contains(text, ignoreCase = true) || it.subtitle.contains(text, ignoreCase = true)
+    }
+}
+
 sealed interface CodesContent {
     data object Loading : CodesContent
 
