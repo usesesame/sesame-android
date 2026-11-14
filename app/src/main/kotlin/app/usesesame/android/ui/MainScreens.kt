@@ -193,7 +193,6 @@ fun VaultScreen(
     kind: ItemKind?,
     content: VaultContent,
     onSelectKind: (ItemKind?) -> Unit,
-    onOpenAllItems: () -> Unit,
     onOpenItem: (ItemSummary) -> Unit = {},
     onOpenGenerator: () -> Unit = {},
     onAdd: () -> Unit = {},
@@ -222,7 +221,7 @@ fun VaultScreen(
                     Copy.errorMessage(content.kind),
                     Modifier.padding(vertical = Spacing.s4),
                 )
-                is VaultContent.Home -> HomeList(content, onOpenAllItems, onOpenItem, onOpenImport, Modifier.weight(1f))
+                is VaultContent.Home -> HomeList(content, onOpenItem, onOpenImport, Modifier.weight(1f))
                 is VaultContent.Items -> ItemList(content, kind, query.text.isBlank(), onOpenItem, Modifier.weight(1f))
             }
         }
@@ -232,7 +231,6 @@ fun VaultScreen(
 @Composable
 private fun HomeList(
     home: VaultContent.Home,
-    onOpenAllItems: () -> Unit,
     onOpenItem: (ItemSummary) -> Unit,
     onOpenImport: () -> Unit,
     modifier: Modifier = Modifier,
@@ -250,15 +248,13 @@ private fun HomeList(
                 ItemRow(item, showKind = true, showFavourite = true, onClick = { onOpenItem(item) })
             }
         }
-        item(key = "all-items") {
-            NavigationRow(
-                label = Copy.ALL_ITEMS,
-                onClick = onOpenAllItems,
-                modifier = Modifier.padding(top = Spacing.s4),
-            )
-        }
-        if (home.favourites.isEmpty() && home.recent.isEmpty()) {
+        if (home.allItems.isEmpty()) {
             item(key = "import") { NavigationRow(label = ImportCopy.EMPTY_VAULT_ACTION, onClick = onOpenImport) }
+        } else {
+            item(key = "all-items-heading") { ListHeading(Copy.ALL_ITEMS) }
+            items(items = home.allItems, key = { "all-${it.id}" }) { item ->
+                ItemRow(item, showKind = true, showFavourite = true, onClick = { onOpenItem(item) })
+            }
         }
     }
 }

@@ -278,7 +278,11 @@ private val previewItems = listOf(
 
 private val previewHome = VaultContent.Home(
     favourites = previewItems.filter { it.favourite },
-    recent = previewItems.filter { it.lastUsedAt != null }.sortedByDescending { it.lastUsedAt },
+    recent = previewItems
+        .filter { it.lastUsedAt != null && !it.favourite }
+        .sortedByDescending { it.lastUsedAt }
+        .take(HOME_RECENT_LIMIT),
+    allItems = previewItems.sortedBy { it.title.lowercase() },
 )
 
 private fun previewDetail(

@@ -607,7 +607,7 @@ private fun VaultTab(
             .drop(1)
             .collect { vault.queryEdited() }
     }
-    BackHandler(enabled = vault.query.text.isNotEmpty() || vault.kind != null || vault.browsingAll) {
+    BackHandler(enabled = vault.query.text.isNotEmpty() || vault.kind != null) {
         vault.back()
     }
     VaultScreen(
@@ -616,7 +616,6 @@ private fun VaultTab(
         kind = vault.kind,
         content = vault.content,
         onSelectKind = vault::selectKind,
-        onOpenAllItems = vault::openAllItems,
         onOpenItem = onOpenItem,
         onOpenGenerator = onOpenGenerator,
         onAdd = onAdd,

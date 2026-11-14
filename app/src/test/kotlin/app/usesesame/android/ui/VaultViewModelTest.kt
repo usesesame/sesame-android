@@ -7,6 +7,7 @@ import app.usesesame.android.session.SessionHolder
 import app.usesesame.android.vault.FakeSession
 import app.usesesame.android.vault.FakeVaultEngine
 import app.usesesame.android.vault.ItemKind
+import app.usesesame.android.vault.ItemSummary
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -94,7 +95,56 @@ class VaultViewModelTest {
         val home = model.content as VaultContent.Home
         assertEquals("Example vault", model.vaultName)
         assertEquals(listOf("Example card", "Example mail"), home.favourites.map { it.title })
-        assertEquals(listOf("Example mail", "Example note", "Example shop"), home.recent.map { it.title })
+        assertEquals(listOf("Example note", "Example shop"), home.recent.map { it.title })
+        assertEquals(
+            listOf(
+                "Example card",
+                "Example editor",
+                "Example identity",
+                "Example locker",
+                "Example mail",
+                "Example note",
+                "Example permit",
+                "Example router",
+                "Example server",
+                "Example shop",
+            ),
+            home.allItems.map { it.title },
+        )
+    }
+
+    @Test
+    fun recentLeavesOutFavouritesAndStopsAtFiveRows() {
+        val separateEngine = FakeVaultEngine()
+        separateEngine.items = (1..6).map { index ->
+            ItemSummary(
+                id = "recent-$index",
+                kind = ItemKind.Login,
+                title = "Recent $index",
+                subtitle = "",
+                favourite = index == 2,
+                lastUsedAt = (1_000 - index).toULong(),
+            )
+        } + ItemSummary(
+            id = "unused",
+            kind = ItemKind.Login,
+            title = "Unused",
+            subtitle = "",
+            favourite = false,
+            lastUsedAt = null,
+        )
+        val separateSessions = SessionHolder(separateEngine, { 1_000L }, NoIdleScheduler())
+        separateSessions.unlock("/vault/vault.sesame", separateEngine.correctPassword.copyOf())
+        val separateModel = VaultViewModel(separateSessions, scheduler)
+        separateModel.open()
+        scheduler.runAllBackground()
+        val home = separateModel.content as VaultContent.Home
+        assertEquals(listOf("Recent 2"), home.favourites.map { it.title })
+        assertEquals(
+            listOf("Recent 1", "Recent 3", "Recent 4", "Recent 5", "Recent 6"),
+            home.recent.map { it.title },
+        )
+        assertEquals(7, home.allItems.size)
     }
 
     @Test
@@ -204,22 +254,17 @@ class VaultViewModelTest {
     }
 
     @Test
-    fun allItemsOpensTheFullListAndBackReturnsHome() {
+    fun theHomeListsEveryItemWithoutAnotherTap() {
         model.open()
         scheduler.runAllBackground()
-        model.openAllItems()
-        scheduler.runAllBackground()
-        assertEquals(10, titles().size)
-        assertTrue(model.back())
-        scheduler.runAllBackground()
-        assertTrue(model.content is VaultContent.Home)
+        val home = model.content as VaultContent.Home
+        assertEquals(10, home.allItems.size)
         assertFalse(model.back())
     }
 
     @Test
-    fun backClearsTheQueryBeforeLeavingTheList() {
+    fun backClearsTheQueryBeforeLeavingTheHome() {
         model.open()
-        model.openAllItems()
         scheduler.runAllBackground()
         type("shop")
         scheduler.advance(SEARCH_DEBOUNCE_MS)
@@ -227,9 +272,8 @@ class VaultViewModelTest {
         assertTrue(model.back())
         assertEquals("", model.query.text.toString())
         scheduler.runAllBackground()
-        assertEquals(10, titles().size)
-        assertTrue(model.back())
-        assertFalse(model.browsingAll)
+        assertTrue(model.content is VaultContent.Home)
+        assertFalse(model.back())
     }
 
     @Test

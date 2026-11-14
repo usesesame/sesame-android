@@ -16,11 +16,16 @@ import app.usesesame.android.vault.VaultException
 const val SEARCH_DEBOUNCE_MS: Long = 150
 const val SEARCH_LIMIT: Int = 200
 const val MAX_QUERY_LENGTH: Int = 256
+const val HOME_RECENT_LIMIT: Int = 5
 
 sealed interface VaultContent {
     data object Loading : VaultContent
 
-    class Home(val favourites: List<ItemSummary>, val recent: List<ItemSummary>) : VaultContent
+    class Home(
+        val favourites: List<ItemSummary>,
+        val recent: List<ItemSummary>,
+        val allItems: List<ItemSummary>,
+    ) : VaultContent
 
     class Items(val items: List<ItemSummary>, val fromSearch: Boolean) : VaultContent
 
@@ -36,8 +41,6 @@ class VaultViewModel(
     var vaultName by mutableStateOf("")
         private set
     var kind by mutableStateOf<ItemKind?>(null)
-        private set
-    var browsingAll by mutableStateOf(false)
         private set
     var content by mutableStateOf<VaultContent>(VaultContent.Loading)
         private set
@@ -75,20 +78,14 @@ class VaultViewModel(
         request()
     }
 
-    fun openAllItems() {
-        browsingAll = true
-        request()
-    }
-
     fun back(): Boolean {
         if (query.text.isNotEmpty()) {
             query.clearText()
             request()
             return true
         }
-        if (kind != null || browsingAll) {
+        if (kind != null) {
             kind = null
-            browsingAll = false
             request()
             return true
         }
@@ -101,19 +98,25 @@ class VaultViewModel(
         val id = ++generation
         val text = query.text.toString().trim()
         val selected = kind
-        val everything = browsingAll
-        scheduler.runInBackground { load(id, text, selected, everything) }
+        scheduler.runInBackground { load(id, text, selected) }
     }
 
-    private fun load(id: Int, text: String, selected: ItemKind?, everything: Boolean) {
+    private fun load(id: Int, text: String, selected: ItemKind?) {
         if (id != generation) return
         val loaded = try {
             sessions.withSession { session ->
                 val name = session.vaultName()
                 val result = when {
                     text.isNotEmpty() -> VaultContent.Items(session.search(text, selected, SEARCH_LIMIT), true)
-                    selected != null || everything -> VaultContent.Items(session.items(selected), false)
-                    else -> session.home().let { VaultContent.Home(it.favourites, it.recent) }
+                    selected != null -> VaultContent.Items(session.items(selected), false)
+                    else -> {
+                        val home = session.home()
+                        val favouriteIds = home.favourites.mapTo(mutableSetOf()) { it.id }
+                        val recent = home.recent
+                            .filterNot { it.id in favouriteIds }
+                            .take(HOME_RECENT_LIMIT)
+                        VaultContent.Home(home.favourites, recent, session.items(null))
+                    }
                 }
                 name to result
             }
@@ -142,7 +145,6 @@ class VaultViewModel(
         generation += 1
         query.clearText()
         kind = null
-        browsingAll = false
         vaultName = ""
         content = VaultContent.Loading
     }
