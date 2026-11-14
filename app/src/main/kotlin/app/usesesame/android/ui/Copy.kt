@@ -91,6 +91,8 @@ object Copy {
     const val REVEAL = "Reveal"
     const val HIDE = "Hide"
     const val COPY = "Copy"
+    const val OPEN = "Open"
+    const val OPEN_WEBSITE_FAILED = "Sesame could not open that website on this phone."
     const val VERIFICATION_CODE = "Verification code"
     const val DETAILS = "Details"
     const val NOTES = "Notes"
@@ -343,6 +345,8 @@ object Copy {
     fun hideAction(label: String) = "$HIDE $label"
 
     fun copyAction(label: String) = "$COPY $label"
+
+    fun openAction(label: String) = "$OPEN $label"
 
     fun backupCodes(count: Int?) = if (count == null) "Backup codes" else "Backup codes ($count saved)"
 

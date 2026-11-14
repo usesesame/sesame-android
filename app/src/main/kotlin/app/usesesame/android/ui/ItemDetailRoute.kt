@@ -1,5 +1,8 @@
 package app.usesesame.android.ui
 
+import android.content.ActivityNotFoundException
+import android.content.Intent
+import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -23,7 +26,8 @@ fun ItemDetailRoute(
     onHistory: () -> Unit,
     onMove: () -> Unit,
 ) {
-    val app = LocalContext.current.sesame
+    val context = LocalContext.current
+    val app = context.sesame
     val model = remember(item.id) {
         ItemDetailViewModel(app.sessions, HandlerSearchScheduler(), app.clipboard, item.id, item.kind)
     }
@@ -34,8 +38,19 @@ fun ItemDetailRoute(
         onStopOrDispose { model.onLeft() }
     }
     var showingAttachments by remember(item.id) { mutableStateOf(false) }
+    var websiteError by remember(item.id) { mutableStateOf<String?>(null) }
     val password = rememberPasswordInput()
     val prompt = model.prompt
+    val openWebsite: (String) -> Unit = { url ->
+        if (isHttpWebsite(url)) {
+            try {
+                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+                websiteError = null
+            } catch (_: ActivityNotFoundException) {
+                websiteError = Copy.OPEN_WEBSITE_FAILED
+            }
+        }
+    }
     LaunchedEffect(model.deleted) { if (model.deleted) onBack() }
     BackHandler {
         when {
@@ -88,6 +103,7 @@ fun ItemDetailRoute(
                 tagInput = model.tagInput,
                 tagError = model.tagError,
                 working = model.working,
+                websiteError = websiteError,
             ),
             actions = DetailActions(
                 onBack = onBack,
@@ -103,6 +119,7 @@ fun ItemDetailRoute(
                 onAttachments = { showingAttachments = true },
                 onAddTag = model::addTag,
                 onRemoveTag = model::removeTag,
+                onOpenWebsite = openWebsite,
                 onDelete = model::requestDelete,
             ),
         )

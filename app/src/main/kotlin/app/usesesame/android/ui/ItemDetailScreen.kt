@@ -66,6 +66,7 @@ class DetailActions(
     val onAttachments: () -> Unit = {},
     val onAddTag: () -> Unit = {},
     val onRemoveTag: (String) -> Unit = {},
+    val onOpenWebsite: (String) -> Unit = {},
     val onDelete: () -> Unit = {},
 )
 
@@ -79,6 +80,7 @@ class DetailUi(
     val tagInput: TextFieldState = TextFieldState(),
     val tagError: String? = null,
     val working: Boolean = false,
+    val websiteError: String? = null,
 )
 
 @Composable
@@ -178,6 +180,7 @@ private fun LoadedDetail(
         }
     }
     ErrorText(ui.failure?.let(Copy::errorMessage), Modifier.padding(top = Spacing.s2))
+    ErrorText(ui.websiteError, Modifier.padding(top = Spacing.s2))
     ui.notice?.let {
         Text(
             text = it,
@@ -188,11 +191,18 @@ private fun LoadedDetail(
                 .semantics { liveRegion = LiveRegionMode.Polite },
         )
     }
+    val rows = expandWebsiteRows(layout.rows)
+    val credentialRows = rows.filter { detail.kind == ItemKind.Login && it.key in credentialKeys }
+    val remainingRows = rows.filterNot { detail.kind == ItemKind.Login && it.key in credentialKeys }
+    if (credentialRows.isNotEmpty()) {
+        SectionLabel(Copy.CREDENTIALS, Modifier.padding(top = Spacing.s5, bottom = Spacing.s1))
+        credentialRows.forEach { row -> FieldRow(row, ui.revealed[row.key], actions) }
+    }
     if (detail.hasTotp) {
         VerificationCodeSection(ui.code, ui.codeUnavailable, actions.onCopyCode)
     }
-    var previousGroup: String? = null
-    layout.rows.forEach { row ->
+    var previousGroup: String? = if (credentialRows.isNotEmpty()) Copy.CREDENTIALS else null
+    remainingRows.forEach { row ->
         val group = detailGroup(detail.kind, row.key)
         if (group != null && group != previousGroup) {
             SectionLabel(group, Modifier.padding(top = Spacing.s5, bottom = Spacing.s1))
@@ -351,6 +361,13 @@ private fun FieldRow(row: DetailRow, revealed: String?, actions: DetailActions) 
                 Column(modifier = Modifier.weight(1f)) {
                     MetaText(row.label)
                     BodyText(row.value, Modifier.padding(top = 2.dp))
+                }
+                if (row.key in websiteKeys && isHttpWebsite(row.value)) {
+                    TextAction(
+                        Copy.OPEN,
+                        { actions.onOpenWebsite(row.value) },
+                        Modifier.semantics { contentDescription = Copy.openAction(row.label) },
+                    )
                 }
                 TextAction(
                     Copy.COPY,

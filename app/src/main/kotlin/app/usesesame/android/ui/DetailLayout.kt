@@ -19,6 +19,30 @@ class DetailLayout(
     val legacy: List<DetailRow>,
 )
 
+internal fun expandWebsiteRows(rows: List<DetailRow>): List<DetailRow> {
+    val primary = (rows.firstOrNull { it.key == WEBSITE_KEY } as? DetailRow.Plain)?.value?.trim()
+    return rows.flatMap { row ->
+        if (row is DetailRow.Plain && row.key == MORE_WEBSITES_KEY) {
+            row.value
+                .split('\n')
+                .map { it.trim() }
+                .filter { it.isNotEmpty() && it != primary }
+                .map { DetailRow.Plain(row.key, row.label, it) }
+        } else {
+            listOf(row)
+        }
+    }
+}
+
+private const val WEBSITE_KEY = "url"
+private const val MORE_WEBSITES_KEY = "urls"
+
+internal fun isHttpWebsite(value: String): Boolean {
+    val trimmed = value.trim()
+    return trimmed.startsWith("http://", ignoreCase = true) ||
+        trimmed.startsWith("https://", ignoreCase = true)
+}
+
 enum class DetailCommand { Favourite, Move, History, Attachments, Delete }
 
 fun detailCommands(kind: ItemKind): List<DetailCommand> = buildList {

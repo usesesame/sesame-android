@@ -5,6 +5,7 @@ import app.usesesame.android.vault.ItemField
 import app.usesesame.android.vault.ItemKind
 import app.usesesame.android.vault.SecretSlot
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -192,6 +193,31 @@ class DetailLayoutTest {
             val layout = DetailLayouts.of(detail(it, emptyList()))
             assertTrue(layout.rows.isEmpty() && layout.blocks.isEmpty() && layout.legacy.isEmpty())
         }
+    }
+
+    @Test
+    fun additionalWebsitesBecomeOneRowEachWithoutThePrimary() {
+        val rows = listOf(
+            DetailRow.Plain("url", "Website", "https://mail.example.test"),
+            DetailRow.Plain(
+                "urls",
+                "Additional websites",
+                "https://alt.example.test\n https://mail.example.test \n\nhttps://second.example.test",
+            ),
+        )
+        val additional = expandWebsiteRows(rows)
+            .filter { it.key == "urls" }
+            .map { (it as DetailRow.Plain).value }
+        assertEquals(listOf("https://alt.example.test", "https://second.example.test"), additional)
+    }
+
+    @Test
+    fun onlyHttpAndHttpsWebsitesOpen() {
+        assertTrue(isHttpWebsite("https://mail.example.test"))
+        assertTrue(isHttpWebsite(" HTTP://mail.example.test "))
+        assertFalse(isHttpWebsite("javascript:alert(1)"))
+        assertFalse(isHttpWebsite("mailto:river@example.test"))
+        assertFalse(isHttpWebsite(""))
     }
 
     @Test
