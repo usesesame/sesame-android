@@ -52,13 +52,15 @@ import uniffi.sesame_mobile.SyncInspection
 import uniffi.sesame_mobile.SyncOutcome
 
 enum class PreviewScreen {
-    ImportIntro,
+    Welcome,
+    BringVault,
     CreateVault,
     CreateVaultProblem,
     SetupKit,
     SetupKitSaved,
     SetupVerify,
     SetupDone,
+    SetupDoneAutofill,
     SetupStuck,
     PasswordChangeCredentials,
     PasswordChangeNewPassword,
@@ -75,6 +77,7 @@ enum class PreviewScreen {
     Unlock,
     Vault,
     VaultAll,
+    VaultEmpty,
     VaultSearch,
     VaultKind,
     VaultNoResults,
@@ -476,7 +479,13 @@ fun PreviewGallery(screen: PreviewScreen, dark: Boolean = false, fontScale: Floa
             val empty = remember { TextFieldState() }
             val renameFolder = remember { TextFieldState("Travel desk") }
             when (screen) {
-                PreviewScreen.ImportIntro -> ImportIntroScreen(null, {}, {})
+                PreviewScreen.Welcome -> WelcomeScreen(error = null, onCreate = {}, onBringVault = {})
+                PreviewScreen.BringVault -> BringVaultScreen(
+                    onBack = {},
+                    onFromComputer = {},
+                    onFromFile = {},
+                    onJoinSync = {},
+                )
                 PreviewScreen.CreateVault -> CreateVaultScreen(
                     name = setupName,
                     password = password,
@@ -506,7 +515,16 @@ fun PreviewGallery(screen: PreviewScreen, dark: Boolean = false, fontScale: Floa
                     onVerify = {},
                     onShowKit = {},
                 )
-                PreviewScreen.SetupDone -> SetupDoneScreen {}
+                PreviewScreen.SetupDone -> SetupDoneScreen(
+                    autofillSelected = false,
+                    onOpen = {},
+                    onAction = {},
+                )
+                PreviewScreen.SetupDoneAutofill -> SetupDoneScreen(
+                    autofillSelected = true,
+                    onOpen = {},
+                    onAction = {},
+                )
                 PreviewScreen.SetupStuck -> SetupStuckScreen(
                     problem = SetupProblem.Vault(VaultErrorKind.SetupNotResumable),
                     canRetry = false,
@@ -613,6 +631,17 @@ fun PreviewGallery(screen: PreviewScreen, dark: Boolean = false, fontScale: Floa
                 }
                 PreviewScreen.VaultAll -> PreviewFrame(Destination.Vault) {
                     VaultScreen("Example vault", empty, null, VaultContent.Items(previewItems, false), {}, {})
+                }
+                PreviewScreen.VaultEmpty -> PreviewFrame(Destination.Vault) {
+                    VaultScreen(
+                        "Example vault",
+                        empty,
+                        null,
+                        VaultContent.Home(emptyList(), emptyList(), emptyList()),
+                        {},
+                        {},
+                        autofillSelected = false,
+                    )
                 }
                 PreviewScreen.VaultSearch -> PreviewFrame(Destination.Vault) {
                     VaultScreen(

@@ -4,13 +4,16 @@ import android.graphics.Paint
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
@@ -96,6 +99,8 @@ fun CreateVaultScreen(
         header = { PageHeader(Copy.CREATE_TITLE, onBack = if (busy) null else onCancel) },
         bottom = { PrimaryButton(Copy.CREATE_ACTION, onCreate, enabled = !busy) },
     ) {
+        MetaText(Copy.setupStep(1))
+        Spacer(Modifier.height(Spacing.s2))
         BodyText(Copy.CREATE_BODY)
         Spacer(Modifier.height(Spacing.s5))
         FilterField(name, Copy.VAULT_NAME, imeAction = ImeAction.Next)
@@ -135,6 +140,7 @@ fun KitScreen(
     KitPage(
         title = Copy.KIT_TITLE,
         body = Copy.KIT_BODY,
+        step = Copy.setupStep(2),
         kit = kit,
         readable = readable,
         saved = saved,
@@ -156,11 +162,16 @@ internal fun KitPage(
     onToggleReadable: () -> Unit,
     onSave: () -> Unit,
     onContinue: () -> Unit,
+    step: String? = null,
 ) {
     PageScreen(
         header = { PageHeader(title) },
         bottom = { PrimaryButton(Copy.KIT_CONTINUE, onContinue, enabled = kit != null) },
     ) {
+        if (step != null) {
+            MetaText(step)
+            Spacer(Modifier.height(Spacing.s2))
+        }
         BodyText(body)
         Spacer(Modifier.height(Spacing.s5))
         if (kit != null) KitDisplay(kit, readable)
@@ -193,6 +204,7 @@ fun ConfirmKitScreen(
         groups = groups,
         first = first,
         second = second,
+        step = Copy.setupStep(3),
         error = problem?.let(Copy::setupProblem),
         busy = busy,
         onVerify = onVerify,
@@ -209,6 +221,7 @@ internal fun ConfirmKitPage(
     busy: Boolean,
     onVerify: () -> Unit,
     onShowKit: () -> Unit,
+    step: String? = null,
 ) {
     PageScreen(
         header = { PageHeader(Copy.VERIFY_TITLE) },
@@ -219,6 +232,10 @@ internal fun ConfirmKitPage(
             }
         },
     ) {
+        if (step != null) {
+            MetaText(step)
+            Spacer(Modifier.height(Spacing.s2))
+        }
         BodyText(Copy.VERIFY_BODY)
         Spacer(Modifier.height(Spacing.s5))
         PasswordField(
@@ -241,13 +258,52 @@ internal fun ConfirmKitPage(
     }
 }
 
+enum class SetupDoneAction {
+    Import,
+    Autofill,
+    Backups,
+    Sync,
+}
+
 @Composable
-fun SetupDoneScreen(onOpen: () -> Unit) {
+fun SetupDoneScreen(
+    autofillSelected: Boolean,
+    onOpen: () -> Unit,
+    onAction: (SetupDoneAction) -> Unit,
+) {
     PageScreen(
         header = { PageHeader(Copy.DONE_TITLE) },
         bottom = { PrimaryButton(Copy.DONE_ACTION, onOpen) },
     ) {
         BodyText(Copy.DONE_BODY)
+        Spacer(Modifier.height(Spacing.s5))
+        SetupNextStep(Copy.DONE_IMPORT_TITLE, Copy.DONE_IMPORT_BODY) {
+            TextAction(Copy.DONE_IMPORT_ACTION, { onAction(SetupDoneAction.Import) })
+        }
+        HorizontalDivider(Modifier.padding(vertical = Spacing.s4), color = SesameTheme.colors.borderSoft)
+        SetupNextStep(Copy.DONE_AUTOFILL_TITLE, Copy.DONE_AUTOFILL_BODY) {
+            if (autofillSelected) {
+                MetaText(Copy.AUTOFILL_SELECTED)
+            } else {
+                TextAction(Copy.DONE_AUTOFILL_ACTION, { onAction(SetupDoneAction.Autofill) })
+            }
+        }
+        HorizontalDivider(Modifier.padding(vertical = Spacing.s4), color = SesameTheme.colors.borderSoft)
+        SetupNextStep(Copy.DONE_BACKUP_TITLE, Copy.DONE_BACKUP_BODY) {
+            TextAction(Copy.DONE_BACKUP_ACTION, { onAction(SetupDoneAction.Backups) })
+            TextAction(Copy.DONE_SYNC_ACTION, { onAction(SetupDoneAction.Sync) })
+        }
+    }
+}
+
+@Composable
+private fun SetupNextStep(title: String, body: String, actions: @Composable () -> Unit) {
+    Column(Modifier.fillMaxWidth()) {
+        SectionLabel(title)
+        Spacer(Modifier.height(Spacing.s2))
+        BodyText(body)
+        Spacer(Modifier.height(Spacing.s1))
+        Column(verticalArrangement = Arrangement.spacedBy(Spacing.s1)) { actions() }
     }
 }
 
@@ -279,7 +335,12 @@ fun SetupCheckingScreen() {
 }
 
 @Composable
-fun SetupRoute(model: SetupViewModel, onSaveKit: () -> Unit) {
+fun SetupRoute(
+    model: SetupViewModel,
+    autofillSelected: Boolean,
+    onSaveKit: () -> Unit,
+    onDoneAction: (SetupDoneAction) -> Unit,
+) {
     when (model.step) {
         SetupStep.Create -> {
             val password = rememberPasswordInput()
@@ -316,7 +377,14 @@ fun SetupRoute(model: SetupViewModel, onSaveKit: () -> Unit) {
                 onShowKit = { model.back() },
             )
         }
-        SetupStep.Done -> SetupDoneScreen(model::finish)
+        SetupStep.Done -> SetupDoneScreen(
+            autofillSelected = autofillSelected,
+            onOpen = model::finish,
+            onAction = { action ->
+                model.finish()
+                onDoneAction(action)
+            },
+        )
         SetupStep.Stuck -> SetupStuckScreen(
             problem = model.problem,
             canRetry = (model.problem as? SetupProblem.Vault)?.kind != VaultErrorKind.SetupNotResumable,

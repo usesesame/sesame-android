@@ -5,20 +5,38 @@ import androidx.compose.ui.tooling.preview.Preview
 
 @Preview
 @Composable
-fun ImportIntroLight() {
-    PreviewGallery(PreviewScreen.ImportIntro, dark = false, fontScale = 1f)
+fun WelcomeLight() {
+    PreviewGallery(PreviewScreen.Welcome, dark = false, fontScale = 1f)
 }
 
 @Preview
 @Composable
-fun ImportIntroDark() {
-    PreviewGallery(PreviewScreen.ImportIntro, dark = true, fontScale = 1f)
+fun WelcomeDark() {
+    PreviewGallery(PreviewScreen.Welcome, dark = true, fontScale = 1f)
 }
 
 @Preview
 @Composable
-fun ImportIntroLarge() {
-    PreviewGallery(PreviewScreen.ImportIntro, dark = false, fontScale = 2f)
+fun WelcomeLarge() {
+    PreviewGallery(PreviewScreen.Welcome, dark = false, fontScale = 2f)
+}
+
+@Preview
+@Composable
+fun BringVaultLight() {
+    PreviewGallery(PreviewScreen.BringVault, dark = false, fontScale = 1f)
+}
+
+@Preview
+@Composable
+fun BringVaultDark() {
+    PreviewGallery(PreviewScreen.BringVault, dark = true, fontScale = 1f)
+}
+
+@Preview
+@Composable
+fun BringVaultLarge() {
+    PreviewGallery(PreviewScreen.BringVault, dark = false, fontScale = 2f)
 }
 
 @Preview
@@ -181,6 +199,24 @@ fun VaultAllDark() {
 @Composable
 fun VaultAllLarge() {
     PreviewGallery(PreviewScreen.VaultAll, dark = false, fontScale = 2f)
+}
+
+@Preview
+@Composable
+fun VaultEmptyLight() {
+    PreviewGallery(PreviewScreen.VaultEmpty, dark = false, fontScale = 1f)
+}
+
+@Preview
+@Composable
+fun VaultEmptyDark() {
+    PreviewGallery(PreviewScreen.VaultEmpty, dark = true, fontScale = 1f)
+}
+
+@Preview
+@Composable
+fun VaultEmptyLarge() {
+    PreviewGallery(PreviewScreen.VaultEmpty, dark = false, fontScale = 2f)
 }
 
 @Preview
@@ -595,6 +631,24 @@ fun SetupDoneDark() {
 @Composable
 fun SetupDoneLarge() {
     PreviewGallery(PreviewScreen.SetupDone, dark = false, fontScale = 2f)
+}
+
+@Preview
+@Composable
+fun SetupDoneAutofillLight() {
+    PreviewGallery(PreviewScreen.SetupDoneAutofill, dark = false, fontScale = 1f)
+}
+
+@Preview
+@Composable
+fun SetupDoneAutofillDark() {
+    PreviewGallery(PreviewScreen.SetupDoneAutofill, dark = true, fontScale = 1f)
+}
+
+@Preview
+@Composable
+fun SetupDoneAutofillLarge() {
+    PreviewGallery(PreviewScreen.SetupDoneAutofill, dark = false, fontScale = 2f)
 }
 
 @Preview

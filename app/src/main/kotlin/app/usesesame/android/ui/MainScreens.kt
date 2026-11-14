@@ -68,6 +68,20 @@ enum class Destination(val label: String, val icon: Int) {
 private val RAIL_WIDE_WIDTH = 840.dp
 private val RAIL_MIN_WIDTH = 600.dp
 
+enum class EmptyVaultRow {
+    AddLogin,
+    Import,
+    Autofill,
+    Sync,
+}
+
+fun emptyVaultRows(autofillSelected: Boolean): List<EmptyVaultRow> = buildList {
+    add(EmptyVaultRow.AddLogin)
+    add(EmptyVaultRow.Import)
+    if (!autofillSelected) add(EmptyVaultRow.Autofill)
+    add(EmptyVaultRow.Sync)
+}
+
 @Composable
 fun MainFrame(
     destination: Destination,
@@ -198,6 +212,9 @@ fun VaultScreen(
     onOpenGenerator: () -> Unit = {},
     onAdd: () -> Unit = {},
     onOpenImport: () -> Unit = {},
+    onOpenAutofillSettings: () -> Unit = {},
+    onOpenSync: () -> Unit = {},
+    autofillSelected: Boolean = false,
 ) {
     TabScreen(
         header = {
@@ -222,7 +239,16 @@ fun VaultScreen(
                     Copy.errorMessage(content.kind),
                     Modifier.padding(vertical = Spacing.s4),
                 )
-                is VaultContent.Home -> HomeList(content, onOpenItem, onOpenImport, Modifier.weight(1f))
+                is VaultContent.Home -> HomeList(
+                    home = content,
+                    autofillSelected = autofillSelected,
+                    onOpenItem = onOpenItem,
+                    onAdd = onAdd,
+                    onOpenImport = onOpenImport,
+                    onOpenAutofillSettings = onOpenAutofillSettings,
+                    onOpenSync = onOpenSync,
+                    modifier = Modifier.weight(1f),
+                )
                 is VaultContent.Items -> ItemList(content, kind, query.text.isBlank(), onOpenItem, Modifier.weight(1f))
             }
         }
@@ -232,8 +258,12 @@ fun VaultScreen(
 @Composable
 private fun HomeList(
     home: VaultContent.Home,
+    autofillSelected: Boolean,
     onOpenItem: (ItemSummary) -> Unit,
+    onAdd: () -> Unit,
     onOpenImport: () -> Unit,
+    onOpenAutofillSettings: () -> Unit,
+    onOpenSync: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     LazyColumn(modifier = modifier.fillMaxWidth()) {
@@ -250,7 +280,16 @@ private fun HomeList(
             }
         }
         if (home.allItems.isEmpty()) {
-            item(key = "import") { NavigationRow(label = ImportCopy.EMPTY_VAULT_ACTION, onClick = onOpenImport) }
+            item(key = "get-started-heading") { ListHeading(Copy.EMPTY_VAULT_TITLE) }
+            items(items = emptyVaultRows(autofillSelected), key = { it.name }) { row ->
+                when (row) {
+                    EmptyVaultRow.AddLogin -> NavigationRow(Copy.EMPTY_VAULT_ADD, onAdd)
+                    EmptyVaultRow.Import -> NavigationRow(ImportCopy.EMPTY_VAULT_ACTION, onOpenImport)
+                    EmptyVaultRow.Autofill ->
+                        NavigationRow(Copy.EMPTY_VAULT_AUTOFILL, onOpenAutofillSettings)
+                    EmptyVaultRow.Sync -> NavigationRow(Copy.EMPTY_VAULT_SYNC, onOpenSync)
+                }
+            }
         } else {
             item(key = "all-items-heading") { ListHeading(Copy.ALL_ITEMS) }
             items(items = home.allItems, key = { "all-${it.id}" }) { item ->

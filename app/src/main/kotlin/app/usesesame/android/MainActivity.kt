@@ -34,13 +34,14 @@ import app.usesesame.android.session.HandlerSearchScheduler
 import app.usesesame.android.ui.BackupsRoute
 import app.usesesame.android.ui.BackupsViewModel
 import app.usesesame.android.ui.AppSettingsRoute
+import app.usesesame.android.ui.BringVaultScreen
 import app.usesesame.android.ui.CodesScreen
 import app.usesesame.android.ui.CodesViewModel
 import app.usesesame.android.ui.Copy
 import app.usesesame.android.ui.Destination
 import app.usesesame.android.ui.GeneratorScreen
 import app.usesesame.android.ui.GeneratorViewModel
-import app.usesesame.android.ui.ImportIntroScreen
+import app.usesesame.android.ui.WelcomeScreen
 import app.usesesame.android.ui.HealthRoute
 import app.usesesame.android.ui.ImportRoute
 import app.usesesame.android.ui.ImportViewModel
@@ -69,6 +70,7 @@ import app.usesesame.android.ui.SettingsScreen
 import app.usesesame.android.ui.SyncRoute
 import app.usesesame.android.ui.SyncViewModel
 import app.usesesame.android.ui.SetupCheckingScreen
+import app.usesesame.android.ui.SetupDoneAction
 import app.usesesame.android.ui.SetupRoute
 import app.usesesame.android.ui.SetupViewModel
 import app.usesesame.android.ui.VaultScreen
@@ -133,7 +135,9 @@ private fun MainRoot() {
     var generatorOpen by rememberSaveable { mutableStateOf(false) }
     var importOpen by rememberSaveable { mutableStateOf(false) }
     var backupsOpen by rememberSaveable { mutableStateOf(false) }
+    var syncOpen by rememberSaveable { mutableStateOf(false) }
     var pcLinkOpen by rememberSaveable { mutableStateOf(false) }
+    var bringVaultOpen by rememberSaveable { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     var settingsError by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
@@ -165,6 +169,19 @@ private fun MainRoot() {
         autofillSelected = manager?.hasEnabledAutofillServices() == true
     }
 
+    fun openAutofillSettings() {
+        val intent = Intent(
+            Settings.ACTION_REQUEST_SET_AUTOFILL_SERVICE,
+            Uri.fromParts("package", context.packageName, null),
+        )
+        try {
+            context.startActivity(intent)
+            settingsError = null
+        } catch (_: ActivityNotFoundException) {
+            settingsError = Copy.AUTOFILL_SETTINGS_UNAVAILABLE
+        }
+    }
+
     DisposableEffect(app) {
         val remove = app.sessions.addLockListener {
             unlocked = false
@@ -174,7 +191,9 @@ private fun MainRoot() {
             generatorOpen = false
             importOpen = false
             backupsOpen = false
+            syncOpen = false
             pcLinkOpen = false
+            bringVaultOpen = false
         }
         onDispose { remove() }
     }
@@ -252,7 +271,20 @@ private fun MainRoot() {
             firstImport = !hasVault,
         )
 
-        setup.step != null -> SetupRoute(setup, onSaveKit = { kitSaver.launch(KitFile.NAME) })
+        setup.step != null -> SetupRoute(
+            model = setup,
+            autofillSelected = autofillSelected,
+            onSaveKit = { kitSaver.launch(KitFile.NAME) },
+            onDoneAction = { action ->
+                destination = Destination.Vault
+                when (action) {
+                    SetupDoneAction.Import -> importOpen = true
+                    SetupDoneAction.Autofill -> openAutofillSettings()
+                    SetupDoneAction.Backups -> backupsOpen = true
+                    SetupDoneAction.Sync -> syncOpen = true
+                }
+            },
+        )
 
         unlocked && !setup.inspected -> SetupCheckingScreen()
 
@@ -270,35 +302,35 @@ private fun MainRoot() {
             onSetImportOpen = { importOpen = it },
             backupsOpen = backupsOpen,
             onSetBackupsOpen = { backupsOpen = it },
+            syncOpen = syncOpen,
+            onSetSyncOpen = { syncOpen = it },
             pcLink = pcLink,
             autofillSelected = autofillSelected,
             settingsError = settingsError,
             onVaultRemoved = { refreshStatus() },
             onLock = { app.sessions.lock() },
-            onOpenAutofillSettings = {
-                val intent = Intent(
-                    Settings.ACTION_REQUEST_SET_AUTOFILL_SERVICE,
-                    Uri.fromParts("package", context.packageName, null),
-                )
-                try {
-                    context.startActivity(intent)
-                    settingsError = null
-                } catch (_: ActivityNotFoundException) {
-                    settingsError = Copy.AUTOFILL_SETTINGS_UNAVAILABLE
-                }
-            },
+            onOpenAutofillSettings = { openAutofillSettings() },
         )
 
-        !hasVault && pickedFile == null -> ImportIntroScreen(
+        !hasVault && pickedFile == null && bringVaultOpen -> BringVaultScreen(
+            onBack = { bringVaultOpen = false },
+            onFromComputer = {
+                error = null
+                pcLinkOpen = true
+            },
+            onFromFile = { picker.launch(arrayOf("*/*")) },
+            onJoinSync = null,
+        )
+
+        !hasVault && pickedFile == null -> WelcomeScreen(
             error = error,
-            onChooseFile = { picker.launch(arrayOf("*/*")) },
             onCreate = {
                 error = null
                 setup.start()
             },
-            onLinkPc = {
+            onBringVault = {
                 error = null
-                pcLinkOpen = true
+                bringVaultOpen = true
             },
         )
 
@@ -369,6 +401,8 @@ private fun UnlockedRoot(
     onSetImportOpen: (Boolean) -> Unit,
     backupsOpen: Boolean,
     onSetBackupsOpen: (Boolean) -> Unit,
+    syncOpen: Boolean,
+    onSetSyncOpen: (Boolean) -> Unit,
     pcLink: PcLinkViewModel,
     autofillSelected: Boolean,
     settingsError: String?,
@@ -380,7 +414,6 @@ private fun UnlockedRoot(
     val sessions = app.sessions
     var appSettingsOpen by remember { mutableStateOf(false) }
     var pcLinkOpen by rememberSaveable { mutableStateOf(false) }
-    var syncOpen by remember { mutableStateOf(false) }
     var removeVaultOpen by remember { mutableStateOf(false) }
     val sync: SyncViewModel = viewModel(
         factory = viewModelFactory {
@@ -470,7 +503,7 @@ private fun UnlockedRoot(
         return
     }
     if (syncOpen) {
-        SyncRoute(sync, { syncOpen = false })
+        SyncRoute(sync, { onSetSyncOpen(false) })
         return
     }
     if (removeVaultOpen) {
@@ -491,7 +524,7 @@ private fun UnlockedRoot(
         navigation.reset()
         healthOpen = false
         pcLinkOpen = false
-        syncOpen = false
+        onSetSyncOpen(false)
         onSelect(it)
     }
     when (screen) {
@@ -525,6 +558,9 @@ private fun UnlockedRoot(
                         onOpenGenerator = { onSetGeneratorOpen(true) },
                         onAdd = navigation::chooseKind,
                         onOpenImport = { onSetImportOpen(true) },
+                        autofillSelected = autofillSelected,
+                        onOpenAutofillSettings = onOpenAutofillSettings,
+                        onOpenSync = { onSetSyncOpen(true) },
                     )
                 }
                 Destination.Codes -> {
@@ -553,7 +589,7 @@ private fun UnlockedRoot(
                         onOpenBackups = { onSetBackupsOpen(true) },
                         onOpenPcLink = { pcLinkOpen = true },
                         pcLinkDetail = pcLink.summary,
-                        onOpenSync = { syncOpen = true },
+                        onOpenSync = { onSetSyncOpen(true) },
                         syncDetail = sync.summary,
                         onOpenAppSettings = { appSettingsOpen = true },
                         onRemoveVault = {
@@ -604,6 +640,9 @@ private fun VaultTab(
     onOpenGenerator: () -> Unit,
     onAdd: () -> Unit,
     onOpenImport: () -> Unit,
+    autofillSelected: Boolean,
+    onOpenAutofillSettings: () -> Unit,
+    onOpenSync: () -> Unit,
 ) {
     LaunchedEffect(vault) { vault.open() }
     LaunchedEffect(vault) {
@@ -624,5 +663,8 @@ private fun VaultTab(
         onOpenGenerator = onOpenGenerator,
         onAdd = onAdd,
         onOpenImport = onOpenImport,
+        onOpenAutofillSettings = onOpenAutofillSettings,
+        onOpenSync = onOpenSync,
+        autofillSelected = autofillSelected,
     )
 }

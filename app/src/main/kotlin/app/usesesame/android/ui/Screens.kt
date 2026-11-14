@@ -1,5 +1,6 @@
 package app.usesesame.android.ui
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -14,28 +15,53 @@ import app.usesesame.android.theme.Spacing
 import app.usesesame.android.vault.LoginSummary
 
 @Composable
-fun ImportIntroScreen(
+fun WelcomeScreen(
     error: String?,
-    onChooseFile: () -> Unit,
-    onCreate: (() -> Unit)? = null,
-    onLinkPc: (() -> Unit)? = null,
+    onCreate: () -> Unit,
+    onBringVault: () -> Unit,
 ) {
     PageScreen(
-        header = { PageHeader(Copy.IMPORT_TITLE) },
+        header = { PageHeader(Copy.WELCOME_TITLE) },
         bottom = {
             ErrorText(error)
             Spacer(Modifier.height(Spacing.s2))
             ButtonStack {
-                PrimaryButton(Copy.IMPORT_CHOOSE, onChooseFile)
-                if (onLinkPc != null) SecondaryButton(PcLinkCopy.FIRST_SETUP_TITLE, onLinkPc)
-                if (onCreate != null) SecondaryButton(Copy.CREATE_VAULT, onCreate)
+                PrimaryButton(Copy.WELCOME_CREATE, onCreate)
+                SecondaryButton(Copy.WELCOME_HAVE_VAULT, onBringVault)
             }
         },
     ) {
-        BodyText(Copy.IMPORT_BODY)
-        if (onLinkPc != null) {
-            Spacer(Modifier.height(Spacing.s3))
-            BodyText(PcLinkCopy.INTRO_FIRST)
+        BodyText(Copy.WELCOME_BODY)
+    }
+}
+
+@Composable
+fun BringVaultScreen(
+    onBack: () -> Unit,
+    onFromComputer: () -> Unit,
+    onFromFile: () -> Unit,
+    onJoinSync: (() -> Unit)? = null,
+) {
+    BackHandler(onBack = onBack)
+    PageScreen(header = { PageHeader(Copy.BRING_TITLE, onBack = onBack) }) {
+        BodyText(Copy.BRING_BODY)
+        Spacer(Modifier.height(Spacing.s4))
+        NavigationRow(
+            label = Copy.BRING_COMPUTER,
+            onClick = onFromComputer,
+            detail = Copy.BRING_COMPUTER_DETAIL,
+        )
+        NavigationRow(
+            label = Copy.BRING_FILE,
+            onClick = onFromFile,
+            detail = Copy.BRING_FILE_DETAIL,
+        )
+        if (onJoinSync != null) {
+            NavigationRow(
+                label = Copy.BRING_SYNC,
+                onClick = onJoinSync,
+                detail = Copy.BRING_SYNC_DETAIL,
+            )
         }
     }
 }

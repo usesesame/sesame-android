@@ -46,7 +46,7 @@ object ImportCopy {
     const val SAFETY_COPY_KEPT =
         "Sesame kept a copy of your vault from before this import. You can find it under Settings, Backups."
     const val OPEN_ACTION = "Import from another manager"
-    const val EMPTY_VAULT_ACTION = "Import from another manager"
+    const val EMPTY_VAULT_ACTION = "Import from another password manager"
     const val BITWARDEN_CSV_NOTE =
         "Sesame reads only the logins in a Bitwarden CSV file, and it leaves out custom fields. The JSON export keeps those and also brings in secure notes, cards, identities and SSH keys."
     const val USE_BITWARDEN_JSON = "Use Bitwarden JSON"

@@ -14,7 +14,6 @@ import java.util.Locale
 object PcLinkCopy {
     const val SETTINGS_ENTRY = "PC link"
     const val TITLE = "PC link"
-    const val FIRST_SETUP_TITLE = "Set up from a PC"
     const val NOT_LINKED = "Not linked"
     const val BROKEN = "Link needs attention"
     const val PENDING = "Link setup not finished"
@@ -24,8 +23,6 @@ object PcLinkCopy {
 
     const val INTRO =
         "Link this phone to a PC on the same Wi-Fi or local network. You can then fetch an encrypted snapshot without turning on Sync."
-    const val INTRO_FIRST =
-        "Link this phone to a PC on the same Wi-Fi or local network and import the first copy of its vault."
     const val FIND_PC = "Find a PC on this network"
     const val FINDING = "Looking for PCs"
     const val ENTER_ADDRESS = "Enter address manually"

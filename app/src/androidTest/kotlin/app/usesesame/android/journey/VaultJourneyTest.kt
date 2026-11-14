@@ -44,7 +44,7 @@ class VaultJourneyTest {
     @Test
     fun newVaultRejectsMismatchedPasswordsBeforeCreatingAFile() {
         ActivityScenario.launch(MainActivity::class.java).use {
-            click(Copy.CREATE_VAULT)
+            click(Copy.WELCOME_CREATE)
             field(Copy.MASTER_PASSWORD, MASTER_PASSWORD)
             field(Copy.CONFIRM_MASTER_PASSWORD, "fictional-wrong-value-0")
             click(Copy.CREATE_ACTION)
