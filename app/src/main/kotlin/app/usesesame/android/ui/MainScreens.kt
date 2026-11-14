@@ -370,7 +370,9 @@ private fun CodeListRow(row: CodeRow, onCopy: (CodeRow) -> Unit) {
                 TextAction(
                     Copy.COPY,
                     { onCopy(row) },
-                    Modifier.semantics { contentDescription = Copy.copyAction(row.title) },
+                    Modifier
+                        .align(Alignment.End)
+                        .semantics { contentDescription = Copy.copyAction(row.title) },
                 )
             }
         }
