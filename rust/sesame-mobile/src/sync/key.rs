@@ -109,7 +109,8 @@ pub(crate) fn take_new_key(
                 } else {
                     Some(digest_after_commit(&payload).map_err(|_| MobileError::Internal)?)
                 };
-                let kit = install_adopted_vault(vault, key, (*payload).clone(), secret)?;
+                let kit = install_adopted_vault(vault, key, (*payload).clone(), secret, None)?
+                    .ok_or(MobileError::Internal)?;
                 (kept, kit)
             };
             core.finish_sync_adoption(expected_epoch)?;

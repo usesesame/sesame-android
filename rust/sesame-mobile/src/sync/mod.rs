@@ -20,6 +20,7 @@ use sesame_sync::coordinator::Coordinator;
 use sesame_sync::server_address::ServerAddress;
 #[cfg(feature = "e2e")]
 use zeroize::Zeroize;
+use zeroize::Zeroizing;
 
 use crate::session::VaultSession;
 
@@ -82,7 +83,7 @@ pub struct SyncConnectionStatus {
 pub struct SyncJoinStatus {
     pub entry_count: u64,
     pub revision: u64,
-    pub recovery_kit: String,
+    pub recovery_kit: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
@@ -569,9 +570,19 @@ impl SyncService {
         code: String,
         device_name: String,
         master_password: Vec<u8>,
+        keep_recovery_kit: Option<Vec<u8>>,
     ) -> Result<SyncJoinStatus, SyncFailure> {
         self.inner.join_cancel.store(false, Ordering::SeqCst);
-        join::join_with_code(&self.inner, &session, &code, &device_name, &master_password)
+        let master_password = Zeroizing::new(master_password);
+        let keep_recovery_kit = keep_recovery_kit.map(Zeroizing::new);
+        join::join_with_code(
+            &self.inner,
+            &session,
+            &code,
+            &device_name,
+            &master_password,
+            keep_recovery_kit.as_deref().map(Vec::as_slice),
+        )
     }
 
     pub fn sync_now(&self, session: Arc<VaultSession>) -> Result<SyncRunStatus, SyncFailure> {

@@ -885,6 +885,7 @@ fn the_android_sync_client_round_trips_with_the_desktop_against_the_real_service
                 code,
                 "Fictional Phone".to_string(),
                 PASSWORD.as_bytes().to_vec(),
+                None,
             )
         })
     };
@@ -895,7 +896,7 @@ fn the_android_sync_client_round_trips_with_the_desktop_against_the_real_service
         .expect("the phone joins");
     assert_eq!(joined.entry_count, 1);
     assert_eq!(joined.revision, 1);
-    assert!(!joined.recovery_kit.is_empty());
+    assert!(joined.recovery_kit.is_some_and(|kit| !kit.is_empty()));
     assert_eq!(android_title(&phone_session), LOGIN_TITLE);
 
     android_edit(&phone_session, ANDROID_EDIT);

@@ -4,7 +4,8 @@ use std::time::{Duration, Instant};
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use base64::Engine;
 use sesame_core::crypto::{
-    default_kdf_params, derive_key, encrypt_bytes, master_password_kdf_params,
+    bytes_match, decrypt_bytes, default_kdf_params, derive_key, encrypt_bytes,
+    master_password_kdf_params,
 };
 use sesame_core::loader::VaultLoader;
 use sesame_core::types::{CipherBlob, VaultPayload};
@@ -24,7 +25,7 @@ use sesame_sync::wire::{
     MAX_RESPONSE_BYTES, PATH_ACTIVATE, PATH_DEVICE_LIST, PATH_KEY_PACKAGE, PATH_PAIRINGS,
     PATH_PAIRING_CONFIRM, PATH_PAIRING_MINE, PATH_SNAPSHOT, PATH_STATE,
 };
-use zeroize::Zeroize;
+use zeroize::{Zeroize, Zeroizing};
 
 use crate::error::MobileError;
 use crate::password::password_text;
@@ -109,6 +110,56 @@ fn verify_password(session: &VaultSession, master_password: &[u8]) -> Result<(),
             _ => SyncFailure::InvalidInput,
         })?;
     if verified {
+        Ok(())
+    } else {
+        Err(SyncFailure::InvalidInput)
+    }
+}
+
+const MAX_KEPT_KIT_BYTES: usize = 256;
+
+#[derive(Clone, Copy)]
+struct JoinSecrets<'a> {
+    master_password: &'a [u8],
+    kept_kit: Option<&'a str>,
+}
+
+fn kept_kit_text(kit: &[u8]) -> Result<Zeroizing<String>, SyncFailure> {
+    if kit.is_empty() || kit.len() > MAX_KEPT_KIT_BYTES {
+        return Err(SyncFailure::InvalidInput);
+    }
+    let text = std::str::from_utf8(kit).map_err(|_| SyncFailure::InvalidInput)?;
+    Ok(Zeroizing::new(text.trim().to_ascii_uppercase()))
+}
+
+pub(crate) fn kit_opens_vault(vault: &UnlockedVault, kit: &str) -> Result<bool, MobileError> {
+    if !vault.setup_complete {
+        return Ok(false);
+    }
+    let (Some(recovery_kdf), Some(recovery_wrap)) =
+        (vault.recovery_kdf.as_ref(), vault.recovery_wrap.as_ref())
+    else {
+        return Ok(false);
+    };
+    let wrapping =
+        Zeroizing::new(derive_key(kit, recovery_kdf).map_err(|_| MobileError::Internal)?);
+    let Ok(recovered) = decrypt_bytes(&wrapping, recovery_wrap, RECOVERY_WRAP_AAD) else {
+        return Ok(false);
+    };
+    let recovered = Zeroizing::new(recovered);
+    vault
+        .expose_vault_key(|key| Ok(bytes_match(recovered.as_slice(), key)))
+        .map_err(|_| MobileError::Internal)
+}
+
+fn verify_kept_kit(session: &VaultSession, kit: &str) -> Result<(), SyncFailure> {
+    let opens = session
+        .with_core(|core| kit_opens_vault(core.vault_ref()?, kit))
+        .map_err(|error| match error {
+            MobileError::Locked => SyncFailure::Locked,
+            _ => SyncFailure::Internal,
+        })?;
+    if opens {
         Ok(())
     } else {
         Err(SyncFailure::InvalidInput)
@@ -238,16 +289,22 @@ fn adopt(
     expected_epoch: u64,
     key: [u8; 32],
     payload: VaultPayload,
-    master_password: &[u8],
+    secrets: JoinSecrets<'_>,
     vault_id: &str,
-) -> Result<String, SyncFailure> {
-    let secret = password_text(master_password).map_err(|_| SyncFailure::InvalidInput)?;
+) -> Result<Option<String>, SyncFailure> {
+    let kept_kit = secrets.kept_kit;
+    let secret = password_text(secrets.master_password).map_err(|_| SyncFailure::InvalidInput)?;
     let mut key = key;
     let result = session.with_core(|core| {
         core.require_sync_epoch(expected_epoch)?;
         let vault = core.vault_mut_for_sync()?;
         if !verify_master_password(vault, secret)? {
             return Err(MobileError::PasswordIncorrect);
+        }
+        if let Some(kit) = kept_kit {
+            if !kit_opens_vault(vault, kit)? {
+                return Err(MobileError::WrongRecoveryKit);
+            }
         }
         let current = vault.open_payload().map_err(|_| MobileError::Internal)?;
         let local_bytes = serde_json::to_vec(&*current).map_err(|_| MobileError::Internal)?;
@@ -263,7 +320,7 @@ fn adopt(
         )
         .map_err(|_| MobileError::StorageFailed)?;
         let _ = sesame_sync::conflict_backup::prune_counting(&directory, &[written]);
-        let kit = install_adopted_vault(vault, key, payload, secret)?;
+        let kit = install_adopted_vault(vault, key, payload, secret, kept_kit)?;
         core.finish_sync_adoption(expected_epoch)?;
         Ok(kit)
     });
@@ -272,7 +329,7 @@ fn adopt(
     result.map_err(|error| match error {
         MobileError::SyncStale => SyncFailure::VaultChanged,
         MobileError::Locked => SyncFailure::Locked,
-        MobileError::PasswordIncorrect => SyncFailure::InvalidInput,
+        MobileError::PasswordIncorrect | MobileError::WrongRecoveryKit => SyncFailure::InvalidInput,
         MobileError::StorageFailed => SyncFailure::StorageFailed,
         _ => SyncFailure::ServerRefused,
     })
@@ -283,12 +340,16 @@ pub(crate) fn install_adopted_vault(
     key: [u8; 32],
     payload: VaultPayload,
     secret: &str,
-) -> Result<String, MobileError> {
+    kept_kit: Option<&str>,
+) -> Result<Option<String>, MobileError> {
     let kdf = master_password_kdf_params();
     let wrapping =
         zeroize::Zeroizing::new(derive_key(secret, &kdf).map_err(|_| MobileError::Internal)?);
     let key_wrap = encrypt_bytes(&wrapping, &key, WRAP_AAD).map_err(|_| MobileError::Internal)?;
-    let kit = generate_recovery_kit().map_err(|_| MobileError::Internal)?;
+    let kit = match kept_kit {
+        Some(kept) => Zeroizing::new(kept.to_string()),
+        None => Zeroizing::new(generate_recovery_kit().map_err(|_| MobileError::Internal)?),
+    };
     let recovery_kdf = default_kdf_params();
     let recovery_key = zeroize::Zeroizing::new(
         derive_key(&kit, &recovery_kdf).map_err(|_| MobileError::Internal)?,
@@ -317,7 +378,7 @@ pub(crate) fn install_adopted_vault(
         return Err(MobileError::StorageFailed);
     }
     drop(previous.5);
-    Ok(kit)
+    Ok(kept_kit.is_none().then(|| kit.to_string()))
 }
 
 fn complete_join(
@@ -327,7 +388,7 @@ fn complete_join(
     identity: &DeviceIdentity,
     mut pending: SyncState,
     package: KeyPackageV3,
-    master_password: &[u8],
+    secrets: JoinSecrets<'_>,
 ) -> Result<SyncJoinStatus, SyncFailure> {
     let entries = {
         let raw = client
@@ -451,7 +512,7 @@ fn complete_join(
         expected_epoch,
         key,
         payload,
-        master_password,
+        secrets,
         &pending.vault_id,
     )?;
     pending.activated_epoch = package.vault_epoch;
@@ -471,6 +532,7 @@ pub(crate) fn join_with_code(
     code: &str,
     device_name: &str,
     master_password: &[u8],
+    kept_kit: Option<&[u8]>,
 ) -> Result<SyncJoinStatus, SyncFailure> {
     if code.trim().is_empty() || code.len() > 256 {
         return Err(SyncFailure::InvalidInput);
@@ -487,6 +549,14 @@ pub(crate) fn join_with_code(
         return Err(SyncFailure::InvalidInput);
     }
     verify_password(session, master_password)?;
+    let kept_kit = kept_kit.map(kept_kit_text).transpose()?;
+    if let Some(kit) = kept_kit.as_deref() {
+        verify_kept_kit(session, kit)?;
+    }
+    let secrets = JoinSecrets {
+        master_password,
+        kept_kit: kept_kit.as_deref().map(String::as_str),
+    };
     let client = connect(inner)?;
     check_available(&client)?;
     let identity = match load_identity(&inner.dir, &inner.protector)? {
@@ -507,13 +577,7 @@ pub(crate) fn join_with_code(
         }
         let package = wait_for_package(inner, &client, &identity, &pending)?;
         return complete_join(
-            inner,
-            session,
-            &client,
-            &identity,
-            pending,
-            package,
-            master_password,
+            inner, session, &client, &identity, pending, package, secrets,
         );
     }
     let signing_key = URL_SAFE_NO_PAD.encode(identity.signing_public_key());
@@ -552,13 +616,7 @@ pub(crate) fn join_with_code(
             .map_err(|_| SyncFailure::Fork)?;
         save_state(inner, &pending)?;
         complete_join(
-            inner,
-            session,
-            &client,
-            &identity,
-            pending,
-            package,
-            master_password,
+            inner, session, &client, &identity, pending, package, secrets,
         )
     })();
     if outcome.is_err() && read_join_state(inner)?.is_none() {

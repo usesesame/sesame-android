@@ -321,6 +321,25 @@ fn local_session() -> (Arc<VaultSession>, crate::test_support::TestDir) {
     (session, directory)
 }
 
+fn finished_session() -> (Arc<VaultSession>, Vec<u8>, crate::test_support::TestDir) {
+    let directory = crate::test_support::TestDir::new();
+    let path = directory
+        .path("vault.sesame")
+        .to_string_lossy()
+        .into_owned();
+    let created = crate::setup::create_vault(
+        path,
+        "Fictional phone vault".to_string(),
+        PASSWORD.as_bytes().to_vec(),
+    )
+    .expect("created");
+    created
+        .session
+        .complete_recovery_setup(created.recovery_kit.clone())
+        .expect("finished");
+    (created.session, created.recovery_kit, directory)
+}
+
 fn joined_service(
     world: &Arc<Mutex<JoinWorld>>,
 ) -> (
@@ -358,6 +377,7 @@ fn the_newcomer_joins_with_the_right_code_and_adopts_the_synced_vault() {
             code,
             "Android phone".to_string(),
             PASSWORD.as_bytes().to_vec(),
+            None,
         )
         .expect("joined");
     assert_eq!(status.entry_count, 0);
@@ -381,7 +401,10 @@ fn the_newcomer_joins_with_the_right_code_and_adopts_the_synced_vault() {
     .expect("backups")
     .count();
     assert_eq!(backups, 1);
-    assert!(!status.recovery_kit.is_empty());
+    assert!(status
+        .recovery_kit
+        .as_ref()
+        .is_some_and(|kit| !kit.is_empty()));
     let requests = server.requests();
     assert!(requests
         .iter()
@@ -405,6 +428,7 @@ fn the_wrong_code_is_refused_and_the_local_vault_is_unchanged() {
         "AAAAAAAAAA".to_string(),
         "Android phone".to_string(),
         PASSWORD.as_bytes().to_vec(),
+        None,
     );
     assert_eq!(result, Err(SyncFailure::ServerRefused));
     assert_eq!(session.vault_name().expect("name"), before);
@@ -427,6 +451,7 @@ fn a_rate_limited_pairing_poll_waits_before_asking_again() {
             code,
             "Android phone".to_string(),
             PASSWORD.as_bytes().to_vec(),
+            None,
         )
         .expect("joined after backoff");
     let sleeps = pause.slept();
@@ -448,4 +473,95 @@ impl Clone for FakeKeys {
             key_id: self.key_id.clone(),
         }
     }
+}
+
+#[test]
+fn joining_with_the_kit_just_written_down_keeps_that_kit() {
+    let world = JoinWorld::new();
+    let code = world.lock().expect("world").code.clone();
+    let (service, _server, _pause) = joined_service(&world);
+    service
+        .link_official("a".repeat(32), "Android phone".to_string())
+        .expect("linked");
+    let (session, kit, directory) = finished_session();
+    let lowercase = String::from_utf8(kit.clone())
+        .expect("kit text")
+        .to_ascii_lowercase();
+    let status = service
+        .join_with_code(
+            Arc::clone(&session),
+            code,
+            "Android phone".to_string(),
+            PASSWORD.as_bytes().to_vec(),
+            Some(format!("  {lowercase}  ").into_bytes()),
+        )
+        .expect("joined");
+    assert_eq!(status.recovery_kit, None);
+    session.lock();
+    let path = directory
+        .path("vault.sesame")
+        .to_string_lossy()
+        .into_owned();
+    let reopened = VaultSession::unlock_recovery(path, kit).expect("kit still opens the vault");
+    assert_eq!(
+        reopened.vault_name().expect("name"),
+        "Fictional synced vault"
+    );
+}
+
+#[test]
+fn a_kit_that_does_not_open_this_vault_is_refused_before_pairing() {
+    let world = JoinWorld::new();
+    let code = world.lock().expect("world").code.clone();
+    let (service, server, _pause) = joined_service(&world);
+    service
+        .link_official("a".repeat(32), "Android phone".to_string())
+        .expect("linked");
+    let (session, _kit, _directory) = finished_session();
+    let (_other, other_kit, _other_directory) = finished_session();
+    let before = server.requests().len();
+    for wrong in [other_kit, Vec::new(), vec![0xff, 0xfe], vec![b'A'; 300]] {
+        let result = service.join_with_code(
+            Arc::clone(&session),
+            code.clone(),
+            "Android phone".to_string(),
+            PASSWORD.as_bytes().to_vec(),
+            Some(wrong),
+        );
+        assert_eq!(result, Err(SyncFailure::InvalidInput));
+    }
+    assert_eq!(server.requests().len(), before);
+    assert_eq!(session.vault_name().expect("name"), "Fictional phone vault");
+    assert!(!files::state_path(&inner(&service).dir).exists());
+}
+
+#[test]
+fn a_kit_from_an_unfinished_setup_is_not_kept() {
+    let world = JoinWorld::new();
+    let code = world.lock().expect("world").code.clone();
+    let (service, server, _pause) = joined_service(&world);
+    service
+        .link_official("a".repeat(32), "Android phone".to_string())
+        .expect("linked");
+    let directory = crate::test_support::TestDir::new();
+    let path = directory
+        .path("vault.sesame")
+        .to_string_lossy()
+        .into_owned();
+    let created = crate::setup::create_vault(
+        path,
+        "Fictional phone vault".to_string(),
+        PASSWORD.as_bytes().to_vec(),
+    )
+    .expect("created");
+    let before = server.requests().len();
+    let result = service.join_with_code(
+        Arc::clone(&created.session),
+        code,
+        "Android phone".to_string(),
+        PASSWORD.as_bytes().to_vec(),
+        Some(created.recovery_kit.clone()),
+    );
+    assert_eq!(result, Err(SyncFailure::InvalidInput));
+    assert_eq!(server.requests().len(), before);
 }
