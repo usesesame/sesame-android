@@ -87,7 +87,7 @@ object Copy {
     const val DOCUMENT_DETAILS = "Document details"
     const val NO_CODES = "No login in this vault has a verification code."
     const val NO_CODE_MATCHES = "No codes match that search."
-    const val FILTER_CODES = "Filter codes"
+    const val SEARCH_CODES = "Search codes"
     const val BACK = "Back"
     const val REVEAL = "Reveal"
     const val HIDE = "Hide"

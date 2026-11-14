@@ -19,8 +19,6 @@ class CodeRow(
     val current: CurrentCode?,
 )
 
-const val CODES_FILTER_AFTER: Int = 5
-
 fun filterCodeRows(rows: List<CodeRow>, query: String): List<CodeRow> {
     val text = query.trim()
     if (text.isEmpty()) return rows

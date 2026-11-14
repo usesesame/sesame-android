@@ -305,44 +305,44 @@ fun CodesScreen(
     TabScreen(
         header = { PageHeader(Copy.CODES, display = true) },
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .verticalScroll(rememberScrollState()),
-        ) {
-            when (content) {
-                CodesContent.Loading -> MetaText(Copy.LOADING, Modifier.padding(vertical = Spacing.s4))
-                is CodesContent.Failed -> ErrorText(Copy.errorMessage(content.kind))
-                is CodesContent.Loaded -> {
-                    notice?.let {
-                        MetaText(
-                            it,
-                            Modifier
-                                .padding(bottom = Spacing.s2)
-                                .semantics { liveRegion = LiveRegionMode.Polite },
-                        )
-                    }
-                    if (content.rows.isEmpty()) {
-                        BodyText(Copy.NO_CODES)
-                    } else {
-                        val filtering = content.rows.size > CODES_FILTER_AFTER
-                        if (filtering) {
-                            SearchField(filter, Copy.FILTER_CODES, MAX_QUERY_LENGTH)
-                            Spacer(Modifier.height(Spacing.s2))
+        Column(Modifier.fillMaxSize()) {
+            val rows = (content as? CodesContent.Loaded)?.rows.orEmpty()
+            if (rows.isNotEmpty()) {
+                SearchField(filter, Copy.SEARCH_CODES, MAX_QUERY_LENGTH)
+                Spacer(Modifier.height(Spacing.s2))
+            }
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState()),
+            ) {
+                when (content) {
+                    CodesContent.Loading -> MetaText(Copy.LOADING, Modifier.padding(vertical = Spacing.s4))
+                    is CodesContent.Failed -> ErrorText(Copy.errorMessage(content.kind))
+                    is CodesContent.Loaded -> {
+                        notice?.let {
+                            MetaText(
+                                it,
+                                Modifier
+                                    .padding(bottom = Spacing.s2)
+                                    .semantics { liveRegion = LiveRegionMode.Polite },
+                            )
                         }
-                        val shown = filterCodeRows(
-                            content.rows,
-                            if (filtering) filter.text.toString() else "",
-                        )
-                        if (shown.isEmpty()) {
-                            BodyText(Copy.NO_CODE_MATCHES)
+                        if (rows.isEmpty()) {
+                            BodyText(Copy.NO_CODES)
                         } else {
-                            shown.forEach { row -> CodeListRow(row, onCopy) }
+                            val shown = filterCodeRows(rows, filter.text.toString())
+                            if (shown.isEmpty()) {
+                                BodyText(Copy.NO_CODE_MATCHES)
+                            } else {
+                                shown.forEach { row -> CodeListRow(row, onCopy) }
+                            }
                         }
                     }
                 }
+                Spacer(Modifier.height(Spacing.s5))
             }
-            Spacer(Modifier.height(Spacing.s5))
         }
     }
 }
