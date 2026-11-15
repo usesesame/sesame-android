@@ -21,7 +21,7 @@ required-features = ["e2e"]
 [dependencies]
 sesame-core = { git = "file:///home/domka/.t3/worktrees/Sesame/extract-sync-crate-1ffb4290c4e299ba", rev = "0b52706a9430c6726a937b06896b78b04e61920f" }
 sesame-sync = { git = "file:///home/domka/.t3/worktrees/Sesame/extract-sync-crate-1ffb4290c4e299ba", rev = "0b52706a9430c6726a937b06896b78b04e61920f" }
-uniffi = "=0.32.2"
+uniffi = { version = "=0.32.2", default-features = false }
 zeroize = "=1.9.1"
 rand = "=0.10.3"
 unicode-normalization = "=0.1.26"
