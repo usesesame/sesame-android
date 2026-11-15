@@ -12,9 +12,16 @@ import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import app.usesesame.android.R
 import app.usesesame.android.theme.SesameTheme
 import app.usesesame.android.theme.Spacing
 import app.usesesame.android.vault.LoginSummary
+
+private val WelcomeStepIcons = listOf(
+    R.drawable.ic_onboard_password,
+    R.drawable.ic_onboard_kit,
+    R.drawable.ic_onboard_check,
+)
 
 @Composable
 fun WelcomeScreen(
@@ -23,7 +30,7 @@ fun WelcomeScreen(
     onBringVault: () -> Unit,
 ) {
     PageScreen(
-        header = { PageHeader(Copy.WELCOME_TITLE, display = true) },
+        header = {},
         bottom = {
             ErrorText(error)
             Spacer(Modifier.height(Spacing.s2))
@@ -33,16 +40,17 @@ fun WelcomeScreen(
             }
         },
     ) {
+        Spacer(Modifier.height(Spacing.s6))
+        SesameMark()
+        Spacer(Modifier.height(Spacing.s5))
+        PageHeader(Copy.WELCOME_TITLE, display = true)
+        Spacer(Modifier.height(Spacing.s1))
         BodyText(Copy.WELCOME_BODY)
         Spacer(Modifier.height(Spacing.s5))
-        SectionLabel(Copy.WELCOME_STEPS_LABEL)
         Copy.WELCOME_STEPS.forEachIndexed { index, step ->
-            Spacer(Modifier.height(Spacing.s3))
-            Row {
-                MetaText("${index + 1}", Modifier.width(Spacing.s5))
-                BodyText(step, Modifier.weight(1f))
-            }
+            IconLine(WelcomeStepIcons[index], step, order = index + 1)
         }
+        Spacer(Modifier.height(Spacing.s4))
     }
 }
 
@@ -55,23 +63,25 @@ fun BringVaultScreen(
 ) {
     BackHandler(onBack = onBack)
     PageScreen(header = { PageHeader(Copy.BRING_TITLE, onBack = onBack) }) {
-        BodyText(Copy.BRING_BODY)
-        Spacer(Modifier.height(Spacing.s4))
+        Spacer(Modifier.height(Spacing.s2))
         NavigationRow(
             label = Copy.BRING_COMPUTER,
             onClick = onFromComputer,
             detail = Copy.BRING_COMPUTER_DETAIL,
+            icon = R.drawable.ic_onboard_computer,
         )
         NavigationRow(
             label = Copy.BRING_FILE,
             onClick = onFromFile,
             detail = Copy.BRING_FILE_DETAIL,
+            icon = R.drawable.ic_onboard_file,
         )
         if (onJoinSync != null) {
             NavigationRow(
                 label = Copy.BRING_SYNC,
                 onClick = onJoinSync,
                 detail = Copy.BRING_SYNC_DETAIL,
+                icon = R.drawable.ic_onboard_sync,
             )
         }
     }

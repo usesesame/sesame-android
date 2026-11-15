@@ -283,11 +283,14 @@ private fun HomeList(
             item(key = "get-started-heading") { ListHeading(Copy.EMPTY_VAULT_TITLE) }
             items(items = emptyVaultRows(autofillSelected), key = { it.name }) { row ->
                 when (row) {
-                    EmptyVaultRow.AddLogin -> NavigationRow(Copy.EMPTY_VAULT_ADD, onAdd)
-                    EmptyVaultRow.Import -> NavigationRow(ImportCopy.EMPTY_VAULT_ACTION, onOpenImport)
+                    EmptyVaultRow.AddLogin ->
+                        NavigationRow(Copy.EMPTY_VAULT_ADD, onAdd, icon = R.drawable.ic_onboard_add)
+                    EmptyVaultRow.Import ->
+                        NavigationRow(ImportCopy.EMPTY_VAULT_ACTION, onOpenImport, icon = R.drawable.ic_onboard_import)
                     EmptyVaultRow.Autofill ->
-                        NavigationRow(Copy.EMPTY_VAULT_AUTOFILL, onOpenAutofillSettings)
-                    EmptyVaultRow.Sync -> NavigationRow(Copy.EMPTY_VAULT_SYNC, onOpenSync)
+                        NavigationRow(Copy.EMPTY_VAULT_AUTOFILL, onOpenAutofillSettings, icon = R.drawable.ic_onboard_autofill)
+                    EmptyVaultRow.Sync ->
+                        NavigationRow(Copy.EMPTY_VAULT_SYNC, onOpenSync, icon = R.drawable.ic_onboard_sync)
                 }
             }
         } else {

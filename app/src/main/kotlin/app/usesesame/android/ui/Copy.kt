@@ -11,42 +11,37 @@ import app.usesesame.android.vault.VaultErrorKind
 
 object Copy {
     const val WELCOME_TITLE = "Welcome to Sesame"
-    const val WELCOME_BODY =
-        "Sesame keeps your passwords in an encrypted vault on this phone. You can change any of this later in Settings."
-    const val WELCOME_STEPS_LABEL = "Setup has three short steps"
+    const val WELCOME_BODY = "Your passwords stay encrypted on this phone, where only you can open them."
     val WELCOME_STEPS = listOf(
-        "Choose a master password that opens your vault.",
-        "Write down a recovery kit that opens the vault if you forget that password.",
-        "Type two parts of the kit back so you know you saved it.",
+        "Pick a master password",
+        "Write down your recovery kit",
+        "Check that you saved it",
     )
     const val WELCOME_CREATE = "Create a new vault"
     const val WELCOME_HAVE_VAULT = "I already use Sesame"
-    const val BRING_TITLE = "Bring your vault to this phone"
-    const val BRING_BODY = "Choose where your vault is now."
+    const val BRING_TITLE = "Bring your vault"
     const val BRING_COMPUTER = "From a computer nearby"
-    const val BRING_COMPUTER_DETAIL = "Link to Sesame on a PC on the same Wi-Fi"
+    const val BRING_COMPUTER_DETAIL = "Sesame on a PC on the same Wi-Fi"
     const val BRING_FILE = "From a vault file"
-    const val BRING_FILE_DETAIL = "Choose a Sesame vault file saved on this phone"
+    const val BRING_FILE_DETAIL = "A Sesame vault file on this phone"
     const val BRING_SYNC = "Join Sync"
-    const val BRING_SYNC_DETAIL = "Open a vault that already syncs from a desktop"
+    const val BRING_SYNC_DETAIL = "A vault that already syncs from your desktop"
     const val IMPORT_PASSWORD_TITLE = "Master password"
     const val IMPORT_PASSWORD_BODY = "Enter the master password for the vault file you chose."
     const val IMPORT_CONFIRM = "Import"
     const val IMPORT_CHOOSE_ANOTHER = "Choose another file"
     const val CREATE_TITLE = "Create your vault"
-    const val CREATE_BODY =
-        "Choose a master password. You will get a one-time recovery kit to write down."
+    const val CREATE_BODY = "This password opens your vault. Sesame cannot reset it for you."
     const val CREATE_SYNC_TITLE = "Set up this phone"
     const val CREATE_SYNC_BODY =
-        "Choose a master password for this phone and write down one recovery kit. Sesame then opens Sync so you can join the vault from your desktop."
+        "Pick a master password for this phone. After you save your recovery kit, Sesame opens Sync."
     const val CREATE_HINT = "Use at least 12 characters. A memorable passphrase is usually best."
     const val VAULT_NAME = "Vault name"
     const val DEFAULT_VAULT_NAME = "My Sesame vault"
     const val CONFIRM_MASTER_PASSWORD = "Confirm master password"
     const val CREATE_ACTION = "Create vault"
     const val KIT_TITLE = "Write this down"
-    const val KIT_BODY =
-        "You need this kit if you forget your master password. Sesame will not show it again."
+    const val KIT_BODY = "This kit opens your vault if you forget your master password. Sesame shows it only once."
     const val KIT_DESCRIPTION =
         "Recovery kit, five groups of five characters. It is drawn on the screen and not read aloud."
     const val KIT_READABLE = "Let my screen reader read the kit"
@@ -58,24 +53,22 @@ object Copy {
     const val KIT_NOT_IN_VAULT = "Do not save the kit in this vault."
     const val KIT_CONTINUE = "Continue"
     const val VERIFY_TITLE = "Verify your kit"
-    const val VERIFY_BODY = "Enter the groups Sesame asks for to prove you saved the kit."
+    const val VERIFY_BODY = "Type these two groups from the kit you wrote down."
     const val VERIFY_ACTION = "Verify"
     const val VERIFY_SHOW_KIT = "Show my kit again"
-    const val DONE_TITLE = "Your vault is ready"
-    const val DONE_BODY = "Your vault stays on this phone unless you turn on Sync."
+    const val DONE_TITLE = "You're all set"
+    const val DONE_BODY = "Your vault is ready on this phone. Pick what to do first, or open it now."
     const val DONE_ACTION = "Open my vault"
-    const val DONE_IMPORT_TITLE = "Bring in your logins"
-    const val DONE_IMPORT_BODY =
-        "Import an export from your old password manager. Sesame lists what it kept and what it left out, so keep the old one until you have checked."
-    const val DONE_IMPORT_ACTION = "Import"
+    const val DONE_NEXT_LABEL = "Next steps"
+    const val DONE_IMPORT_TITLE = "Import your logins"
+    const val DONE_IMPORT_DETAIL = "From another password manager"
     const val DONE_AUTOFILL_TITLE = "Turn on autofill"
-    const val DONE_AUTOFILL_BODY = "Let Sesame fill passwords in apps and browsers on this phone."
-    const val DONE_AUTOFILL_ACTION = "Autofill settings"
-    const val DONE_BACKUP_TITLE = "Back up or sync"
-    const val DONE_BACKUP_BODY =
-        "Keep an encrypted backup somewhere other than this phone, or join Sync to keep this vault in step with a desktop."
-    const val DONE_BACKUP_ACTION = "Open backups"
-    const val DONE_SYNC_ACTION = "Set up Sync"
+    const val DONE_AUTOFILL_DETAIL = "Fill passwords in apps and browsers"
+    const val DONE_AUTOFILL_ON = "Autofill is on"
+    const val DONE_BACKUP_TITLE = "Make a backup"
+    const val DONE_BACKUP_DETAIL = "Keep an encrypted copy off this phone"
+    const val DONE_SYNC_TITLE = "Set up Sync"
+    const val DONE_SYNC_DETAIL = "Keep this vault in step with your desktop"
     const val EMPTY_VAULT_TITLE = "Get started"
     const val EMPTY_VAULT_ADD = "Add a login"
     const val EMPTY_VAULT_AUTOFILL = "Turn on autofill"

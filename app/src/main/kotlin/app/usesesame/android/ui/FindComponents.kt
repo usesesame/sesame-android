@@ -227,6 +227,7 @@ fun NavigationRow(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     detail: String? = null,
+    @DrawableRes icon: Int? = null,
 ) {
     val colors = SesameTheme.colors
     Column(modifier = modifier.fillMaxWidth()) {
@@ -238,6 +239,15 @@ fun NavigationRow(
                 .clickable(onClick = onClick)
                 .padding(vertical = Spacing.s3),
         ) {
+            if (icon != null) {
+                Icon(
+                    painter = painterResource(icon),
+                    contentDescription = null,
+                    tint = colors.accentLink,
+                    modifier = Modifier.size(22.dp),
+                )
+                Spacer(Modifier.width(Spacing.s4))
+            }
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = label,

@@ -4,7 +4,6 @@ import android.graphics.Paint
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -14,10 +13,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.input.TextFieldState
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.nativeCanvas
@@ -107,8 +104,8 @@ fun CreateVaultScreen(
         },
         bottom = { PrimaryButton(Copy.CREATE_ACTION, onCreate, enabled = !busy) },
     ) {
-        MetaText(Copy.setupStep(1))
-        Spacer(Modifier.height(Spacing.s2))
+        StepProgress(1)
+        Spacer(Modifier.height(Spacing.s4))
         BodyText(if (forSync) Copy.CREATE_SYNC_BODY else Copy.CREATE_BODY)
         Spacer(Modifier.height(Spacing.s5))
         if (!forSync) {
@@ -150,7 +147,7 @@ fun KitScreen(
     KitPage(
         title = Copy.KIT_TITLE,
         body = Copy.KIT_BODY,
-        step = Copy.setupStep(2),
+        step = 2,
         kit = kit,
         readable = readable,
         saved = saved,
@@ -172,15 +169,15 @@ internal fun KitPage(
     onToggleReadable: () -> Unit,
     onSave: () -> Unit,
     onContinue: () -> Unit,
-    step: String? = null,
+    step: Int? = null,
 ) {
     PageScreen(
         header = { PageHeader(title) },
         bottom = { PrimaryButton(Copy.KIT_CONTINUE, onContinue, enabled = kit != null) },
     ) {
         if (step != null) {
-            MetaText(step)
-            Spacer(Modifier.height(Spacing.s2))
+            StepProgress(step)
+            Spacer(Modifier.height(Spacing.s4))
         }
         BodyText(body)
         Spacer(Modifier.height(Spacing.s5))
@@ -214,7 +211,7 @@ fun ConfirmKitScreen(
         groups = groups,
         first = first,
         second = second,
-        step = Copy.setupStep(3),
+        step = 3,
         error = problem?.let(Copy::setupProblem),
         busy = busy,
         onVerify = onVerify,
@@ -231,7 +228,7 @@ internal fun ConfirmKitPage(
     busy: Boolean,
     onVerify: () -> Unit,
     onShowKit: () -> Unit,
-    step: String? = null,
+    step: Int? = null,
 ) {
     PageScreen(
         header = { PageHeader(Copy.VERIFY_TITLE) },
@@ -243,8 +240,8 @@ internal fun ConfirmKitPage(
         },
     ) {
         if (step != null) {
-            MetaText(step)
-            Spacer(Modifier.height(Spacing.s2))
+            StepProgress(step)
+            Spacer(Modifier.height(Spacing.s4))
         }
         BodyText(Copy.VERIFY_BODY)
         Spacer(Modifier.height(Spacing.s5))
@@ -282,42 +279,56 @@ fun SetupDoneScreen(
     onAction: (SetupDoneAction) -> Unit,
 ) {
     PageScreen(
-        header = { PageHeader(Copy.DONE_TITLE) },
+        header = {},
         bottom = { PrimaryButton(Copy.DONE_ACTION, onOpen) },
     ) {
+        Spacer(Modifier.height(Spacing.s6))
+        ReadyCheck()
+        Spacer(Modifier.height(Spacing.s5))
+        PageHeader(Copy.DONE_TITLE, display = true)
+        Spacer(Modifier.height(Spacing.s1))
         BodyText(Copy.DONE_BODY)
         Spacer(Modifier.height(Spacing.s5))
-        SetupNextStep(Copy.DONE_IMPORT_TITLE, Copy.DONE_IMPORT_BODY) {
-            TextAction(Copy.DONE_IMPORT_ACTION, { onAction(SetupDoneAction.Import) })
-        }
-        HorizontalDivider(Modifier.padding(vertical = Spacing.s4), color = SesameTheme.colors.borderSoft)
-        SetupNextStep(Copy.DONE_AUTOFILL_TITLE, Copy.DONE_AUTOFILL_BODY) {
-            if (autofillSelected) {
-                MetaText(Copy.AUTOFILL_SELECTED)
-            } else {
-                TextAction(Copy.DONE_AUTOFILL_ACTION, { onAction(SetupDoneAction.Autofill) })
-            }
-        }
-        HorizontalDivider(Modifier.padding(vertical = Spacing.s4), color = SesameTheme.colors.borderSoft)
-        SetupNextStep(Copy.DONE_BACKUP_TITLE, Copy.DONE_BACKUP_BODY) {
-            TextAction(Copy.DONE_BACKUP_ACTION, { onAction(SetupDoneAction.Backups) })
-            TextAction(Copy.DONE_SYNC_ACTION, { onAction(SetupDoneAction.Sync) })
-        }
-    }
-}
-
-@Composable
-private fun SetupNextStep(title: String, body: String, actions: @Composable () -> Unit) {
-    Column(Modifier.fillMaxWidth()) {
-        SectionLabel(title)
-        Spacer(Modifier.height(Spacing.s2))
-        BodyText(body)
+        SectionLabel(Copy.DONE_NEXT_LABEL)
         Spacer(Modifier.height(Spacing.s1))
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(Spacing.s2, Alignment.End),
-            verticalAlignment = Alignment.CenterVertically,
-        ) { actions() }
+        NextStepRow(
+            icon = R.drawable.ic_onboard_import,
+            title = Copy.DONE_IMPORT_TITLE,
+            detail = Copy.DONE_IMPORT_DETAIL,
+            onClick = { onAction(SetupDoneAction.Import) },
+            order = 1,
+        )
+        if (autofillSelected) {
+            NextStepRow(
+                icon = R.drawable.ic_onboard_check,
+                title = Copy.DONE_AUTOFILL_ON,
+                onClick = null,
+                order = 2,
+            )
+        } else {
+            NextStepRow(
+                icon = R.drawable.ic_onboard_autofill,
+                title = Copy.DONE_AUTOFILL_TITLE,
+                detail = Copy.DONE_AUTOFILL_DETAIL,
+                onClick = { onAction(SetupDoneAction.Autofill) },
+                order = 2,
+            )
+        }
+        NextStepRow(
+            icon = R.drawable.ic_backup_create,
+            title = Copy.DONE_BACKUP_TITLE,
+            detail = Copy.DONE_BACKUP_DETAIL,
+            onClick = { onAction(SetupDoneAction.Backups) },
+            order = 3,
+        )
+        NextStepRow(
+            icon = R.drawable.ic_onboard_sync,
+            title = Copy.DONE_SYNC_TITLE,
+            detail = Copy.DONE_SYNC_DETAIL,
+            onClick = { onAction(SetupDoneAction.Sync) },
+            order = 4,
+        )
+        Spacer(Modifier.height(Spacing.s4))
     }
 }
 
