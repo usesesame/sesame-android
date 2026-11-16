@@ -277,7 +277,7 @@ class PcLinkTransferTest {
     }
 
     private companion object {
-        const val VALIDATION_PACKAGE = "app.usesesame.android.pclinkvalidation"
+        const val VALIDATION_PACKAGE = "app.usesesame.passwords.pclinkvalidation"
         const val ENDPOINT_HOST = "10.0.2.2"
         const val PHONE_LABEL = "Sesame test phone"
         const val PAIRING_CODE = "ABCDEFGHJK"

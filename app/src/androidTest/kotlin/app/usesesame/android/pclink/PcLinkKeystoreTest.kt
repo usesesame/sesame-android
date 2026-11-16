@@ -126,7 +126,7 @@ class PcLinkKeystoreTest {
     }
 
     private companion object {
-        const val VALIDATION_PACKAGE = "app.usesesame.android.pclinkvalidation"
+        const val VALIDATION_PACKAGE = "app.usesesame.passwords.pclinkvalidation"
     }
 
     @Test

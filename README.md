@@ -39,7 +39,7 @@ Gradle dependency verification is on. After you change a dependency, run `./grad
 
 ## Isolated instrumented tests
 
-Use the isolated debug build for device tests. Its application ID is `app.usesesame.android.journey`, and the test APK is `app.usesesame.android.journey.test`. Journey fixtures check the application ID before clearing their disposable vault data. They refuse to clear the normal `app.usesesame.android` package.
+Use the isolated debug build for device tests. Its application ID is `app.usesesame.passwords.journey`, and the test APK is `app.usesesame.passwords.journey.test`. Journey fixtures check the application ID before clearing their disposable vault data. They refuse to clear the normal `app.usesesame.passwords` package.
 
 Replace `DEVICE_SERIAL` with the target device serial. These commands install both isolated APKs and the Example Login test app, then run the instrumented suite. The provider tests temporarily change the selected autofill service and restore its previous value afterward.
 
@@ -48,5 +48,5 @@ source scripts/env.sh && ./gradlew -PsesameIsolatedTest=true :app:assembleDebug 
 source scripts/env.sh && adb -s DEVICE_SERIAL install -r app/build/outputs/apk/debug/app-debug.apk
 source scripts/env.sh && adb -s DEVICE_SERIAL install -r app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
 source scripts/env.sh && adb -s DEVICE_SERIAL install -r filltarget/build/outputs/apk/debug/filltarget-debug.apk
-source scripts/env.sh && adb -s DEVICE_SERIAL shell am instrument -w app.usesesame.android.journey.test/androidx.test.runner.AndroidJUnitRunner
+source scripts/env.sh && adb -s DEVICE_SERIAL shell am instrument -w app.usesesame.passwords.journey.test/androidx.test.runner.AndroidJUnitRunner
 ```

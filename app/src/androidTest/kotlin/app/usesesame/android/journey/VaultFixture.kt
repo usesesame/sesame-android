@@ -5,7 +5,7 @@ import app.usesesame.android.sesame
 import java.io.File
 
 internal const val MASTER_PASSWORD = "fictional-otter-meadow-42"
-private const val ISOLATED_PACKAGE = "app.usesesame.android.journey"
+private const val ISOLATED_PACKAGE = "app.usesesame.passwords.journey"
 private const val FIXTURE_ASSET = "fictional-3.sesame"
 
 internal class VaultFixture(private val instrumentation: Instrumentation) {

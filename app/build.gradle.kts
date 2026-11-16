@@ -32,7 +32,7 @@ android {
     ndkVersion = "28.2.13676358"
 
     defaultConfig {
-        applicationId = "app.usesesame.android"
+        applicationId = "app.usesesame.passwords"
         minSdk = 30
         targetSdk = 36
         versionCode = 1
