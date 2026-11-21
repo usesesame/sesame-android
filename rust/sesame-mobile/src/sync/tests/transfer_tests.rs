@@ -17,7 +17,7 @@ use sesame_sync::state::{payload_digest, SyncState};
 use super::fake::{
     FakeKeys, FakeProtector, FakeReply, FakeServer, RecordingPause, OFFICIAL_URL, PASSWORD,
 };
-use super::link_tests::{inner, service};
+use super::link_tests::inner;
 use crate::session::VaultSession;
 use crate::sync::files;
 use crate::sync::protector::ProtectionAdapter;
@@ -38,26 +38,33 @@ struct RemoveBody {
     packages: Vec<sesame_sync::request::KeyPackageV3>,
 }
 
-struct RoutineWorld {
-    keys: FakeKeys,
-    vault_id: String,
+pub(super) struct RoutineWorld {
+    pub(super) keys: FakeKeys,
+    pub(super) vault_id: String,
     vault_key: [u8; 32],
-    identity: DeviceIdentity,
+    pub(super) identity: DeviceIdentity,
     list: DeviceList,
-    entries: Vec<DeviceListEntry>,
-    headers: Vec<Header>,
+    pub(super) entries: Vec<DeviceListEntry>,
+    pub(super) headers: Vec<Header>,
     ciphertexts: HashMap<u64, String>,
-    current: u64,
+    pub(super) current: u64,
     device_state: String,
     activated: bool,
+    pub(super) minimum_android: Option<String>,
+    pub(super) overrides: Vec<(&'static str, &'static str, FakeReply)>,
 }
 
 impl RoutineWorld {
-    fn new() -> Arc<Mutex<Self>> {
+    pub(super) fn new() -> Arc<Mutex<Self>> {
+        Self::for_vault(
+            fixture_key(),
+            fixture_payload().vault_id.clone().expect("vault id"),
+        )
+    }
+
+    pub(super) fn for_vault(vault_key: [u8; 32], vault_id: String) -> Arc<Mutex<Self>> {
         let keys = FakeKeys::new(11, "official-key");
         let identity = DeviceIdentity::generate().expect("identity");
-        let vault_key = fixture_key();
-        let vault_id = fixture_payload().vault_id.clone().expect("vault id");
         let create = create_entry(
             &identity,
             &vault_id,
@@ -77,15 +84,20 @@ impl RoutineWorld {
             current: 0,
             device_state: "approved".to_string(),
             activated: true,
+            minimum_android: None,
+            overrides: Vec::new(),
         }))
     }
 
-    fn add_payload(&mut self, payload: &VaultPayload) {
+    pub(super) fn add_payload(&mut self, payload: &VaultPayload) {
+        self.add_bytes(&serialize_payload(payload).expect("serialize"));
+    }
+
+    pub(super) fn add_bytes(&mut self, serialized: &[u8]) {
         let previous = self.headers.last().cloned();
         let plan =
             plan_header(&self.identity.device_id, &self.list, previous.as_ref()).expect("plan");
-        let serialized = serialize_payload(payload).expect("serialize");
-        let blob = encrypt_bytes(&self.vault_key, &serialized, &plan.aad()).expect("encrypt");
+        let blob = encrypt_bytes(&self.vault_key, serialized, &plan.aad()).expect("encrypt");
         let nonce = URL_SAFE_NO_PAD.decode(&blob.nonce).expect("nonce");
         let ciphertext = URL_SAFE_NO_PAD
             .decode(&blob.ciphertext)
@@ -161,8 +173,17 @@ impl RoutineWorld {
 
     fn handle(&mut self, request: &super::fake::Recorded) -> FakeReply {
         let endpoint = request.endpoint().split('?').next().unwrap_or_default();
+        if let Some((_, _, reply)) = self
+            .overrides
+            .iter()
+            .find(|(method, path, _)| *method == request.method && *path == endpoint)
+        {
+            return reply.clone();
+        }
         match (request.method.as_str(), endpoint) {
-            ("GET", "/v1/capabilities") => FakeReply::bytes(200, self.keys.capabilities(None)),
+            ("GET", "/v1/capabilities") => {
+                FakeReply::bytes(200, self.keys.capabilities(self.minimum_android.as_deref()))
+            }
             ("POST", "/v1/desktop/link") => super::fake::link_response("Android phone"),
             ("GET", "/v1/sync/checkpoints") => FakeReply::json(200, json!({"checkpoints": []})),
             ("POST", "/v1/sync/checkpoints") => FakeReply::empty(204),
@@ -235,7 +256,7 @@ fn fixture_payload() -> VaultPayload {
     opened.payload.clone()
 }
 
-fn local_digest(session: &Arc<VaultSession>) -> String {
+pub(super) fn local_digest(session: &Arc<VaultSession>) -> String {
     session
         .with_core(|core| {
             let payload = core.open_payload()?;
@@ -246,14 +267,28 @@ fn local_digest(session: &Arc<VaultSession>) -> String {
         .expect("digest")
 }
 
-fn local_session() -> (Arc<VaultSession>, crate::test_support::TestDir) {
+pub(super) fn local_change_digest(session: &Arc<VaultSession>) -> String {
+    session
+        .with_core(|core| {
+            let payload = core.open_payload()?;
+            sesame_sync::state::change_digest(&payload)
+                .map_err(|_| crate::error::MobileError::Internal)
+        })
+        .expect("digest")
+}
+
+pub(super) fn local_session() -> (Arc<VaultSession>, crate::test_support::TestDir) {
     let directory = crate::test_support::TestDir::new();
     let path = crate::test_support::write_fixture(&directory);
     let session = VaultSession::unlock(path, PASSWORD.as_bytes().to_vec()).expect("unlocked");
     (session, directory)
 }
 
-fn install_state(service: &Arc<crate::sync::SyncService>, world: &RoutineWorld, digest: String) {
+pub(super) fn install_state(
+    service: &Arc<crate::sync::SyncService>,
+    world: &RoutineWorld,
+    digest: String,
+) {
     let mut state = SyncState::new(&world.vault_id, &world.identity.device_id);
     state.entries = world.entries.clone();
     state.activated_epoch = 1;
@@ -272,8 +307,19 @@ fn install_state(service: &Arc<crate::sync::SyncService>, world: &RoutineWorld, 
     .expect("state");
 }
 
-fn routine(
+pub(super) fn routine(
     world: &Arc<Mutex<RoutineWorld>>,
+) -> (
+    Arc<crate::sync::SyncService>,
+    Arc<FakeServer>,
+    Arc<FakeProtector>,
+) {
+    routine_for_version(world, "0.1.0")
+}
+
+pub(super) fn routine_for_version(
+    world: &Arc<Mutex<RoutineWorld>>,
+    app_version: &str,
 ) -> (
     Arc<crate::sync::SyncService>,
     Arc<FakeServer>,
@@ -285,12 +331,18 @@ fn routine(
         move |request| world.lock().expect("world").handle(request)
     });
     let protector = FakeProtector::new();
-    let service = service(
-        Arc::clone(&server),
-        Arc::clone(&protector),
+    let transport: Arc<dyn crate::sync::SyncTransport> = server.clone();
+    let protection: Arc<dyn crate::sync::SyncDeviceProtector> = protector.clone();
+    let service = crate::sync::SyncService::build(
+        super::link_tests::test_dir(),
+        app_version.to_string(),
+        OFFICIAL_URL.to_string(),
+        keys.public_key(),
+        transport,
+        protection,
         RecordingPause::new(),
-        &keys,
-    );
+    )
+    .expect("service");
     (service, server, protector)
 }
 
@@ -347,7 +399,7 @@ fn backup_count(service: &Arc<crate::sync::SyncService>) -> usize {
     .unwrap_or(0)
 }
 
-fn state_of(service: &Arc<crate::sync::SyncService>) -> SyncState {
+pub(super) fn state_of(service: &Arc<crate::sync::SyncService>) -> SyncState {
     sesame_sync::state::read_protected_with(
         &files::state_path(&inner(service).dir),
         &ProtectionAdapter::new(Arc::clone(&inner(service).protector)),
@@ -355,7 +407,7 @@ fn state_of(service: &Arc<crate::sync::SyncService>) -> SyncState {
     .expect("state")
 }
 
-fn snapshot_posts(server: &Arc<FakeServer>) -> usize {
+pub(super) fn snapshot_posts(server: &Arc<FakeServer>) -> usize {
     server
         .requests()
         .iter()
@@ -530,7 +582,7 @@ fn resolving_by_keeping_the_other_device_replaces_the_local_vault() {
     );
     let state = state_of(&run.service);
     assert_eq!(state.head_revision(), 2);
-    assert_eq!(state.payload_digest, local_digest(&run.session));
+    assert_eq!(state.payload_digest, local_change_digest(&run.session));
     assert_eq!(snapshot_posts(&run.server), 0);
 }
 

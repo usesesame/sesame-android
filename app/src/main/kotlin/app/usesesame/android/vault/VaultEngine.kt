@@ -202,6 +202,8 @@ enum class VaultErrorKind {
     BackupCaseMismatch,
     PcVaultMismatch,
     SafetyCopyNotFound,
+    VaultNewerFormat,
+    UpgradeNotSaved,
 }
 
 class VaultException(

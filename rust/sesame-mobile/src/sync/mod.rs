@@ -7,6 +7,7 @@ mod leave;
 mod link;
 mod protector;
 mod transfer;
+pub(crate) mod upgrade;
 
 use std::fmt;
 use std::path::PathBuf;
@@ -28,6 +29,9 @@ pub(crate) use http::CallProblem;
 
 const KEY_INVALIDATED_MESSAGE: &str = "sesame-sync-key-invalidated";
 const SERVICE_RESPONSE_LIMIT: i64 = 64 * 1024;
+pub(crate) const SYNC_TOO_LARGE_MESSAGE: &str =
+    "This vault is too large to sync. Remove large attachments to make it smaller, then try again.";
+pub(crate) const SYNC_LINK_ENDED_MESSAGE: &str = "This phone is no longer linked to your Sesame account. Link it again in Sync with a new one-time code.";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, uniffi::Enum)]
 pub enum SyncOutcome {
@@ -42,6 +46,9 @@ pub enum SyncOutcome {
     LeftOrRemoved,
     ForkAlarm,
     IdentityLost,
+    TryLater,
+    TooLarge,
+    LinkEnded,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
@@ -54,6 +61,7 @@ pub struct SyncRunStatus {
     pub last_confirmed_at: Option<u64>,
     pub peer_confirmed_at: Option<u64>,
     pub alarm: Option<String>,
+    pub retry_after_secs: Option<u64>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
@@ -169,6 +177,9 @@ pub enum SyncFailure {
     Cancelled,
     StorageFailed,
     Internal,
+    TryLater,
+    TooLarge,
+    LinkEnded,
 }
 
 impl SyncFailure {
@@ -206,6 +217,11 @@ impl fmt::Display for SyncFailure {
             Self::Cancelled => "Pairing was cancelled.",
             Self::StorageFailed => "Sesame could not save Sync data.",
             Self::Internal => "Sesame hit an internal problem.",
+            Self::TryLater => {
+                "Sesame Sync is busy right now. Nothing changed on this phone. Try again later."
+            }
+            Self::TooLarge => SYNC_TOO_LARGE_MESSAGE,
+            Self::LinkEnded => SYNC_LINK_ENDED_MESSAGE,
         })
     }
 }
@@ -355,16 +371,17 @@ impl Inner {
 
     pub(crate) fn refused_to_failure(&self, problem: CallProblem) -> SyncFailure {
         match problem {
-            CallProblem::Offline | CallProblem::RateLimited(_) => SyncFailure::Offline,
+            CallProblem::Offline => SyncFailure::Offline,
+            CallProblem::TryLater(_) => SyncFailure::TryLater,
+            CallProblem::VaultTooLarge | CallProblem::StorageFull => SyncFailure::TooLarge,
+            CallProblem::LinkEnded => SyncFailure::LinkEnded,
             CallProblem::Incompatible(_) => SyncFailure::Incompatible,
             CallProblem::Removed => SyncFailure::IdentityLost,
             CallProblem::NotActivated => SyncFailure::ServerRefused,
             CallProblem::NotFound => SyncFailure::NotEnrolled,
             CallProblem::TooLarge => SyncFailure::ServerRefused,
             CallProblem::Conflict => SyncFailure::ServerRefused,
-            CallProblem::StorageFull | CallProblem::Refused(_) | CallProblem::Rejected => {
-                SyncFailure::ServerRefused
-            }
+            CallProblem::Refused(_) | CallProblem::Rejected => SyncFailure::ServerRefused,
         }
     }
 }
@@ -375,6 +392,10 @@ pub struct SyncService {
 }
 
 impl SyncService {
+    pub(crate) fn inner(&self) -> &Inner {
+        &self.inner
+    }
+
     fn build(
         sync_dir: String,
         app_version: String,

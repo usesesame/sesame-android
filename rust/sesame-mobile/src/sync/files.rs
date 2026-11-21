@@ -215,6 +215,7 @@ pub(crate) fn remove_identity(dir: &Path) -> Result<(), SyncFailure> {
 }
 
 pub(crate) fn remove_state(dir: &Path) -> Result<(), SyncFailure> {
+    crate::sync::upgrade::forget(dir).map_err(|_| SyncFailure::StorageFailed)?;
     sesame_sync::state::forget_protected(&state_path(dir))
         .map_err(|_| SyncFailure::StorageFailed)?;
     match std::fs::remove_file(meta_path(dir)) {

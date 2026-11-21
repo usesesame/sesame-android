@@ -1,7 +1,7 @@
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use base64::Engine;
 use sesame_core::crypto::{encrypt_bytes, serialize_payload};
-use sesame_core::loader::VaultLoader;
+use sesame_core::loader::{LoadFailure, VaultLoader};
 use sesame_core::types::{CipherBlob, VaultPayload};
 use sesame_core::unix_timestamp;
 use sesame_sync::canonical::{ProofError, ProofKind, MAX_CIPHERTEXT_BYTES};
@@ -13,7 +13,8 @@ use sesame_sync::engine::{
 use sesame_sync::header::{verify_header_chain, Header};
 use sesame_sync::identity::DeviceIdentity;
 use sesame_sync::state::{
-    checkpoint_due, decide_upload, landed_state, payload_digest, pending_outcome, UploadDecision,
+    change_digest, checkpoint_due, decide_upload, landed_state, payload_digest, pending_outcome,
+    UploadDecision,
 };
 use sesame_sync::wire::{
     headers_path, Accepted, Checkpoints, Entries, Headers, StateView, UploadBody,
@@ -27,12 +28,17 @@ use crate::sync::files::{read_meta, state_path, write_meta};
 use crate::sync::http::{Call, CallProblem};
 use crate::sync::link::connect;
 use crate::sync::protector::{load_identity, ProtectionAdapter};
-use crate::sync::{Inner, SyncFailure, SyncOutcome, SyncRunStatus};
+use crate::sync::{
+    Inner, SyncFailure, SyncOutcome, SyncRunStatus, SYNC_LINK_ENDED_MESSAGE, SYNC_TOO_LARGE_MESSAGE,
+};
 
 const SEAL_OVERHEAD_BYTES: usize = 16;
 
 pub(crate) enum RunError {
     Offline,
+    TryLater(u64),
+    TooLarge,
+    LinkEnded,
     Refused(String),
     Incompatible(String),
     Removed(String),
@@ -49,6 +55,11 @@ impl RunError {
     fn message(&self) -> String {
         match self {
             Self::Offline => "Sesame could not reach Sesame Sync.".to_string(),
+            Self::TryLater(_) => {
+                "Sesame Sync is busy right now. Nothing changed on this phone.".to_string()
+            }
+            Self::TooLarge => SYNC_TOO_LARGE_MESSAGE.to_string(),
+            Self::LinkEnded => SYNC_LINK_ENDED_MESSAGE.to_string(),
             Self::Refused(message)
             | Self::Incompatible(message)
             | Self::Removed(message)
@@ -71,6 +82,9 @@ impl RunError {
 pub(crate) fn run_failure(error: RunError) -> SyncFailure {
     match error {
         RunError::Offline => SyncFailure::Offline,
+        RunError::TryLater(_) => SyncFailure::TryLater,
+        RunError::TooLarge => SyncFailure::TooLarge,
+        RunError::LinkEnded => SyncFailure::LinkEnded,
         RunError::Refused(_) => SyncFailure::ServerRefused,
         RunError::Incompatible(_) => SyncFailure::Incompatible,
         RunError::Removed(_) => SyncFailure::IdentityLost,
@@ -87,7 +101,10 @@ pub(crate) fn run_failure(error: RunError) -> SyncFailure {
 impl From<CallProblem> for RunError {
     fn from(problem: CallProblem) -> Self {
         match problem {
-            CallProblem::Offline | CallProblem::RateLimited(_) => Self::Offline,
+            CallProblem::Offline => Self::Offline,
+            CallProblem::TryLater(seconds) => Self::TryLater(seconds),
+            CallProblem::VaultTooLarge | CallProblem::StorageFull => Self::TooLarge,
+            CallProblem::LinkEnded => Self::LinkEnded,
             CallProblem::Incompatible(message) => Self::Incompatible(message),
             CallProblem::Removed => Self::Removed(
                 "This device is no longer approved to sync. The local vault was kept.".to_string(),
@@ -101,7 +118,6 @@ impl From<CallProblem> for RunError {
             CallProblem::TooLarge
             | CallProblem::Refused(_)
             | CallProblem::Conflict
-            | CallProblem::StorageFull
             | CallProblem::Rejected => Self::Refused(problem.message()),
         }
     }
@@ -111,6 +127,9 @@ impl From<SyncFailure> for RunError {
     fn from(failure: SyncFailure) -> Self {
         match failure {
             SyncFailure::Offline => Self::Offline,
+            SyncFailure::TryLater => Self::TryLater(sesame_sync::wire::BUSY_DEFAULT_SECS),
+            SyncFailure::TooLarge => Self::TooLarge,
+            SyncFailure::LinkEnded => Self::LinkEnded,
             SyncFailure::Incompatible => {
                 Self::Incompatible("This version of Sesame can no longer use Sync.".to_string())
             }
@@ -135,6 +154,10 @@ pub(crate) fn mobile_error(error: MobileError) -> RunError {
     match error {
         MobileError::SyncStale => RunError::VaultChanged,
         MobileError::Locked => RunError::Locked,
+        MobileError::VaultNewerFormat => RunError::Incompatible(
+            "This vault was synced by a newer version of Sesame. Update Sesame on this phone. Nothing changed here."
+                .to_string(),
+        ),
         MobileError::PasswordIncorrect => {
             RunError::Invalid("That master password is not correct.".to_string())
         }
@@ -146,6 +169,7 @@ pub(crate) fn session_failure(error: MobileError) -> SyncFailure {
     match error {
         MobileError::SyncStale => SyncFailure::VaultChanged,
         MobileError::Locked => SyncFailure::Locked,
+        MobileError::VaultNewerFormat => SyncFailure::Incompatible,
         MobileError::PasswordIncorrect => SyncFailure::InvalidInput,
         _ => SyncFailure::StorageFailed,
     }
@@ -375,26 +399,29 @@ pub(crate) fn fetch_remote(client: &Call, refreshed: &Refreshed) -> Result<Remot
 }
 
 pub(crate) fn digest_after_commit(payload: &VaultPayload) -> Result<String, String> {
-    let mut committed = payload.clone();
-    committed.revision = committed.revision.saturating_add(1);
-    let bytes = serde_json::to_vec(&committed)
-        .map_err(|_| "Sesame could not read the synced vault.".to_string())?;
-    Ok(payload_digest(&bytes))
+    change_digest(payload)
 }
 
-fn local_payload(session: &VaultSession) -> Result<(Vec<u8>, String, u64), RunError> {
-    session
+fn local_changes(
+    inner: &Inner,
+    session: &VaultSession,
+    state: &mut sesame_sync::state::SyncState,
+) -> Result<bool, RunError> {
+    let mut settled = Ok(None);
+    let changed = session
         .with_core(|core| {
-            let vault = core.vault_ref()?;
-            let payload = vault.open_payload().map_err(|_| MobileError::Internal)?;
-            let bytes = serde_json::to_vec(&*payload).map_err(|_| MobileError::Internal)?;
-            Ok((bytes, payload.entries.len() as u64))
+            let vault = core.vault_mut_for_sync()?;
+            crate::sync::upgrade::recall(inner, vault);
+            let changed = crate::sync::upgrade::vault_has_local_changes(state, vault)
+                .map_err(|_| MobileError::Internal)?;
+            settled = crate::sync::upgrade::settle(inner, state, vault);
+            Ok(changed)
         })
-        .map(|(bytes, entries)| {
-            let digest = payload_digest(&bytes);
-            (bytes, digest, entries)
-        })
-        .map_err(mobile_error)
+        .map_err(mobile_error)?;
+    if let Some(next) = settled? {
+        *state = next;
+    }
+    Ok(changed)
 }
 
 fn decrypt_remote(
@@ -424,12 +451,22 @@ pub(crate) fn decrypt_remote_payload(
         nonce: remote.header.nonce.clone(),
         ciphertext: remote.ciphertext.clone(),
     };
+    let mut newer = false;
     let authenticated = vault
         .expose_vault_key(|key| {
             VaultLoader::open_snapshot(remote.header.version, key, &blob, &remote.header.aad())
-                .map_err(|_| "Sesame could not open the synced vault.".to_string())
+                .map_err(|failure| {
+                    newer = matches!(failure, LoadFailure::RecoveryRequired { .. });
+                    "Sesame could not open the synced vault.".to_string()
+                })
         })
-        .map_err(|_| MobileError::Internal)?;
+        .map_err(|_| {
+            if newer {
+                MobileError::VaultNewerFormat
+            } else {
+                MobileError::Internal
+            }
+        })?;
     Ok((
         authenticated.bytes().to_vec(),
         (*authenticated.payload()).clone(),
@@ -439,17 +476,19 @@ pub(crate) fn decrypt_remote_payload(
 pub(crate) fn apply_remote(
     session: &VaultSession,
     expected_epoch: u64,
-    payload: VaultPayload,
+    mut payload: VaultPayload,
 ) -> Result<String, RunError> {
-    let digest = digest_after_commit(&payload)
-        .map_err(|_| RunError::Storage("Sesame could not read the synced vault.".to_string()))?;
     session
         .with_core(|core| {
+            core.require_sync_epoch(expected_epoch)?;
+            let local = core.open_payload()?;
+            payload.keep_newer_use_from(&local);
+            drop(local);
+            let digest = digest_after_commit(&payload).map_err(|_| MobileError::Internal)?;
             core.sync_commit_payload(expected_epoch, payload)?;
-            Ok(())
+            Ok(digest)
         })
-        .map_err(mobile_error)?;
-    Ok(digest)
+        .map_err(mobile_error)
 }
 
 fn build_upload(
@@ -460,18 +499,18 @@ fn build_upload(
     expected_digest: Option<&str>,
 ) -> Result<(Header, Vec<u8>, String, u64), RunError> {
     let plan = plan_header(&identity.device_id, list, previous).map_err(proof_error)?;
-    session
+    let built = session
         .with_core(|core| {
             let vault = core.vault_mut_for_sync()?;
             let payload = vault.open_payload().map_err(|_| MobileError::Internal)?;
             let bytes = serde_json::to_vec(&*payload).map_err(|_| MobileError::Internal)?;
-            let digest = payload_digest(&bytes);
-            if expected_digest.is_some_and(|expected| expected != digest) {
+            if expected_digest.is_some_and(|expected| expected != payload_digest(&bytes)) {
                 return Err(MobileError::SyncStale);
             }
+            let digest = change_digest(&payload).map_err(|_| MobileError::Internal)?;
             let padded = serialize_payload(&payload).map_err(|_| MobileError::Internal)?;
             if padded.len() + SEAL_OVERHEAD_BYTES > MAX_CIPHERTEXT_BYTES as usize {
-                return Err(MobileError::InvalidInput);
+                return Ok(None);
             }
             let blob = vault
                 .expose_vault_key(|key| encrypt_bytes(key, &padded, &plan.aad()))
@@ -482,13 +521,17 @@ fn build_upload(
             let ciphertext = URL_SAFE_NO_PAD
                 .decode(&blob.ciphertext)
                 .map_err(|_| MobileError::Internal)?;
-            Ok((nonce, ciphertext, digest, payload.entries.len() as u64))
+            Ok(Some((
+                nonce,
+                ciphertext,
+                digest,
+                payload.entries.len() as u64,
+            )))
         })
-        .map(|(nonce, ciphertext, digest, entries)| {
-            let header = build_header(identity, &plan, &nonce, &ciphertext);
-            (header, ciphertext, digest, entries)
-        })
-        .map_err(mobile_error)
+        .map_err(mobile_error)?;
+    let (nonce, ciphertext, digest, entries) = built.ok_or(RunError::TooLarge)?;
+    let header = build_header(identity, &plan, &nonce, &ciphertext);
+    Ok((header, ciphertext, digest, entries))
 }
 
 pub(crate) struct UploadBase<'a> {
@@ -623,6 +666,17 @@ fn status_from(
     alarm: Option<String>,
     peer_confirmed_at: Option<u64>,
 ) -> SyncRunStatus {
+    status_waiting(inner, state, outcome, alarm, peer_confirmed_at, None)
+}
+
+fn status_waiting(
+    inner: &Inner,
+    state: Option<&sesame_sync::state::SyncState>,
+    outcome: SyncOutcome,
+    alarm: Option<String>,
+    peer_confirmed_at: Option<u64>,
+    retry_after_secs: Option<u64>,
+) -> SyncRunStatus {
     let device_count = state
         .and_then(|state| state.list().ok())
         .map(|list| list.current().len() as u32)
@@ -636,6 +690,7 @@ fn status_from(
         last_confirmed_at: read_meta(&inner.dir),
         peer_confirmed_at,
         alarm,
+        retry_after_secs,
     }
 }
 
@@ -647,6 +702,18 @@ fn status_for_error(
 ) -> Result<SyncRunStatus, SyncFailure> {
     let (outcome, alarm) = match error {
         RunError::Offline => (SyncOutcome::Offline, None),
+        RunError::TryLater(seconds) => {
+            return Ok(status_waiting(
+                inner,
+                state,
+                SyncOutcome::TryLater,
+                None,
+                peer_confirmed_at,
+                Some(*seconds),
+            ))
+        }
+        RunError::TooLarge => (SyncOutcome::TooLarge, Some(error.message())),
+        RunError::LinkEnded => (SyncOutcome::LinkEnded, Some(error.message())),
         RunError::Refused(message) => (SyncOutcome::ServerRefused, Some(message.clone())),
         RunError::Incompatible(message) => {
             (SyncOutcome::IncompatibleVersion, Some(message.clone()))
@@ -707,8 +774,15 @@ fn run_transfer(
         state.entries = refreshed.update.entries.clone();
         save_state(inner, state)?;
     }
-    let (plaintext, _digest, _entries) = local_payload(session)?;
-    let choice = sesame_sync::flow::plan_transfer(state, &refreshed.server, &plaintext);
+    let choice = if local_changes(inner, session, state)? {
+        sesame_sync::flow::TransferChoice::Upload
+    } else if refreshed.server.current_revision > state.head_revision() {
+        sesame_sync::flow::TransferChoice::Download {
+            server_revision: refreshed.server.current_revision,
+        }
+    } else {
+        sesame_sync::flow::TransferChoice::AlreadyCurrent
+    };
     let run = match choice {
         sesame_sync::flow::TransferChoice::Upload => {
             match decide_upload(state.head_revision(), refreshed.server.current_revision) {
@@ -822,9 +896,9 @@ pub(crate) fn sync_now(
                 ),
                 None,
             )),
-            Err(SyncFailure::Offline) => {
-                return status_for_error(inner, Some(&state), &RunError::Offline, None)
-            }
+            Err(
+                failure @ (SyncFailure::Offline | SyncFailure::TryLater | SyncFailure::LinkEnded),
+            ) => return status_for_error(inner, Some(&state), &RunError::from(failure), None),
             Err(SyncFailure::Incompatible) => {
                 return status_for_error(
                     inner,

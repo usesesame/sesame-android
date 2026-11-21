@@ -18,6 +18,9 @@ enum class SyncErrorKind {
     Internal,
     Busy,
     Stale,
+    TryLater,
+    TooLarge,
+    LinkEnded,
 }
 
 class SyncException(
@@ -53,6 +56,7 @@ data class SyncRunSummary(
     val deviceCount: Int,
     val lastConfirmedAt: ULong?,
     val peerConfirmedAt: ULong?,
+    val retryAfterSecs: ULong? = null,
 )
 
 data class SyncAuthorityToken(
@@ -121,6 +125,9 @@ fun Throwable.toSyncErrorKind(): SyncErrorKind = when (this) {
     is uniffi.sesame_mobile.SyncFailure.Cancelled -> SyncErrorKind.Cancelled
     is uniffi.sesame_mobile.SyncFailure.StorageFailed -> SyncErrorKind.StorageFailed
     is uniffi.sesame_mobile.SyncFailure.Internal -> SyncErrorKind.Internal
+    is uniffi.sesame_mobile.SyncFailure.TryLater -> SyncErrorKind.TryLater
+    is uniffi.sesame_mobile.SyncFailure.TooLarge -> SyncErrorKind.TooLarge
+    is uniffi.sesame_mobile.SyncFailure.LinkEnded -> SyncErrorKind.LinkEnded
     is app.usesesame.android.vault.VaultException ->
         if (kind == app.usesesame.android.vault.VaultErrorKind.Locked) {
             SyncErrorKind.Locked

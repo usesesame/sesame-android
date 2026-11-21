@@ -104,6 +104,7 @@ class BackupCopyTest {
     fun safetyCopyReasonsAreInWords() {
         assertEquals("Before replacing from a backup", BackupCopy.reasonLabel("restore"))
         assertEquals("Before an import", BackupCopy.reasonLabel("import"))
+        assertEquals("Before the vault format upgrade", BackupCopy.reasonLabel("upgrade"))
         assertEquals("Before a change", BackupCopy.reasonLabel("migration"))
         val copy = SafetyCopy("sesame-before-restore-1.sesame", "restore", 1_700_000_000UL, 10UL)
         assertEquals("Before replacing from a backup", BackupCopy.safetyCopyTitle(copy))

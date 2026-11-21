@@ -31,6 +31,9 @@ enum class SyncProblemKind {
     ServerRefused,
     Fork,
     Internal,
+    TryLater,
+    TooLarge,
+    LinkEnded,
 }
 
 enum class SyncKitKind {
@@ -614,6 +617,12 @@ class SyncViewModel(
             SyncOutcome.OFFLINE -> stage = SyncStage.Problem(SyncProblemKind.Offline)
             SyncOutcome.SERVER_REFUSED -> stage = SyncStage.Problem(SyncProblemKind.ServerRefused)
             SyncOutcome.FORK_ALARM -> stage = SyncStage.Problem(SyncProblemKind.Fork)
+            SyncOutcome.TRY_LATER -> stage = SyncStage.Problem(
+                SyncProblemKind.TryLater,
+                SyncCopy.retryIn(run.retryAfterSecs),
+            )
+            SyncOutcome.TOO_LARGE -> stage = SyncStage.Problem(SyncProblemKind.TooLarge)
+            SyncOutcome.LINK_ENDED -> stage = SyncStage.Problem(SyncProblemKind.LinkEnded)
             else -> {
                 val loaded = overview ?: return
                 stage = SyncStage.Joined(
@@ -661,6 +670,9 @@ class SyncViewModel(
         SyncErrorKind.Incompatible -> SyncStage.Problem(SyncProblemKind.Incompatible)
         SyncErrorKind.IdentityLost -> SyncStage.Problem(SyncProblemKind.IdentityLost)
         SyncErrorKind.Fork -> SyncStage.Problem(SyncProblemKind.Fork)
+        SyncErrorKind.TryLater -> SyncStage.Problem(SyncProblemKind.TryLater)
+        SyncErrorKind.TooLarge -> SyncStage.Problem(SyncProblemKind.TooLarge)
+        SyncErrorKind.LinkEnded -> SyncStage.Problem(SyncProblemKind.LinkEnded)
         else -> null
     }
 

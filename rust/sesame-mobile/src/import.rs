@@ -1,6 +1,6 @@
 use std::path::{Component, Path, PathBuf};
 
-use sesame_core::loader::{Credential, VaultLoader};
+use sesame_core::loader::{Credential, LoadFailure, VaultLoader};
 use sesame_core::{atomic_replace, MAX_VAULT_FILE_BYTES};
 use zeroize::Zeroizing;
 
@@ -51,8 +51,13 @@ struct AuthenticatedImport {
 }
 
 fn authenticate_import(source: &[u8], secret: &str) -> Result<AuthenticatedImport, MobileError> {
-    let opened = VaultLoader::load(source, Credential::MasterPassword(secret))
-        .map_err(|_| MobileError::UnlockFailed)?;
+    let opened =
+        VaultLoader::load(source, Credential::MasterPassword(secret)).map_err(|failure| {
+            match failure {
+                LoadFailure::NewerFormat { .. } => MobileError::BackupNewerFormat,
+                _ => MobileError::UnlockFailed,
+            }
+        })?;
     Ok(AuthenticatedImport {
         imported: ImportedVault {
             vault_name: opened.payload.vault_name.clone(),

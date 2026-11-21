@@ -24,6 +24,7 @@ internal fun status(
     deviceCount: UInt = 2u,
     lastConfirmedAt: ULong? = 1_793_880_000UL,
     peerConfirmedAt: ULong? = 1_793_870_000UL,
+    retryAfterSecs: ULong? = null,
 ) = SyncRunStatus(
     outcome = outcome,
     enrolled = true,
@@ -33,6 +34,7 @@ internal fun status(
     lastConfirmedAt = lastConfirmedAt,
     peerConfirmedAt = peerConfirmedAt,
     alarm = null,
+    retryAfterSecs = retryAfterSecs,
 )
 
 internal class FakeSyncGateway : SyncGateway {

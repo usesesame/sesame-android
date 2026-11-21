@@ -114,13 +114,32 @@ pub(crate) fn write_baseline(
     vault_id: Option<&str>,
     revision: u64,
 ) -> Result<(), MobileError> {
+    write_baseline_at(vault, vault_id, revision, unix_timestamp())
+}
+
+fn write_baseline_at(
+    vault: &Path,
+    vault_id: Option<&str>,
+    revision: u64,
+    set_at: u64,
+) -> Result<(), MobileError> {
     let path = baseline_path(vault)?;
     let _ = std::fs::remove_file(&path);
     let id = vault_id
         .filter(|id| valid_vault_id(id))
         .ok_or(MobileError::Internal)?;
-    let text = format!("{id}\n{revision}\n{}\n", unix_timestamp());
+    let text = format!("{id}\n{revision}\n{set_at}\n");
     atomic_replace(&path, text.as_bytes()).map_err(|_| MobileError::StorageFailed)
+}
+
+pub(crate) fn carry_baseline(vault: &Path, vault_id: Option<&str>, before: u64, after: u64) {
+    let Some(known) = read_baseline(vault) else {
+        return;
+    };
+    if Some(known.vault_id.as_str()) != vault_id || known.revision != before {
+        return;
+    }
+    let _ = write_baseline_at(vault, vault_id, after, known.set_at);
 }
 
 fn read_baseline(vault: &Path) -> Option<Baseline> {

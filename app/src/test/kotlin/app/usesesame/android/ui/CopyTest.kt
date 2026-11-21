@@ -22,6 +22,12 @@ class CopyTest {
     }
 
     @Test
+    fun aNewerVaultAndAFailedUpgradeSayNothingChanged() {
+        assertTrue(Copy.errorMessage(VaultErrorKind.VaultNewerFormat).contains("Update Sesame"))
+        assertTrue(Copy.errorMessage(VaultErrorKind.UpgradeNotSaved).contains("nothing changed"))
+    }
+
+    @Test
     fun aMissingItemUsesKindNeutralWording() {
         assertEquals("That item is no longer in the vault.", Copy.errorMessage(VaultErrorKind.ItemNotFound))
     }

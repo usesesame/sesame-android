@@ -60,7 +60,19 @@ class SesameApp : Application() {
 
     override fun onCreate() {
         super.onCreate()
-        val engine = createVaultEngine()
+        val syncService = lazy {
+            uniffi.sesame_mobile.SyncService(
+                syncDir = File(noBackupFilesDir, "sync").absolutePath,
+                appVersion = BuildConfig.VERSION_NAME,
+                officialServerUrl = BuildConfig.sesameApiBaseUrl,
+                officialCapabilityKey = BuildConfig.sesameCapabilityPublicKey,
+                transport = UniFfiSyncTransport(
+                    SyncHttpTransport(allowLoopback = BuildConfig.DEBUG),
+                ),
+                protector = UniFfiSyncDeviceProtector(KeystoreDeviceProtector()),
+            )
+        }
+        val engine = createVaultEngine { runCatching { syncService.value }.getOrNull() }
         val preferences = getSharedPreferences("app-settings", MODE_PRIVATE)
         settings = AppSettings(
             { if (preferences.contains("auto-lock-ms")) preferences.getLong("auto-lock-ms", 300_000) else null },
@@ -106,18 +118,7 @@ class SesameApp : Application() {
         val syncScheduler = HandlerSearchScheduler(threads = 2)
         syncAuthority = SyncAuthority { sessions.currentEpoch() }
         sync = SyncController(
-            gateway = RustSyncGateway {
-                uniffi.sesame_mobile.SyncService(
-                    syncDir = File(noBackupFilesDir, "sync").absolutePath,
-                    appVersion = BuildConfig.VERSION_NAME,
-                    officialServerUrl = BuildConfig.sesameApiBaseUrl,
-                    officialCapabilityKey = BuildConfig.sesameCapabilityPublicKey,
-                    transport = UniFfiSyncTransport(
-                        SyncHttpTransport(allowLoopback = BuildConfig.DEBUG),
-                    ),
-                    protector = UniFfiSyncDeviceProtector(KeystoreDeviceProtector()),
-                )
-            },
+            gateway = RustSyncGateway { syncService.value },
             sessions = sessions,
             scheduler = syncScheduler,
             authority = syncAuthority,

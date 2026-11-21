@@ -18,6 +18,7 @@ import org.junit.Before
 import org.junit.Test
 import uniffi.sesame_mobile.SyncConflictChoice
 import uniffi.sesame_mobile.SyncConnectionStatus
+import uniffi.sesame_mobile.SyncFailure
 import uniffi.sesame_mobile.SyncLocalStatus
 import uniffi.sesame_mobile.SyncOutcome
 
@@ -320,6 +321,9 @@ class SyncViewModelTest {
             SyncOutcome.OFFLINE to SyncProblemKind.Offline,
             SyncOutcome.SERVER_REFUSED to SyncProblemKind.ServerRefused,
             SyncOutcome.FORK_ALARM to SyncProblemKind.Fork,
+            SyncOutcome.TRY_LATER to SyncProblemKind.TryLater,
+            SyncOutcome.TOO_LARGE to SyncProblemKind.TooLarge,
+            SyncOutcome.LINK_ENDED to SyncProblemKind.LinkEnded,
         )
         expected.forEach { (outcome, kind) ->
             setUp()
@@ -328,6 +332,35 @@ class SyncViewModelTest {
             model.syncNow()
             settle()
             assertEquals(outcome.name, kind, (model.stage as SyncStage.Problem).kind)
+            model.release()
+        }
+    }
+
+    @Test
+    fun aBusyServerSaysWhenSesameChecksAgain() {
+        openedJoined()
+        gateway.runStatus = status(SyncOutcome.TRY_LATER, retryAfterSecs = 42UL)
+        model.syncNow()
+        settle()
+        val stage = model.stage as SyncStage.Problem
+        assertEquals(SyncProblemKind.TryLater, stage.kind)
+        assertEquals("Sesame will check again in 42 seconds.", stage.detail)
+    }
+
+    @Test
+    fun theNewSyncFailuresShowTheirOwnScreens() {
+        val expected = mapOf(
+            SyncFailure.TryLater() to SyncProblemKind.TryLater,
+            SyncFailure.TooLarge() to SyncProblemKind.TooLarge,
+            SyncFailure.LinkEnded() to SyncProblemKind.LinkEnded,
+        )
+        expected.forEach { (failure, kind) ->
+            setUp()
+            openedJoined()
+            gateway.failure = failure
+            model.syncNow()
+            settle()
+            assertEquals(failure.toString(), kind, (model.stage as SyncStage.Problem).kind)
             model.release()
         }
     }

@@ -448,6 +448,7 @@ class SyncController(
                     if (status.outcome == SyncOutcome.PULLED) authority.invalidate()
                     onDone?.invoke(Result.success(summary))
                     finishRun()
+                    if (status.outcome == SyncOutcome.TRY_LATER) scheduleRetry(status.retryAfterSecs)
                 } else {
                     val failure = Result.failure<SyncRunSummary>(result.exceptionOrNull()!!)
                     if (failure.exceptionOrNull()?.toSyncErrorKind() == SyncErrorKind.IdentityLost) {
@@ -466,7 +467,14 @@ class SyncController(
         deviceCount = status.deviceCount.toInt(),
         lastConfirmedAt = status.lastConfirmedAt,
         peerConfirmedAt = status.peerConfirmedAt,
+        retryAfterSecs = status.retryAfterSecs,
     )
+
+    private fun scheduleRetry(retryAfterSecs: ULong?) {
+        if (synchronized(monitor) { closed || blocker != SyncBlocker.None }) return
+        val seconds = (retryAfterSecs ?: DEFAULT_RETRY_SECS).coerceIn(MIN_RETRY_SECS, MAX_RETRY_SECS)
+        scheduleAuto(seconds.toLong() * 1000)
+    }
 
     private fun finishRun() {
         val needsAnother = synchronized(monitor) {
@@ -477,8 +485,8 @@ class SyncController(
         if (needsAnother) scheduleAuto()
     }
 
-    private fun scheduleAuto() {
-        val cancel = scheduler.postDelayed(AUTO_SYNC_DELAY_MS) {
+    private fun scheduleAuto(delayMs: Long = AUTO_SYNC_DELAY_MS) {
+        val cancel = scheduler.postDelayed(delayMs) {
             synchronized(monitor) { debounce = null }
             runAutomatic()
         }
@@ -515,5 +523,8 @@ class SyncController(
 
     private companion object {
         const val AUTO_SYNC_DELAY_MS = 2_000L
+        const val DEFAULT_RETRY_SECS = 5UL
+        const val MIN_RETRY_SECS = 1UL
+        const val MAX_RETRY_SECS = 300UL
     }
 }

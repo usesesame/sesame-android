@@ -75,7 +75,7 @@ fn every_secret_slot_of_every_kind_reveals_its_stored_value() {
         (
             ALL_KINDS_LOGIN_ID,
             ItemKind::Login,
-            "legacy:0",
+            "field:0",
             NEEDLE_LOGIN_LEGACY_FIELD,
         ),
         (

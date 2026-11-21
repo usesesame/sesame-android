@@ -249,6 +249,74 @@ class SyncControllerTest {
     }
 
     @Test
+    fun aBusyServerIsCheckedAgainAfterTheWaitItAskedFor() {
+        unlock()
+        joined()
+        gateway.runStatus = status(SyncOutcome.TRY_LATER, retryAfterSecs = 42UL)
+        var summary: SyncRunSummary? = null
+        controller.syncNow { summary = it.getOrNull() }
+        scheduler.settle()
+        assertEquals(SyncOutcome.TRY_LATER, summary?.outcome)
+        assertEquals(42UL, summary?.retryAfterSecs)
+        assertEquals(SyncBlocker.None, controller.blocker())
+        gateway.runStatus = status(SyncOutcome.PUSHED)
+
+        scheduler.advance(41_999)
+        scheduler.settle()
+        assertEquals(1, gateway.syncCalls)
+        scheduler.advance(1)
+        scheduler.settle()
+        assertEquals(2, gateway.syncCalls)
+        assertEquals(SyncOutcome.PUSHED, controller.lastRun()?.outcome)
+    }
+
+    @Test
+    fun aBusyServerWithoutAWaitIsCheckedAgainAfterTheDefault() {
+        unlock()
+        joined()
+        gateway.runStatus = status(SyncOutcome.TRY_LATER)
+        controller.syncNow {}
+        scheduler.settle()
+        gateway.runStatus = status(SyncOutcome.UP_TO_DATE)
+        scheduler.advance(4_999)
+        scheduler.settle()
+        assertEquals(1, gateway.syncCalls)
+        scheduler.advance(1)
+        scheduler.settle()
+        assertEquals(2, gateway.syncCalls)
+    }
+
+    @Test
+    fun aBusyRetryIsDroppedWhenTheVaultLocks() {
+        unlock()
+        joined()
+        gateway.runStatus = status(SyncOutcome.TRY_LATER, retryAfterSecs = 3UL)
+        controller.syncNow {}
+        scheduler.settle()
+        sessions.lock()
+        scheduler.advance(3_000)
+        scheduler.settle()
+        assertEquals(1, gateway.syncCalls)
+    }
+
+    @Test
+    fun aTooLargeVaultOrAnEndedLinkDoesNotBlockTheNextSave() {
+        unlock()
+        joined()
+        for (outcome in listOf(SyncOutcome.TOO_LARGE, SyncOutcome.LINK_ENDED)) {
+            gateway.runStatus = status(outcome)
+            controller.syncNow {}
+            scheduler.settle()
+            assertEquals(outcome, controller.lastRun()?.outcome)
+            assertEquals(SyncBlocker.None, controller.blocker())
+        }
+        controller.onVaultSaved()
+        scheduler.advance(2_000)
+        scheduler.settle()
+        assertEquals(3, gateway.syncCalls)
+    }
+
+    @Test
     fun unlockingWaitsTwoSecondsBeforeTheFirstCheck() {
         unlock()
         joined()

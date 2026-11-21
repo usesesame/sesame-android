@@ -124,6 +124,7 @@ object Copy {
     const val DETAILS = "Details"
     const val NOTES = "Notes"
     const val LEGACY_DATA = "Legacy data"
+    const val CUSTOM_FIELDS = "Custom fields"
     const val COLLECTION = "Folder"
     const val LOADING = "Loading"
     const val PRESENCE_TITLE = "Confirm it is you"
@@ -585,6 +586,10 @@ object Copy {
         VaultErrorKind.RecoveryClockUnavailable -> "Sesame could not read the phone's time since reboot. Try again before requesting a recovery kit."
         VaultErrorKind.RecoveryRequestInvalid -> "Cancel this recovery kit request and request a new one."
         VaultErrorKind.RecoveryNotReady -> "The new recovery kit is not ready yet."
+        VaultErrorKind.VaultNewerFormat ->
+            "This vault was saved by a newer version of Sesame. Update Sesame on this phone to open it."
+        VaultErrorKind.UpgradeNotSaved ->
+            "Sesame could not keep a copy of this vault before upgrading it, so it did not open the vault and nothing changed. Try again."
     }
 
     fun refusalMessage(refusal: FillRefusal): String = when (refusal) {

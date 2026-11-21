@@ -7,7 +7,10 @@ use rand::rngs::SysRng;
 use rand::TryRng;
 use sesame_sync::canonical::REQUEST_NONCE_BYTES;
 use sesame_sync::identity::DeviceIdentity;
-use sesame_sync::wire::{classify, request_signature_header, SyncError};
+use sesame_sync::wire::{
+    classify, request_signature_header, retry_after_secs, SyncError, BUSY_DEFAULT_SECS,
+    RATE_LIMITED_DEFAULT_SECS,
+};
 use zeroize::Zeroize;
 
 use crate::sync::{SyncHttpHeader, SyncHttpRequest, SyncTransport, SyncTransportError};
@@ -15,8 +18,10 @@ use crate::sync::{SyncHttpHeader, SyncHttpRequest, SyncTransport, SyncTransportE
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) enum CallProblem {
     Offline,
-    RateLimited(u64),
+    TryLater(u64),
     TooLarge,
+    VaultTooLarge,
+    LinkEnded,
     Refused(String),
     Incompatible(String),
     Removed,
@@ -31,8 +36,12 @@ impl CallProblem {
     pub(crate) fn message(&self) -> String {
         match self {
             Self::Offline => "Sesame could not reach Sesame Sync.".to_string(),
-            Self::RateLimited(_) => "Sesame Sync is limiting requests.".to_string(),
+            Self::TryLater(_) => {
+                "Sesame Sync is busy right now. Try again in a few seconds.".to_string()
+            }
             Self::TooLarge => "Sesame Sync returned more data than it accepts.".to_string(),
+            Self::VaultTooLarge => "This vault is too large for Sesame Sync.".to_string(),
+            Self::LinkEnded => sesame_sync::wire::LINK_ENDED.to_string(),
             Self::Refused(message) | Self::Incompatible(message) => message.clone(),
             Self::Removed => "This device is no longer approved to sync.".to_string(),
             Self::NotActivated => "This device has not taken the new vault key yet.".to_string(),
@@ -48,7 +57,12 @@ impl CallProblem {
 
 fn from_sync_error(error: SyncError) -> CallProblem {
     match error {
-        SyncError::Unavailable(_) => CallProblem::Offline,
+        SyncError::Unavailable(_) | SyncError::Unreachable => CallProblem::Offline,
+        SyncError::Busy { retry_after_secs } | SyncError::RateLimited { retry_after_secs } => {
+            CallProblem::TryLater(retry_after_secs)
+        }
+        SyncError::TooLarge => CallProblem::VaultTooLarge,
+        SyncError::LinkEnded => CallProblem::LinkEnded,
         SyncError::Conflict => CallProblem::Conflict,
         SyncError::NotApproved => CallProblem::Removed,
         SyncError::NotActivated => CallProblem::NotActivated,
@@ -61,12 +75,25 @@ fn from_sync_error(error: SyncError) -> CallProblem {
     }
 }
 
-fn retry_after(headers: &std::collections::HashMap<String, String>) -> u64 {
-    headers
-        .get("retry-after")
-        .and_then(|value| value.trim().parse::<u64>().ok())
-        .filter(|seconds| *seconds <= 24 * 60 * 60)
-        .unwrap_or(0)
+fn retry_after(headers: &std::collections::HashMap<String, String>) -> Option<&str> {
+    headers.get("retry-after").map(String::as_str)
+}
+
+fn busy_problem(
+    status: i32,
+    headers: &std::collections::HashMap<String, String>,
+) -> Option<CallProblem> {
+    match status {
+        429 => Some(CallProblem::TryLater(retry_after_secs(
+            retry_after(headers),
+            RATE_LIMITED_DEFAULT_SECS,
+        ))),
+        503 => Some(CallProblem::TryLater(retry_after_secs(
+            retry_after(headers),
+            BUSY_DEFAULT_SECS,
+        ))),
+        _ => None,
+    }
 }
 
 fn transport_problem(error: SyncTransportError) -> CallProblem {
@@ -106,8 +133,8 @@ pub(crate) fn send_raw(
     if response.body.len() as i64 > max_response_bytes {
         return Err(CallProblem::TooLarge);
     }
-    if response.status == 429 {
-        return Err(CallProblem::RateLimited(retry_after(&response.headers)));
+    if let Some(problem) = busy_problem(response.status, &response.headers) {
+        return Err(problem);
     }
     if (200..=299).contains(&response.status) {
         return Ok(response.body);
@@ -163,7 +190,10 @@ pub(crate) fn send_token(
         return Err(CallProblem::TooLarge);
     }
     if response.status == 429 {
-        return Err(CallProblem::RateLimited(retry_after(&response.headers)));
+        return Err(CallProblem::TryLater(retry_after_secs(
+            retry_after(&response.headers),
+            RATE_LIMITED_DEFAULT_SECS,
+        )));
     }
     Ok((response.status, response.body))
 }
@@ -223,12 +253,15 @@ impl Call {
         headers
     }
 
-    fn classify(&self, status: i32, body: &[u8]) -> CallProblem {
-        if status == 429 {
-            return CallProblem::RateLimited(0);
-        }
+    fn classify(
+        &self,
+        status: i32,
+        headers: &std::collections::HashMap<String, String>,
+        body: &[u8],
+    ) -> CallProblem {
         from_sync_error(classify(
             u16::try_from(status).unwrap_or(0),
+            retry_after(headers),
             body,
             self.entitlement_enforced,
         ))
@@ -283,12 +316,9 @@ impl Call {
         if response.body.len() as i64 > status_request.max_response_bytes {
             return Err(CallProblem::TooLarge);
         }
-        if response.status == 429 {
-            return Err(CallProblem::RateLimited(retry_after(&response.headers)));
-        }
         if (200..=299).contains(&response.status) {
             return Ok(response.body);
         }
-        Err(self.classify(response.status, &response.body))
+        Err(self.classify(response.status, &response.headers, &response.body))
     }
 }

@@ -92,7 +92,7 @@ fn check_available(client: &Call) -> Result<(), SyncFailure> {
         }
         Err(CallProblem::Removed) => Ok(()),
         Err(CallProblem::NotFound) => Err(SyncFailure::NotEnrolled),
-        Err(CallProblem::RateLimited(_)) => Err(SyncFailure::Offline),
+        Err(CallProblem::TryLater(_)) => Err(SyncFailure::TryLater),
         Err(problem) => Err(SyncFailure::from_message(problem.message())),
     }
 }
@@ -199,7 +199,7 @@ fn poll_answer(inner: &Inner, client: &Call) -> Result<Vec<u8>, SyncFailure> {
         cancelled(inner)?;
         let status = match client.get(PATH_PAIRING_MINE, MAX_RESPONSE_BYTES as i64) {
             Ok(bytes) => parse::<PairingStatus>(&bytes)?,
-            Err(CallProblem::RateLimited(seconds)) => {
+            Err(CallProblem::TryLater(seconds)) => {
                 backoff(inner, seconds)?;
                 continue;
             }
@@ -270,7 +270,7 @@ fn wait_for_package(
                     JoinAction::WaitForAnswer => return Err(SyncFailure::ServerRefused),
                 }
             }
-            Err(CallProblem::RateLimited(seconds)) => {
+            Err(CallProblem::TryLater(seconds)) => {
                 backoff(inner, seconds)?;
                 continue;
             }

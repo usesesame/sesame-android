@@ -512,7 +512,7 @@ private fun SyncProblem(stage: SyncStage.Problem, actions: SyncActions) {
             Spacer(Modifier.height(Spacing.s2))
             MetaText(it)
         }
-        if (stage.kind == SyncProblemKind.Internal) {
+        if (stage.kind == SyncProblemKind.Internal || stage.kind == SyncProblemKind.LinkEnded) {
             Spacer(Modifier.height(Spacing.s2))
             TextAction(SyncCopy.UNLINK, actions.onReset, destructive = true)
         }

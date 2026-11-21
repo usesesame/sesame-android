@@ -107,6 +107,7 @@ object BackupCopy {
     fun reasonLabel(reason: String): String = when (reason) {
         "restore" -> "Before replacing from a backup"
         "import" -> "Before an import"
+        "upgrade" -> "Before the vault format upgrade"
         else -> "Before a change"
     }
 

@@ -107,18 +107,31 @@ fn snapshot(directory: &Directory) -> DirectoryState {
         .and_then(|meta| meta.modified())
         .expect("directory modification time");
     let mut files = BTreeMap::new();
-    for entry in fs::read_dir(&directory.0).expect("directory listing") {
-        let entry = entry.expect("directory entry");
-        let meta = entry.metadata().expect("entry metadata");
-        assert!(meta.is_file(), "unexpected non-file entry");
-        files.insert(
-            entry.file_name().to_string_lossy().into_owned(),
-            FileState {
-                bytes: fs::read(entry.path()).expect("entry bytes"),
-                length: meta.len(),
-                modified: meta.modified().expect("entry modification time"),
-            },
-        );
+    let mut pending = vec![directory.0.clone()];
+    while let Some(folder) = pending.pop() {
+        for entry in fs::read_dir(&folder).expect("directory listing") {
+            let entry = entry.expect("directory entry");
+            let meta = entry.metadata().expect("entry metadata");
+            let name = entry
+                .path()
+                .strip_prefix(&directory.0)
+                .expect("inside the directory")
+                .to_string_lossy()
+                .into_owned();
+            if meta.is_dir() {
+                pending.push(entry.path());
+                continue;
+            }
+            assert!(meta.is_file(), "unexpected non-file entry");
+            files.insert(
+                name,
+                FileState {
+                    bytes: fs::read(entry.path()).expect("entry bytes"),
+                    length: meta.len(),
+                    modified: meta.modified().expect("entry modification time"),
+                },
+            );
+        }
     }
     DirectoryState { modified, files }
 }
@@ -128,7 +141,7 @@ fn describe(duration: Duration) -> String {
 }
 
 #[test]
-fn every_older_vault_unlocks_lists_its_logins_and_writes_nothing() {
+fn every_older_vault_unlocks_lists_its_logins_and_upgrades_once_with_a_byte_identical_copy() {
     for fixture in &FIXTURES {
         let bytes = fixture_bytes(fixture);
         let directory = Directory::new(fixture.tag);
@@ -162,12 +175,34 @@ fn every_older_vault_unlocks_lists_its_logins_and_writes_nothing() {
             .collect();
         assert_eq!(listed, EXPECTED_LOGINS, "{}", fixture.tag);
 
+        let upgraded = snapshot(&directory);
+        let names: Vec<&String> = upgraded.files.keys().collect();
+        assert_eq!(names.len(), 3, "{} wrote {names:?}", fixture.tag);
+        let copy = names
+            .iter()
+            .find(|name| name.starts_with("backups/sesame-before-upgrade-"))
+            .unwrap_or_else(|| panic!("{} kept no upgrade copy", fixture.tag));
+        assert_eq!(upgraded.files[*copy].bytes, bytes, "{}", fixture.tag);
         assert_eq!(
-            snapshot(&directory),
-            before,
-            "{} changed the directory while unlocked",
+            upgraded.files["vault.sesame.prev"].bytes, bytes,
+            "{}",
             fixture.tag
         );
+        let rewritten = &upgraded.files["vault.sesame"].bytes;
+        assert_eq!(
+            VaultLoader::probe_format(rewritten).expect("format"),
+            11,
+            "{}",
+            fixture.tag
+        );
+        assert!(
+            !VaultLoader::load(rewritten, Credential::MasterPassword(MASTER_PASSWORD))
+                .expect("the upgraded vault opens")
+                .migrated,
+            "{} still needs a migration after its upgrade",
+            fixture.tag
+        );
+        let before = upgraded;
 
         session.lock();
         assert!(session.is_locked());

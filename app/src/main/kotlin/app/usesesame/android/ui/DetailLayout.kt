@@ -17,6 +17,7 @@ class DetailLayout(
     val blocks: List<DetailRow>,
     val notes: String?,
     val legacy: List<DetailRow>,
+    val custom: List<DetailRow> = emptyList(),
 )
 
 internal fun expandWebsiteRows(rows: List<DetailRow>): List<DetailRow> {
@@ -126,14 +127,16 @@ object DetailLayouts {
             rowOrder(detail.kind)
         }
         val ordered = order.mapNotNull(::rowFor)
+        fun extraRows(prefix: String) = (fields.keys + filled.keys)
+            .filter { it.startsWith(prefix) }
+            .sortedBy { it.substringAfter(':').toIntOrNull() ?: Int.MAX_VALUE }
+            .mapNotNull(::rowFor)
         return DetailLayout(
             rows = ordered.filter { it.key !in blockKeys },
             blocks = ordered.filter { it.key in blockKeys },
             notes = fields[NOTES_KEY]?.value,
-            legacy = (fields.keys + filled.keys)
-                .filter { it.startsWith(LEGACY_PREFIX) }
-                .sortedBy { it.substringAfter(':').toIntOrNull() ?: Int.MAX_VALUE }
-                .mapNotNull(::rowFor),
+            legacy = extraRows(LEGACY_PREFIX),
+            custom = if (detail.kind == ItemKind.CustomRecord) emptyList() else extraRows(CUSTOM_PREFIX),
         )
     }
 }

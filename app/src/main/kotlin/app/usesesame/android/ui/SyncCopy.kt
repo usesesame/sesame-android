@@ -139,6 +139,15 @@ object SyncCopy {
     const val FORK_TITLE = "Devices disagree"
     const val FORK_BODY =
         "The devices disagree about Sync history, so try again, and if it keeps happening, unlink this phone and join again."
+    const val TRY_LATER_TITLE = "Sync server busy"
+    const val TRY_LATER_BODY =
+        "The Sync server is busy right now, so nothing was sent and nothing on this phone changed."
+    const val TOO_LARGE_TITLE = "Vault too large to sync"
+    const val TOO_LARGE_BODY =
+        "This vault is too large to sync, so nothing was sent and the vault on this phone was kept. Remove large attachments to make it smaller, then try again."
+    const val LINK_ENDED_TITLE = "Link this phone again"
+    const val LINK_ENDED_BODY =
+        "This phone is no longer linked to your Sesame account, so Sync stopped and the vault on this phone was kept. Unlink the account, then link it again with a new one-time code."
     const val INTERNAL_TITLE = "Sync stopped"
     const val INTERNAL_BODY = "Sesame could not finish the Sync action, so try again."
     const val TRY_AGAIN = "Try again"
@@ -207,6 +216,9 @@ object SyncCopy {
         SyncProblemKind.ServerRefused -> REFUSED_TITLE
         SyncProblemKind.Fork -> FORK_TITLE
         SyncProblemKind.Internal -> INTERNAL_TITLE
+        SyncProblemKind.TryLater -> TRY_LATER_TITLE
+        SyncProblemKind.TooLarge -> TOO_LARGE_TITLE
+        SyncProblemKind.LinkEnded -> LINK_ENDED_TITLE
     }
 
     fun problemBody(kind: SyncProblemKind): String = when (kind) {
@@ -217,6 +229,16 @@ object SyncCopy {
         SyncProblemKind.ServerRefused -> REFUSED_BODY
         SyncProblemKind.Fork -> FORK_BODY
         SyncProblemKind.Internal -> INTERNAL_BODY
+        SyncProblemKind.TryLater -> TRY_LATER_BODY
+        SyncProblemKind.TooLarge -> TOO_LARGE_BODY
+        SyncProblemKind.LinkEnded -> LINK_ENDED_BODY
+    }
+
+    fun retryIn(seconds: ULong?): String? = when {
+        seconds == null -> null
+        seconds == 1UL -> "Sesame will check again in 1 second."
+        seconds < 120UL -> "Sesame will check again in $seconds seconds."
+        else -> "Sesame will check again in ${(seconds + 59UL) / 60UL} minutes."
     }
 
     fun problemAction(kind: SyncProblemKind): String = when (kind) {
@@ -241,6 +263,9 @@ object SyncCopy {
         SyncErrorKind.Internal -> INTERNAL_BODY
         SyncErrorKind.Busy -> "Sesame is already checking Sync."
         SyncErrorKind.Stale -> "The vault or Sync setup changed before Sesame finished. Check the current state and try again."
+        SyncErrorKind.TryLater -> TRY_LATER_BODY
+        SyncErrorKind.TooLarge -> TOO_LARGE_BODY
+        SyncErrorKind.LinkEnded -> LINK_ENDED_BODY
     }
 
     fun joinError(error: Throwable): String =

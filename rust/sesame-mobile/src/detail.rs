@@ -1,4 +1,4 @@
-use sesame_core::types::{Folder, LegacyField, TaggedItem};
+use sesame_core::types::{CustomFieldEntry, Folder, LegacyField, TaggedItem};
 use sesame_core::UnlockedVault;
 use zeroize::Zeroizing;
 
@@ -93,6 +93,17 @@ impl Collected {
         });
     }
 
+    fn custom(&mut self, fields: &[CustomFieldEntry]) {
+        for (index, entry) in fields.iter().enumerate() {
+            let key = format!("field:{index}");
+            if entry.kind == SECRET_FIELD_KIND {
+                self.slot(&key, &entry.label, &entry.value);
+            } else {
+                self.labelled_field(&key, &entry.label, &entry.value);
+            }
+        }
+    }
+
     fn legacy(&mut self, legacy_fields: &[LegacyField]) {
         for (index, legacy) in legacy_fields.iter().enumerate() {
             let key = format!("legacy:{index}");
@@ -127,6 +138,7 @@ fn collect(item: &TaggedItem) -> Collected {
             found.slot("password", "", &entry.password);
             found.slot(BACKUP_CODES, "", &entry.backup_codes.join("\n"));
             found.legacy(&entry.legacy_fields);
+            found.custom(&entry.custom_fields);
         }
         TaggedItem::Identity(identity) => {
             found.field("fullName", &identity.full_name);
@@ -188,14 +200,7 @@ fn collect(item: &TaggedItem) -> Collected {
             found.slot("documentNumber", "", &document.document_number);
         }
         TaggedItem::CustomRecord(record) => {
-            for (index, entry) in record.fields.iter().enumerate() {
-                let key = format!("field:{index}");
-                if entry.kind == SECRET_FIELD_KIND {
-                    found.slot(&key, &entry.label, &entry.value);
-                } else {
-                    found.labelled_field(&key, &entry.label, &entry.value);
-                }
-            }
+            found.custom(&record.fields);
             found.field("notes", &record.notes);
         }
     }

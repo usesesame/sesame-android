@@ -102,14 +102,16 @@ pub(crate) fn take_new_key(
                 if !verify_master_password(vault, secret)? {
                     return Err(MobileError::PasswordIncorrect);
                 }
-                let local_bytes =
-                    serde_json::to_vec(&*payload).map_err(|_| MobileError::Internal)?;
-                let kept = if state.has_local_changes(&local_bytes) {
+                let payload = (*payload).clone();
+                crate::sync::upgrade::recall(inner, vault);
+                let changed = crate::sync::upgrade::vault_has_local_changes(&state, vault)
+                    .map_err(|_| MobileError::Internal)?;
+                let kept = if changed {
                     None
                 } else {
                     Some(digest_after_commit(&payload).map_err(|_| MobileError::Internal)?)
                 };
-                let kit = install_adopted_vault(vault, key, (*payload).clone(), secret, None)?
+                let kit = install_adopted_vault(vault, key, payload, secret, None)?
                     .ok_or(MobileError::Internal)?;
                 (kept, kit)
             };

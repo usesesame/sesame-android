@@ -49,7 +49,7 @@ pub(crate) fn validate_device_name(raw: &str) -> Result<String, SyncFailure> {
 
 fn fetch_capabilities<F>(inner: &Inner, base_url: &str, verify: F) -> Result<Document, SyncFailure>
 where
-    F: FnOnce(&[u8], chrono::DateTime<chrono::Utc>) -> Result<Document, CapabilityError>,
+    F: FnOnce(&[u8], time::OffsetDateTime) -> Result<Document, CapabilityError>,
 {
     let url = format!("{base_url}/v1/capabilities");
     let body = crate::sync::http::send_raw(
@@ -61,7 +61,7 @@ where
         MAX_CAPABILITY_BYTES as i64,
     )
     .map_err(|error| capability_problem(inner, error))?;
-    verify(&body, chrono::Utc::now()).map_err(|error| match error {
+    verify(&body, time::OffsetDateTime::now_utc()).map_err(|error| match error {
         CapabilityError::Untrusted => SyncFailure::ServerRefused,
         CapabilityError::ClockDifference => SyncFailure::ServerRefused,
         CapabilityError::Unavailable(_) => SyncFailure::Incompatible,
@@ -70,7 +70,8 @@ where
 
 fn capability_problem(inner: &Inner, problem: CallProblem) -> SyncFailure {
     match problem {
-        CallProblem::Offline | CallProblem::RateLimited(_) => SyncFailure::Offline,
+        CallProblem::Offline => SyncFailure::Offline,
+        CallProblem::TryLater(_) => SyncFailure::TryLater,
         CallProblem::TooLarge | CallProblem::Rejected | CallProblem::NotFound => {
             SyncFailure::Incompatible
         }
@@ -89,7 +90,8 @@ fn fetch_instance(inner: &Inner, address: &ServerAddress) -> Result<InstanceInfo
         MAX_INSTANCE_BYTES as i64,
     )
     .map_err(|problem| match problem {
-        CallProblem::Offline | CallProblem::RateLimited(_) => SyncFailure::Offline,
+        CallProblem::Offline => SyncFailure::Offline,
+        CallProblem::TryLater(_) => SyncFailure::TryLater,
         _ => SyncFailure::Incompatible,
     })?;
     parse_instance(&body, &inner.app_version, sesame_sync::ANDROID_PLATFORM).map_err(|failure| {
@@ -189,8 +191,10 @@ fn store_link(
 
 fn expiry_seconds(value: Option<&str>) -> Option<u64> {
     value
-        .and_then(|text| chrono::DateTime::parse_from_rfc3339(text).ok())
-        .and_then(|moment| u64::try_from(moment.timestamp()).ok())
+        .and_then(|text| {
+            time::OffsetDateTime::parse(text, &time::format_description::well_known::Rfc3339).ok()
+        })
+        .and_then(|moment| u64::try_from(moment.unix_timestamp()).ok())
 }
 
 fn parse_link_response(body: &[u8]) -> Result<DesktopLinkResponse, SyncFailure> {
@@ -234,7 +238,8 @@ fn link_request(
 
 fn link_problem(inner: &Inner, problem: CallProblem) -> SyncFailure {
     match problem {
-        CallProblem::Offline | CallProblem::RateLimited(_) => SyncFailure::Offline,
+        CallProblem::Offline => SyncFailure::Offline,
+        CallProblem::TryLater(_) => SyncFailure::TryLater,
         CallProblem::TooLarge | CallProblem::Rejected | CallProblem::NotFound => {
             SyncFailure::ServerRefused
         }
@@ -381,7 +386,8 @@ pub(crate) fn connect(inner: &Inner) -> Result<Call, SyncFailure> {
 
 fn expired(expires_at: Option<u64>) -> bool {
     expires_at.is_some_and(|expires_at| {
-        u64::try_from(chrono::Utc::now().timestamp()).is_ok_and(|now| expires_at <= now)
+        u64::try_from(time::OffsetDateTime::now_utc().unix_timestamp())
+            .is_ok_and(|now| expires_at <= now)
     })
 }
 
@@ -469,7 +475,7 @@ pub(crate) fn refresh_connection_status(
     let heartbeat_status = match heartbeat {
         Ok((status, _)) => status,
         Err(CallProblem::Offline) => return Ok(status_from(&stored, true, "offline", false)),
-        Err(CallProblem::RateLimited(_)) => {
+        Err(CallProblem::TryLater(_)) => {
             return Ok(status_from(&stored, true, "rateLimited", false))
         }
         Err(_) => return Ok(status_from(&stored, true, "needsAttention", false)),

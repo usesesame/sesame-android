@@ -42,6 +42,25 @@ class SyncCopyTest {
     }
 
     @Test
+    fun theNewFailuresKeepTheVaultAndSayWhatToDo() {
+        assertTrue(SyncCopy.TRY_LATER_BODY.contains("nothing on this phone changed"))
+        assertTrue(SyncCopy.TOO_LARGE_BODY.contains("Remove large attachments"))
+        assertTrue(SyncCopy.LINK_ENDED_BODY.contains("new one-time code"))
+        assertEquals(null, SyncCopy.retryIn(null))
+        assertEquals("Sesame will check again in 1 second.", SyncCopy.retryIn(1UL))
+        assertEquals("Sesame will check again in 30 seconds.", SyncCopy.retryIn(30UL))
+        assertEquals("Sesame will check again in 5 minutes.", SyncCopy.retryIn(300UL))
+        listOf(1UL, 30UL, 119UL, 120UL, 300UL).forEach { plain(SyncCopy.retryIn(it)!!) }
+    }
+
+    @Test
+    fun theNewRustFailuresMapToTheirOwnKinds() {
+        assertEquals(SyncErrorKind.TryLater, uniffi.sesame_mobile.SyncFailure.TryLater().toSyncErrorKind())
+        assertEquals(SyncErrorKind.TooLarge, uniffi.sesame_mobile.SyncFailure.TooLarge().toSyncErrorKind())
+        assertEquals(SyncErrorKind.LinkEnded, uniffi.sesame_mobile.SyncFailure.LinkEnded().toSyncErrorKind())
+    }
+
+    @Test
     fun theLastCheckIsNeverCalledSyncedOrUpToDate() {
         val never = SyncCopy.lastCheck(null)
         assertTrue(never.contains("has not completed"))

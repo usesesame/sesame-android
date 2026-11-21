@@ -2,6 +2,7 @@ package app.usesesame.android.vault
 
 import uniffi.sesame_mobile.InternalException
 import uniffi.sesame_mobile.MobileException
+import uniffi.sesame_mobile.SyncService
 import uniffi.sesame_mobile.VaultSession
 import uniffi.sesame_mobile.DraftField as RustDraftField
 import uniffi.sesame_mobile.DraftSecret as RustDraftSecret
@@ -24,7 +25,9 @@ import uniffi.sesame_mobile.importPcVault as rustImportPcVault
 import uniffi.sesame_mobile.importVault as rustImportVault
 import uniffi.sesame_mobile.passwordStrength as rustPasswordStrength
 
-class RustVaultEngine : VaultEngine {
+class RustVaultEngine(
+    private val syncService: () -> SyncService? = { null },
+) : VaultEngine {
     override fun importVault(
         source: ByteArray,
         masterPassword: ByteArray,
@@ -54,12 +57,24 @@ class RustVaultEngine : VaultEngine {
     }
 
     override fun unlock(path: String, masterPassword: ByteArray): VaultSessionHandle = guarded {
-        RustSession(VaultSession.unlock(path, masterPassword))
+        val sync = syncService()
+        val session = if (sync == null) {
+            VaultSession.unlock(path, masterPassword)
+        } else {
+            VaultSession.unlockWithSync(path, masterPassword, sync)
+        }
+        RustSession(session)
     }
 
     override fun unlockRecovery(path: String, recoveryKit: ByteArray): VaultSessionHandle = guarded {
         try {
-            RustSession(VaultSession.unlockRecovery(path, recoveryKit))
+            val sync = syncService()
+            val session = if (sync == null) {
+                VaultSession.unlockRecovery(path, recoveryKit)
+            } else {
+                VaultSession.unlockRecoveryWithSync(path, recoveryKit, sync)
+            }
+            RustSession(session)
         } finally {
             recoveryKit.fill(0)
         }
@@ -419,5 +434,7 @@ private fun MobileException.toKind(): VaultErrorKind = when (this) {
     is MobileException.SyncStale -> VaultErrorKind.Internal
     is MobileException.PcVaultMismatch -> VaultErrorKind.PcVaultMismatch
     is MobileException.SafetyCopyNotFound -> VaultErrorKind.SafetyCopyNotFound
+    is MobileException.VaultNewerFormat -> VaultErrorKind.VaultNewerFormat
+    is MobileException.UpgradeNotSaved -> VaultErrorKind.UpgradeNotSaved
     is MobileException.Validation -> VaultErrorKind.Validation
 }

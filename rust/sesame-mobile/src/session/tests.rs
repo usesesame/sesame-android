@@ -577,6 +577,12 @@ fn planted_strings(item: &TaggedItem) -> Vec<String> {
             strings.extend(entry.urls.clone());
             strings.extend(entry.backup_codes.clone());
             strings.extend(legacy(&entry.legacy_fields));
+            strings.extend(
+                entry
+                    .custom_fields
+                    .iter()
+                    .flat_map(|field| [field.label.clone(), field.value.clone()]),
+            );
             strings
         }
         TaggedItem::Identity(identity) => {

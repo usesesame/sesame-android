@@ -339,8 +339,11 @@ fn an_edit_keeps_what_the_desktop_keeps_and_bumps_revision_and_time() {
     assert!(entry.favourite);
     assert_eq!(entry.last_used_at, Some(OLD_USED));
     assert_eq!(entry.import_source.as_deref(), Some("fictional-import"));
-    assert_eq!(entry.legacy_fields.len(), 1);
-    assert_eq!(entry.legacy_fields[0].value, "legacy-secret");
+    assert!(entry.legacy_fields.is_empty());
+    assert_eq!(entry.custom_fields.len(), 1);
+    assert_eq!(entry.custom_fields[0].label, "Old PIN");
+    assert_eq!(entry.custom_fields[0].value, "legacy-secret");
+    assert_eq!(entry.custom_fields[0].kind, "secret");
     assert_eq!(entry.password, OLD_LOGIN_PASSWORD);
     assert_eq!(entry.backup_codes, [OLD_BACKUP_CODE]);
     assert_eq!(entry.totp.as_deref(), Some(SEED));
