@@ -224,6 +224,13 @@ fn an_edit_made_before_the_upgrade_conflicts_when_the_server_moved() {
     assert_eq!(status.outcome, SyncOutcome::Conflict);
     assert_eq!(snapshot_posts(&run.server), 0);
     assert_eq!(session.vault_name().expect("name"), original.vault_name);
+    assert_eq!(conflict_copies(&run.service), 0);
+    run.service
+        .sync_resolve_conflict(
+            Arc::clone(&session),
+            crate::sync::SyncConflictChoice::ThisDevice,
+        )
+        .expect("resolved");
     assert_eq!(conflict_copies(&run.service), 2);
 }
 

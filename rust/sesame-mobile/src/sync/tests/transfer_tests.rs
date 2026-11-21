@@ -489,7 +489,7 @@ fn a_changed_phone_pushes_a_signed_header_and_verifies_the_receipt() {
 }
 
 #[test]
-fn a_conflict_writes_two_recovery_copies_and_uploads_nothing() {
+fn a_found_conflict_changes_nothing_and_uploads_nothing() {
     let run = conflicted();
     assert_eq!(
         run.session.vault_name().expect("name"),
@@ -497,7 +497,7 @@ fn a_conflict_writes_two_recovery_copies_and_uploads_nothing() {
     );
     assert_eq!(run.world.lock().expect("world").current, 2);
     assert_eq!(snapshot_posts(&run.server), 0);
-    assert_eq!(backup_count(&run.service), 2);
+    assert_eq!(backup_count(&run.service), 0);
     assert_eq!(state_of(&run.service).head_revision(), 1);
 }
 
@@ -526,7 +526,7 @@ fn a_conflict_stays_a_conflict_across_a_new_service() {
         run.session.vault_name().expect("name"),
         "Fictional local edit"
     );
-    assert_eq!(backup_count(&second), 4);
+    assert_eq!(backup_count(&second), 0);
     assert_eq!(state_of(&second).head_revision(), 1);
 }
 
@@ -589,6 +589,9 @@ fn resolving_by_keeping_the_other_device_replaces_the_local_vault() {
 #[test]
 fn restoring_a_conflict_backup_brings_back_the_other_vault() {
     let run = conflicted();
+    run.service
+        .sync_resolve_conflict(Arc::clone(&run.session), SyncConflictChoice::ThisDevice)
+        .expect("resolved");
     let backups = run
         .service
         .sync_list_conflict_backups(Arc::clone(&run.session))
@@ -614,6 +617,35 @@ fn restoring_a_conflict_backup_brings_back_the_other_vault() {
 }
 
 #[test]
+fn each_conflict_keeps_and_lists_one_copy_of_each_side() {
+    let run = conflicted();
+    let again = run
+        .service
+        .sync_now(Arc::clone(&run.session))
+        .expect("sync");
+    assert_eq!(again.outcome, SyncOutcome::Conflict);
+    assert_eq!(backup_count(&run.service), 0);
+    let resolution = run
+        .service
+        .sync_resolve_conflict(Arc::clone(&run.session), SyncConflictChoice::OtherDevice)
+        .expect("resolved");
+    assert_eq!(backup_count(&run.service), 2);
+    let listed = run
+        .service
+        .sync_list_conflict_backups(Arc::clone(&run.session))
+        .expect("backups");
+    assert_eq!(listed.len(), 2);
+    let mut sides: Vec<&str> = listed.iter().map(|backup| backup.side.as_str()).collect();
+    sides.sort_unstable();
+    assert_eq!(sides, ["other-device", "this-device"]);
+    let mut names: Vec<String> = listed.iter().map(|backup| backup.name.clone()).collect();
+    names.sort_unstable();
+    let mut written = resolution.recovery_copies.clone();
+    written.sort_unstable();
+    assert_eq!(names, written);
+}
+
+#[test]
 fn a_resolution_after_lock_is_refused_and_changes_nothing() {
     let run = conflicted();
     run.session.lock();
@@ -621,7 +653,7 @@ fn a_resolution_after_lock_is_refused_and_changes_nothing() {
         .service
         .sync_resolve_conflict(Arc::clone(&run.session), SyncConflictChoice::OtherDevice);
     assert_eq!(result, Err(SyncFailure::Locked));
-    assert_eq!(backup_count(&run.service), 2);
+    assert_eq!(backup_count(&run.service), 0);
     let path = run.directory.path("vault.sesame");
     let reopened = VaultSession::unlock(
         path.to_string_lossy().into_owned(),

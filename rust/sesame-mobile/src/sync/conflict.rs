@@ -38,7 +38,7 @@ fn file_name_of(path: &std::path::Path) -> String {
         .unwrap_or_default()
 }
 
-pub(crate) fn write_backups(
+fn write_backups(
     inner: &Inner,
     session: &VaultSession,
     state: &SyncState,

@@ -600,12 +600,10 @@ pub(crate) fn upload(
 fn conflict(
     inner: &Inner,
     client: &Call,
-    session: &VaultSession,
     state: &mut sesame_sync::state::SyncState,
     refreshed: &Refreshed,
 ) -> Result<(), RunError> {
-    let remote = fetch_remote(client, refreshed)?;
-    super::conflict::write_backups(inner, session, state, &remote)?;
+    fetch_remote(client, refreshed)?;
     state.entries = refreshed.update.entries.clone();
     save_state(inner, state)?;
     Ok(())
@@ -800,7 +798,7 @@ fn run_transfer(
                     TransferRun::Pushed
                 }
                 UploadDecision::Conflict { .. } => {
-                    conflict(inner, client, session, state, &refreshed)?;
+                    conflict(inner, client, state, &refreshed)?;
                     TransferRun::Conflict
                 }
             }
