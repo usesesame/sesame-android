@@ -27,7 +27,7 @@ use crate::session::VaultSession;
 use crate::sync::files::{read_meta, state_path, write_meta};
 use crate::sync::http::{Call, CallProblem};
 use crate::sync::link::connect;
-use crate::sync::protector::{load_identity, ProtectionAdapter};
+use crate::sync::protector::{load_identity, require_key, KeyUse, ProtectionAdapter};
 use crate::sync::{
     Inner, SyncFailure, SyncOutcome, SyncRunStatus, SYNC_LINK_ENDED_MESSAGE, SYNC_TOO_LARGE_MESSAGE,
 };
@@ -334,16 +334,18 @@ pub(crate) fn require_active(refreshed: &Refreshed, device_id: &str) -> Result<(
     Ok(())
 }
 
+fn require_key_for(inner: &Inner, purpose: KeyUse) -> Result<(), RunError> {
+    require_key(&inner.dir, &inner.protector, purpose).map_err(|failure| match failure {
+        SyncFailure::IdentityLost => RunError::IdentityLost,
+        _ => RunError::Storage("Sesame Sync device protection is unavailable.".to_string()),
+    })
+}
+
 pub(crate) fn save_state(
     inner: &Inner,
     state: &sesame_sync::state::SyncState,
 ) -> Result<(), RunError> {
-    crate::sync::protector::ensure_protection(&inner.protector).map_err(
-        |failure| match failure {
-            SyncFailure::IdentityLost => RunError::IdentityLost,
-            _ => RunError::Storage("Sesame Sync device protection is unavailable.".to_string()),
-        },
-    )?;
+    require_key_for(inner, KeyUse::Write)?;
     let protector = ProtectionAdapter::new(std::sync::Arc::clone(&inner.protector));
     sesame_sync::state::write_protected_with(&state_path(&inner.dir), state, &protector)
         .map_err(|_| RunError::Storage("Sesame could not save Sync state.".to_string()))
@@ -359,12 +361,7 @@ pub(crate) fn load_join_state(
 }
 
 pub(crate) fn load_state(inner: &Inner) -> Result<Option<sesame_sync::state::SyncState>, RunError> {
-    crate::sync::protector::ensure_protection(&inner.protector).map_err(
-        |failure| match failure {
-            SyncFailure::IdentityLost => RunError::IdentityLost,
-            _ => RunError::Storage("Sesame Sync device protection is unavailable.".to_string()),
-        },
-    )?;
+    require_key_for(inner, KeyUse::Read)?;
     let protector = ProtectionAdapter::new(std::sync::Arc::clone(&inner.protector));
     Ok(sesame_sync::state::read_protected_with(
         &state_path(&inner.dir),

@@ -7,6 +7,7 @@ import java.io.IOException
 import java.security.GeneralSecurityException
 import java.security.InvalidAlgorithmParameterException
 import java.security.InvalidKeyException
+import java.security.Key
 import java.security.KeyStore
 import java.security.KeyStoreException
 import java.security.ProviderException
@@ -19,9 +20,17 @@ import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 
-class AndroidSyncDeviceCipher(
-    private val alias: String = ALIAS,
-) : SyncDeviceCipher {
+interface SyncKeySlot {
+    fun exists(): Boolean
+
+    fun key(): Key?
+
+    fun generate()
+
+    fun delete()
+}
+
+class AndroidKeystoreSlot(private val alias: String) : SyncKeySlot {
     private val keyStore: KeyStore by lazy {
         try {
             KeyStore.getInstance(ANDROID_KEYSTORE).apply { load(null) }
@@ -32,8 +41,44 @@ class AndroidSyncDeviceCipher(
         }
     }
 
+    override fun exists(): Boolean = keyStore.containsAlias(alias)
+
+    override fun key(): Key? = keyStore.getKey(alias, null)
+
+    override fun generate() {
+        val generator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, ANDROID_KEYSTORE)
+        generator.init(
+            KeyGenParameterSpec.Builder(
+                alias,
+                KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT,
+            )
+                .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+                .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+                .setKeySize(KEY_BITS)
+                .setRandomizedEncryptionRequired(true)
+                .setUserAuthenticationRequired(false)
+                .build(),
+        )
+        generator.generateKey()
+    }
+
+    override fun delete() {
+        keyStore.deleteEntry(alias)
+    }
+
+    private companion object {
+        const val ANDROID_KEYSTORE = "AndroidKeyStore"
+        const val KEY_BITS = 256
+    }
+}
+
+class AndroidSyncDeviceCipher(
+    private val slot: SyncKeySlot,
+) : SyncDeviceCipher {
+    constructor(alias: String = ALIAS) : this(AndroidKeystoreSlot(alias))
+
     override fun encrypt(plaintext: ByteArray): ByteArray {
-        val key = ensureKey()
+        val key = loadKey()
         val cipher = try {
             Cipher.getInstance(TRANSFORMATION)
         } catch (error: GeneralSecurityException) {
@@ -109,35 +154,36 @@ class AndroidSyncDeviceCipher(
         loadKey()
     }
 
-    override fun deleteKey(): Boolean {
-        try {
-            if (keyStore.containsAlias(alias)) keyStore.deleteEntry(alias)
-            return !keyStore.containsAlias(alias)
-        } catch (error: KeyStoreException) {
-            throw SyncProtectionException.Unavailable(error)
+    override fun createKey() {
+        if (containsKey()) {
+            try {
+                loadKey()
+                return
+            } catch (error: SyncProtectionException.KeyInvalidated) {
+                removeKey()
+            }
         }
-    }
-
-    private fun ensureKey(): SecretKey {
-        if (containsKey()) return loadKey()
-        return try {
-            val generator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, ANDROID_KEYSTORE)
-            generator.init(
-                KeyGenParameterSpec.Builder(
-                    alias,
-                    KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT,
-                )
-                    .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
-                    .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
-                    .setKeySize(KEY_BITS)
-                    .setRandomizedEncryptionRequired(true)
-                    .setUserAuthenticationRequired(false)
-                    .build(),
-            )
-            generator.generateKey()
+        try {
+            slot.generate()
+        } catch (error: SyncProtectionException) {
+            throw error
         } catch (error: GeneralSecurityException) {
             throw SyncProtectionException.Unavailable(error)
         } catch (error: ProviderException) {
+            throw SyncProtectionException.Unavailable(error)
+        }
+        loadKey()
+    }
+
+    override fun deleteKey(): Boolean {
+        if (containsKey()) removeKey()
+        return !containsKey()
+    }
+
+    private fun removeKey() {
+        try {
+            slot.delete()
+        } catch (error: KeyStoreException) {
             throw SyncProtectionException.Unavailable(error)
         }
     }
@@ -145,7 +191,7 @@ class AndroidSyncDeviceCipher(
     private fun loadKey(): SecretKey {
         if (!containsKey()) throw SyncProtectionException.KeyInvalidated()
         val key = try {
-            keyStore.getKey(alias, null) as? SecretKey ?: throw SyncProtectionException.KeyInvalidated()
+            slot.key() as? SecretKey ?: throw SyncProtectionException.KeyInvalidated()
         } catch (error: SyncProtectionException) {
             throw error
         } catch (error: UnrecoverableKeyException) {
@@ -171,7 +217,7 @@ class AndroidSyncDeviceCipher(
 
     private fun containsKey(): Boolean =
         try {
-            keyStore.containsAlias(alias)
+            slot.exists()
         } catch (error: KeyStoreException) {
             throw SyncProtectionException.Unavailable(error)
         }
@@ -185,12 +231,10 @@ class AndroidSyncDeviceCipher(
 
     companion object {
         const val ALIAS: String = "sesame-sync-device-v1"
-        private const val ANDROID_KEYSTORE = "AndroidKeyStore"
         private const val TRANSFORMATION = "AES/GCM/NoPadding"
         private const val IV_BYTES = 12
         private const val TAG_BITS = 128
         private const val TAG_BYTES = TAG_BITS / 8
-        private const val KEY_BITS = 256
     }
 }
 

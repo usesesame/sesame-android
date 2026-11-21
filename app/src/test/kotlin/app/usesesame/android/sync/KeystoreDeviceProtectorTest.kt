@@ -96,6 +96,15 @@ class KeystoreDeviceProtectorTest {
     }
 
     @Test
+    fun createKeyDelegatesToTheCipherAndNothingElseMakesAKey() {
+        protector.protect(byteArrayOf(1))
+        protector.ensureAvailable()
+        assertEquals(0, cipher.createCalls)
+        protector.createKey()
+        assertEquals(1, cipher.createCalls)
+    }
+
+    @Test
     fun deleteKeyDelegatesToTheCipher() {
         assertTrue(protector.deleteKey())
         assertEquals(1, cipher.deleteCalls)
@@ -126,6 +135,7 @@ class KeystoreDeviceProtectorTest {
         var encryptCalls = 0
         var decryptCalls = 0
         var ensureCalls = 0
+        var createCalls = 0
         var deleteCalls = 0
         var deleted = false
         var decryptFailure: SyncProtectionException? = null
@@ -148,6 +158,10 @@ class KeystoreDeviceProtectorTest {
         override fun ensureAvailable() {
             ensureCalls++
             ensureFailure?.let { throw it }
+        }
+
+        override fun createKey() {
+            createCalls++
         }
 
         override fun deleteKey(): Boolean {

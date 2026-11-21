@@ -1,5 +1,5 @@
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU8, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -132,6 +132,9 @@ impl SyncTransport for FakeServer {
 pub(crate) struct FakeProtector {
     pub(crate) invalid: AtomicBool,
     pub(crate) deleted: AtomicBool,
+    pub(crate) created: AtomicUsize,
+    key: Mutex<Option<u8>>,
+    generation: AtomicU8,
 }
 
 impl FakeProtector {
@@ -139,44 +142,77 @@ impl FakeProtector {
         Arc::new(Self {
             invalid: AtomicBool::new(false),
             deleted: AtomicBool::new(false),
+            created: AtomicUsize::new(0),
+            key: Mutex::new(Some(1)),
+            generation: AtomicU8::new(1),
         })
+    }
+
+    pub(crate) fn without_key() -> Arc<Self> {
+        let protector = Self::new();
+        *protector.key.lock().expect("key") = None;
+        protector
     }
 
     pub(crate) fn invalidate(&self) {
         self.invalid.store(true, Ordering::SeqCst);
     }
+
+    pub(crate) fn lose_key(&self) {
+        *self.key.lock().expect("key") = None;
+    }
+
+    pub(crate) fn has_key(&self) -> bool {
+        self.key.lock().expect("key").is_some()
+    }
+
+    fn current(&self) -> Result<u8, SyncProtectionError> {
+        if self.invalid.load(Ordering::SeqCst) {
+            return Err(SyncProtectionError::KeyInvalidated);
+        }
+        self.key
+            .lock()
+            .expect("key")
+            .ok_or(SyncProtectionError::KeyInvalidated)
+    }
 }
 
 impl SyncDeviceProtector for FakeProtector {
     fn protect(&self, plaintext: Vec<u8>) -> Result<Vec<u8>, SyncProtectionError> {
-        if self.invalid.load(Ordering::SeqCst) {
-            return Err(SyncProtectionError::KeyInvalidated);
-        }
-        let mut out = vec![1u8];
+        let key = self.current()?;
+        let mut out = vec![1u8, key];
         out.extend_from_slice(&plaintext);
         Ok(out)
     }
 
     fn unprotect(&self, blob: Vec<u8>) -> Result<Vec<u8>, SyncProtectionError> {
-        if self.invalid.load(Ordering::SeqCst) {
-            return Err(SyncProtectionError::KeyInvalidated);
-        }
-        match blob.split_first() {
-            Some((1, rest)) => Ok(rest.to_vec()),
-            Some(_) => Err(SyncProtectionError::UnsupportedVersion),
-            None => Err(SyncProtectionError::Malformed),
+        let key = self.current()?;
+        match blob.as_slice() {
+            [1, sealed, rest @ ..] if *sealed == key => Ok(rest.to_vec()),
+            [1, _, ..] => Err(SyncProtectionError::Tampered),
+            [] | [1] => Err(SyncProtectionError::Malformed),
+            _ => Err(SyncProtectionError::UnsupportedVersion),
         }
     }
 
     fn ensure_available(&self) -> Result<(), SyncProtectionError> {
-        if self.invalid.load(Ordering::SeqCst) {
-            return Err(SyncProtectionError::KeyInvalidated);
-        }
+        self.current().map(|_| ())
+    }
+
+    fn create_key(&self) -> Result<(), SyncProtectionError> {
+        let next = self
+            .generation
+            .fetch_add(1, Ordering::SeqCst)
+            .wrapping_add(1);
+        *self.key.lock().expect("key") = Some(next);
+        self.invalid.store(false, Ordering::SeqCst);
+        self.created.fetch_add(1, Ordering::SeqCst);
         Ok(())
     }
 
     fn delete_key(&self) -> Result<bool, SyncProtectionError> {
         self.deleted.store(true, Ordering::SeqCst);
+        *self.key.lock().expect("key") = None;
         Ok(true)
     }
 }

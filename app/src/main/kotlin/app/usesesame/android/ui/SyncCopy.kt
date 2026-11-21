@@ -148,6 +148,8 @@ object SyncCopy {
     const val LINK_ENDED_TITLE = "Link this phone again"
     const val LINK_ENDED_BODY =
         "This phone is no longer linked to your Sesame account, so Sync stopped and the vault on this phone was kept. Unlink the account, then link it again with a new one-time code."
+    const val LINK_NOT_SAVED =
+        "The server accepted the one-time code, but Sesame could not save the link on this phone, so nothing was kept. Get a new code and link again."
     const val INTERNAL_TITLE = "Sync stopped"
     const val INTERNAL_BODY = "Sesame could not finish the Sync action, so try again."
     const val TRY_AGAIN = "Try again"
@@ -266,6 +268,7 @@ object SyncCopy {
         SyncErrorKind.TryLater -> TRY_LATER_BODY
         SyncErrorKind.TooLarge -> TOO_LARGE_BODY
         SyncErrorKind.LinkEnded -> LINK_ENDED_BODY
+        SyncErrorKind.LinkNotSaved -> LINK_NOT_SAVED
     }
 
     fun joinError(error: Throwable): String =

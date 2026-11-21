@@ -32,6 +32,10 @@ class KeystoreDeviceProtector(
         cipher.ensureAvailable()
     }
 
+    override fun createKey() {
+        cipher.createKey()
+    }
+
     override fun deleteKey(): Boolean = cipher.deleteKey()
 
     companion object {

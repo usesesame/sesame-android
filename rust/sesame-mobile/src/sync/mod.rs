@@ -32,6 +32,7 @@ const SERVICE_RESPONSE_LIMIT: i64 = 64 * 1024;
 pub(crate) const SYNC_TOO_LARGE_MESSAGE: &str =
     "This vault is too large to sync. Remove large attachments to make it smaller, then try again.";
 pub(crate) const SYNC_LINK_ENDED_MESSAGE: &str = "This phone is no longer linked to your Sesame account. Link it again in Sync with a new one-time code.";
+pub(crate) const SYNC_LINK_NOT_SAVED_MESSAGE: &str = "The server accepted the one-time code, but Sesame could not save the link on this phone, so nothing was kept. Get a new code and link again.";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, uniffi::Enum)]
 pub enum SyncOutcome {
@@ -180,6 +181,7 @@ pub enum SyncFailure {
     TryLater,
     TooLarge,
     LinkEnded,
+    LinkNotSaved,
 }
 
 impl SyncFailure {
@@ -222,6 +224,7 @@ impl fmt::Display for SyncFailure {
             }
             Self::TooLarge => SYNC_TOO_LARGE_MESSAGE,
             Self::LinkEnded => SYNC_LINK_ENDED_MESSAGE,
+            Self::LinkNotSaved => SYNC_LINK_NOT_SAVED_MESSAGE,
         })
     }
 }
@@ -310,6 +313,8 @@ pub trait SyncDeviceProtector: Send + Sync {
     fn unprotect(&self, blob: Vec<u8>) -> Result<Vec<u8>, SyncProtectionError>;
 
     fn ensure_available(&self) -> Result<(), SyncProtectionError>;
+
+    fn create_key(&self) -> Result<(), SyncProtectionError>;
 
     fn delete_key(&self) -> Result<bool, SyncProtectionError>;
 }

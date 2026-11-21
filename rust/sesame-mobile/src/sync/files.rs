@@ -9,7 +9,7 @@ use sesame_sync::server_address::ServerAddress;
 use sesame_sync::server_trust::pin_key;
 use zeroize::Zeroize;
 
-use crate::sync::protector::ProtectionAdapter;
+use crate::sync::protector::{protection_failure, require_key, KeyUse, ProtectionAdapter};
 use crate::sync::{Inner, SyncDeviceProtector, SyncFailure, SyncLocalStatus};
 
 const CONNECTION_FILE_NAME: &str = "service-connection.json";
@@ -186,16 +186,10 @@ pub(crate) fn write_connection(
     token_bytes: Vec<u8>,
 ) -> Result<(), SyncFailure> {
     let protector: &Arc<dyn SyncDeviceProtector> = &inner.protector;
-    protector.ensure_available().map_err(|error| match error {
-        crate::sync::SyncProtectionError::KeyInvalidated => SyncFailure::IdentityLost,
-        _ => SyncFailure::StorageFailed,
-    })?;
+    require_key(&inner.dir, protector, KeyUse::Write)?;
     let protected = protector
         .protect(token_bytes.clone())
-        .map_err(|error| match error {
-            crate::sync::SyncProtectionError::KeyInvalidated => SyncFailure::IdentityLost,
-            _ => SyncFailure::StorageFailed,
-        })?;
+        .map_err(protection_failure)?;
     file.protected_token = URL_SAFE_NO_PAD.encode(protected);
     let bytes = serde_json::to_vec(&file).map_err(|_| SyncFailure::Internal)?;
     let path = connection_path(&inner.dir);

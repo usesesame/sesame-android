@@ -196,16 +196,31 @@ impl SyncTransport for LoopbackTransport {
     }
 }
 
-struct MemoryProtector;
+#[derive(Default)]
+struct MemoryProtector {
+    key: std::sync::atomic::AtomicBool,
+}
+
+impl MemoryProtector {
+    fn key(&self) -> Result<(), SyncProtectionError> {
+        if self.key.load(std::sync::atomic::Ordering::SeqCst) {
+            Ok(())
+        } else {
+            Err(SyncProtectionError::KeyInvalidated)
+        }
+    }
+}
 
 impl SyncDeviceProtector for MemoryProtector {
     fn protect(&self, plaintext: Vec<u8>) -> Result<Vec<u8>, SyncProtectionError> {
+        self.key()?;
         let mut out = vec![0x5a];
         out.extend_from_slice(&plaintext);
         Ok(out)
     }
 
     fn unprotect(&self, blob: Vec<u8>) -> Result<Vec<u8>, SyncProtectionError> {
+        self.key()?;
         match blob.split_first() {
             Some((0x5a, rest)) => Ok(rest.to_vec()),
             Some(_) => Err(SyncProtectionError::UnsupportedVersion),
@@ -214,10 +229,16 @@ impl SyncDeviceProtector for MemoryProtector {
     }
 
     fn ensure_available(&self) -> Result<(), SyncProtectionError> {
+        self.key()
+    }
+
+    fn create_key(&self) -> Result<(), SyncProtectionError> {
+        self.key.store(true, std::sync::atomic::Ordering::SeqCst);
         Ok(())
     }
 
     fn delete_key(&self) -> Result<bool, SyncProtectionError> {
+        self.key.store(false, std::sync::atomic::Ordering::SeqCst);
         Ok(true)
     }
 }
@@ -855,7 +876,7 @@ fn the_android_sync_client_round_trips_with_the_desktop_against_the_real_service
         .complete_recovery_setup(phone_vault.recovery_kit.clone())
         .expect("the Android vault finishes recovery setup");
     let phone_session = Arc::clone(&phone_vault.session);
-    let protector: Arc<dyn SyncDeviceProtector> = Arc::new(MemoryProtector);
+    let protector: Arc<dyn SyncDeviceProtector> = Arc::new(MemoryProtector::default());
     let transport: Arc<dyn SyncTransport> = Arc::new(LoopbackTransport {
         origin: origin.clone(),
     });

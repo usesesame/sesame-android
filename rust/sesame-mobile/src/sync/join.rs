@@ -33,7 +33,7 @@ use crate::presence::verify_master_password;
 use crate::session::VaultSession;
 use crate::sync::http::{Call, CallProblem};
 use crate::sync::link::{connect, validate_device_name};
-use crate::sync::protector::{ensure_protection, load_identity, ProtectionAdapter};
+use crate::sync::protector::{load_identity, require_key, KeyUse, ProtectionAdapter};
 use crate::sync::transfer::digest_after_commit;
 use crate::sync::{files, Inner, SyncFailure, SyncJoinStatus};
 
@@ -69,7 +69,7 @@ fn parse<T: serde::de::DeserializeOwned>(bytes: &[u8]) -> Result<T, SyncFailure>
 }
 
 fn read_join_state(inner: &Inner) -> Result<Option<SyncState>, SyncFailure> {
-    ensure_protection(&inner.protector)?;
+    require_key(&inner.dir, &inner.protector, KeyUse::Read)?;
     let adapter = ProtectionAdapter::new(Arc::clone(&inner.protector));
     Ok(sesame_sync::state::read_protected_with(
         &files::state_path(&inner.dir),
@@ -78,7 +78,7 @@ fn read_join_state(inner: &Inner) -> Result<Option<SyncState>, SyncFailure> {
 }
 
 fn save_state(inner: &Inner, state: &SyncState) -> Result<(), SyncFailure> {
-    ensure_protection(&inner.protector)?;
+    require_key(&inner.dir, &inner.protector, KeyUse::Write)?;
     let adapter = ProtectionAdapter::new(Arc::clone(&inner.protector));
     sesame_sync::state::write_protected_with(&files::state_path(&inner.dir), state, &adapter)
         .map_err(|_| SyncFailure::StorageFailed)

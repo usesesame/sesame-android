@@ -34,7 +34,44 @@ class SyncDeviceProtectorKeystoreTest {
     }
 
     @Test
+    fun aFirstProtectAndReadWorkWhenNoKeyExistedYet() {
+        assertFalse(keyStore.containsAlias(alias))
+        assertThrows(SyncProtectionException.KeyInvalidated::class.java) {
+            protector.protect("fictional-device-identity".toByteArray())
+        }
+        assertFalse(keyStore.containsAlias(alias))
+        protector.createKey()
+        assertTrue(keyStore.containsAlias(alias))
+        protector.ensureAvailable()
+        val blob = protector.protect("fictional-device-identity".toByteArray())
+        assertArrayEquals("fictional-device-identity".toByteArray(), protector.unprotect(blob))
+    }
+
+    @Test
+    fun aKeyMadeAfterDeleteKeyProtectsAndReads() {
+        protector.createKey()
+        val old = protector.protect("fictional-device-identity".toByteArray())
+        assertTrue(protector.deleteKey())
+        assertFalse(keyStore.containsAlias(alias))
+        protector.createKey()
+        val fresh = protector.protect("fictional-device-identity".toByteArray())
+        assertArrayEquals("fictional-device-identity".toByteArray(), protector.unprotect(fresh))
+        assertThrows(SyncProtectionException.Tampered::class.java) {
+            protector.unprotect(old)
+        }
+    }
+
+    @Test
+    fun createKeyKeepsTheWorkingKey() {
+        protector.createKey()
+        val blob = protector.protect("fictional-device-identity".toByteArray())
+        protector.createKey()
+        assertArrayEquals("fictional-device-identity".toByteArray(), protector.unprotect(blob))
+    }
+
+    @Test
     fun aProtectedBlobRoundTripsWithTheDocumentedLayout() {
+        protector.createKey()
         val plaintext = "fictional-sync-device-identity".toByteArray()
         val blob = protector.protect(plaintext)
         assertEquals(KeystoreDeviceProtector.BLOB_VERSION, blob[0].toInt())
@@ -47,6 +84,7 @@ class SyncDeviceProtectorKeystoreTest {
 
     @Test
     fun theKeyIsNonExportable() {
+        protector.createKey()
         protector.protect("fictional-device-identity".toByteArray())
         val key = keyStore.getKey(alias, null) as SecretKey
         assertEquals("AES", key.algorithm)
@@ -55,6 +93,7 @@ class SyncDeviceProtectorKeystoreTest {
 
     @Test
     fun deletingTheKeyInvalidatesTheIdentity() {
+        protector.createKey()
         val blob = protector.protect("fictional-device-identity".toByteArray())
         assertTrue(protector.deleteKey())
         assertFalse(keyStore.containsAlias(alias))
@@ -69,8 +108,10 @@ class SyncDeviceProtectorKeystoreTest {
 
     @Test
     fun aReplacementKeyDoesNotDecryptTheOldBlob() {
+        protector.createKey()
         val blob = protector.protect("fictional-device-identity".toByteArray())
         assertTrue(protector.deleteKey())
+        protector.createKey()
         val replacement = protector.protect("fictional-device-identity".toByteArray())
         assertArrayEquals(
             "fictional-device-identity".toByteArray(),
@@ -83,6 +124,7 @@ class SyncDeviceProtectorKeystoreTest {
 
     @Test
     fun aTamperedBlobIsRejected() {
+        protector.createKey()
         val blob = protector.protect("fictional-device-identity".toByteArray())
         blob[blob.size - 1] = (blob.last().toInt() xor 1).toByte()
         assertThrows(SyncProtectionException.Tampered::class.java) {

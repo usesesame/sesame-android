@@ -58,6 +58,17 @@ class SyncCopyTest {
         assertEquals(SyncErrorKind.TryLater, uniffi.sesame_mobile.SyncFailure.TryLater().toSyncErrorKind())
         assertEquals(SyncErrorKind.TooLarge, uniffi.sesame_mobile.SyncFailure.TooLarge().toSyncErrorKind())
         assertEquals(SyncErrorKind.LinkEnded, uniffi.sesame_mobile.SyncFailure.LinkEnded().toSyncErrorKind())
+        assertEquals(SyncErrorKind.LinkNotSaved, uniffi.sesame_mobile.SyncFailure.LinkNotSaved().toSyncErrorKind())
+    }
+
+    @Test
+    fun aLinkThatWasNotSavedSaysTheCodeIsUsedAndNothingWasKept() {
+        val message = SyncCopy.errorMessage(uniffi.sesame_mobile.SyncFailure.LinkNotSaved())
+        assertEquals(SyncCopy.LINK_NOT_SAVED, message)
+        assertTrue(message.contains("accepted the one-time code"))
+        assertTrue(message.contains("nothing was kept"))
+        assertFalse(message.contains("remove Sync", ignoreCase = true))
+        plain(message)
     }
 
     @Test

@@ -181,6 +181,14 @@ class UniFfiSyncDeviceProtector(private val protector: DeviceProtector) : SyncDe
         }
     }
 
+    override fun createKey() {
+        try {
+            protector.createKey()
+        } catch (error: SyncProtectionException) {
+            throw error.toUniFfi()
+        }
+    }
+
     override fun deleteKey(): Boolean =
         try {
             protector.deleteKey()

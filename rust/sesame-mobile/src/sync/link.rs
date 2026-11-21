@@ -19,6 +19,7 @@ use crate::sync::files::{
     bind_token, read_connection, remove_connection, write_connection, StoredConnection, Target,
 };
 use crate::sync::http::{Call, CallProblem};
+use crate::sync::protector::{require_key, KeyUse};
 use crate::sync::{
     Inner, SyncConnectionStatus, SyncFailure, SyncInspection, SyncLinkStatus,
     SERVICE_RESPONSE_LIMIT,
@@ -173,8 +174,18 @@ fn store_link(
     let device_name = file.device_name.clone();
     let result = write_connection(inner, file, token_bytes.clone());
     token_bytes.zeroize();
+    if result.is_err() {
+        let _ = crate::sync::http::send_token(
+            &inner.transport,
+            "DELETE",
+            format!("{server_address}/v1/desktop/connection"),
+            &linked.access_token,
+            None,
+            SERVICE_RESPONSE_LIMIT,
+        );
+    }
     linked.access_token.zeroize();
-    result?;
+    result.map_err(|_| SyncFailure::LinkNotSaved)?;
     Ok(SyncLinkStatus {
         device_name,
         server_address,
@@ -257,6 +268,7 @@ pub(crate) fn link_official(
     let document = official_document(inner)?;
     require_linking_enabled(&document, &inner.app_version, sesame_sync::ANDROID_PLATFORM)
         .map_err(|_| SyncFailure::Incompatible)?;
+    require_key(&inner.dir, &inner.protector, KeyUse::Write)?;
     let linked = link_request(inner, inner.official_address.as_str(), &code, &name)?;
     let token = linked.access_token.as_bytes().to_vec();
     let result = store_link(
@@ -327,9 +339,9 @@ pub(crate) fn link_custom_server(
     if info.fingerprint != confirmed {
         return Err(SyncFailure::ServerRefused);
     }
-    let mut linked = link_request(inner, parsed.address.as_str(), &code, &name)?;
+    require_key(&inner.dir, &inner.protector, KeyUse::Write)?;
+    let linked = link_request(inner, parsed.address.as_str(), &code, &name)?;
     let bound = bind_token(&parsed.address, &linked.access_token);
-    linked.access_token.zeroize();
     let pin = info.pin();
     let result = store_link(
         inner,

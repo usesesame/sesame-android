@@ -77,6 +77,15 @@ class SyncAdaptersTest {
     }
 
     @Test
+    fun aKeyThatCannotBeMadeIsReportedAsUnavailable() {
+        val adapter = UniFfiSyncDeviceProtector(FailingProtector(SyncProtectionException.Unavailable()))
+        val thrown = assertThrows(UniFfiProtectionException::class.java) {
+            adapter.createKey()
+        }
+        assertTrue(thrown is UniFfiProtectionException.Unavailable)
+    }
+
+    @Test
     fun tamperedProtectionStaysDistinct() {
         val adapter = UniFfiSyncDeviceProtector(FailingProtector(SyncProtectionException.Tampered()))
         val thrown = assertThrows(UniFfiProtectionException::class.java) {
@@ -100,6 +109,8 @@ class SyncAdaptersTest {
         override fun unprotect(blob: ByteArray): ByteArray = throw failure
 
         override fun ensureAvailable(): Unit = throw failure
+
+        override fun createKey(): Unit = throw failure
 
         override fun deleteKey(): Boolean = throw failure
     }

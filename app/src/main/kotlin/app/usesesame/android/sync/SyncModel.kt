@@ -21,6 +21,7 @@ enum class SyncErrorKind {
     TryLater,
     TooLarge,
     LinkEnded,
+    LinkNotSaved,
 }
 
 class SyncException(
@@ -128,6 +129,7 @@ fun Throwable.toSyncErrorKind(): SyncErrorKind = when (this) {
     is uniffi.sesame_mobile.SyncFailure.TryLater -> SyncErrorKind.TryLater
     is uniffi.sesame_mobile.SyncFailure.TooLarge -> SyncErrorKind.TooLarge
     is uniffi.sesame_mobile.SyncFailure.LinkEnded -> SyncErrorKind.LinkEnded
+    is uniffi.sesame_mobile.SyncFailure.LinkNotSaved -> SyncErrorKind.LinkNotSaved
     is app.usesesame.android.vault.VaultException ->
         if (kind == app.usesesame.android.vault.VaultErrorKind.Locked) {
             SyncErrorKind.Locked
