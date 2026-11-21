@@ -34,7 +34,7 @@ class AndroidClipboardPortTest {
     @Before
     fun setUp() {
         context = InstrumentationRegistry.getInstrumentation().targetContext
-        check(context.packageName == "app.usesesame.android.journey")
+        check(context.packageName == "app.usesesame.passwords.journey")
         activity = ActivityScenario.launch(MainActivity::class.java)
         assertTrue(waitUntil {
             var focused = false

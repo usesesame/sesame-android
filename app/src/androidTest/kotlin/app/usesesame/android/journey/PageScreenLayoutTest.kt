@@ -37,7 +37,7 @@ class PageScreenLayoutTest {
     fun constrainedEnlargedPageReachesControlsAndKeepsPendingInput() {
         assertEquals(
             "Layout tests require the isolated application.",
-            "app.usesesame.android.journey",
+            "app.usesesame.passwords.journey",
             instrumentation.targetContext.packageName,
         )
         ActivityScenario.launch(PageScreenProbeActivity::class.java).use { scenario ->
