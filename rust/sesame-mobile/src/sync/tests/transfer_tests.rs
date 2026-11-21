@@ -1256,3 +1256,99 @@ fn removal_waits_for_a_running_sync_check_to_finish_first() {
     assert_eq!(sync_files(&run.service), 0);
     assert!(posted(&run.server, "POST", "/v1/sync/devices/remove"));
 }
+
+fn rename(session: &Arc<VaultSession>, name: &str) {
+    session
+        .with_core(|core| {
+            let mut changed = core.open_payload()?.clone();
+            changed.vault_name = name.to_string();
+            core.commit(changed)
+        })
+        .expect("edit");
+}
+
+#[test]
+fn an_edit_committed_right_after_the_no_change_decision_stops_the_pull() {
+    let Joined {
+        service, session, ..
+    } = joined_world();
+    let mut state = state_of(&service);
+    let view = crate::sync::transfer::local_changes(inner(&service), &session, &mut state)
+        .ok()
+        .expect("decided");
+    assert!(!view.changed);
+    rename(&session, "Fictional edit made while Sync decided");
+    let mut pulled = fixture_payload();
+    pulled.vault_name = "Fictional pulled vault".to_string();
+
+    let applied =
+        crate::sync::transfer::apply_remote(&session, &state.vault_id, view.epoch, pulled);
+
+    assert!(matches!(
+        applied,
+        Err(crate::sync::transfer::RunError::VaultChanged)
+    ));
+    assert_eq!(
+        session.vault_name().expect("name"),
+        "Fictional edit made while Sync decided"
+    );
+}
+
+#[test]
+fn an_edit_made_while_the_snapshot_downloads_is_kept_and_later_conflicts() {
+    let world = RoutineWorld::new();
+    let mut payload = fixture_payload();
+    world.lock().expect("world").add_payload(&payload);
+    payload.vault_name = "Fictional pulled vault".to_string();
+    payload.revision += 1;
+    world.lock().expect("world").add_payload(&payload);
+    let keys = world.lock().expect("world").keys.clone();
+    let editing: Arc<Mutex<Option<Arc<VaultSession>>>> = Arc::new(Mutex::new(None));
+    let server = FakeServer::new({
+        let world = Arc::clone(&world);
+        let editing = Arc::clone(&editing);
+        move |request| {
+            if request.method == "GET" && request.endpoint() == "/v1/sync/snapshot" {
+                if let Some(session) = editing.lock().expect("editing").take() {
+                    rename(&session, "Fictional edit made during the download");
+                }
+            }
+            world.lock().expect("world").handle(request)
+        }
+    });
+    let service = crate::sync::SyncService::build(
+        super::link_tests::test_dir(),
+        "0.1.0".to_string(),
+        OFFICIAL_URL.to_string(),
+        keys.public_key(),
+        server.clone(),
+        FakeProtector::new(),
+        RecordingPause::new(),
+    )
+    .expect("service");
+    service
+        .link_official("a".repeat(32), "Android phone".to_string())
+        .expect("linked");
+    let (session, _directory) = local_session();
+    install_state(
+        &service,
+        &world.lock().expect("world"),
+        local_digest(&session),
+    );
+    *editing.lock().expect("editing") = Some(Arc::clone(&session));
+
+    let first = service.sync_now(Arc::clone(&session));
+
+    assert_eq!(first, Err(SyncFailure::VaultChanged));
+    assert_eq!(
+        session.vault_name().expect("name"),
+        "Fictional edit made during the download"
+    );
+    let second = service.sync_now(Arc::clone(&session)).expect("sync");
+    assert_eq!(second.outcome, SyncOutcome::Conflict);
+    assert_eq!(
+        session.vault_name().expect("name"),
+        "Fictional edit made during the download"
+    );
+    assert_eq!(snapshot_posts(&server), 0);
+}

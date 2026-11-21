@@ -431,13 +431,18 @@ pub(crate) fn digest_after_commit(payload: &VaultPayload) -> Result<String, Stri
     change_digest(payload)
 }
 
-fn local_changes(
+pub(crate) struct LocalView {
+    pub(crate) changed: bool,
+    pub(crate) epoch: u64,
+}
+
+pub(crate) fn local_changes(
     inner: &Inner,
     session: &VaultSession,
     state: &mut sesame_sync::state::SyncState,
-) -> Result<bool, RunError> {
+) -> Result<LocalView, RunError> {
     let mut settled = Ok(None);
-    let changed = session
+    let view = session
         .with_core(|core| {
             let vault = core.vault_mut_for_sync()?;
             if !is_joined_vault(&state.vault_id, vault)? {
@@ -447,14 +452,17 @@ fn local_changes(
             let changed = crate::sync::upgrade::vault_has_local_changes(state, vault)
                 .map_err(|_| MobileError::Internal)?;
             settled = crate::sync::upgrade::settle(inner, state, vault);
-            Ok(Some(changed))
+            Ok(Some(LocalView {
+                changed,
+                epoch: core.sync_epoch(),
+            }))
         })
         .map_err(mobile_error)?
         .ok_or(RunError::OtherVault)?;
     if let Some(next) = settled? {
         *state = next;
     }
-    Ok(changed)
+    Ok(view)
 }
 
 fn decrypt_remote(
@@ -816,7 +824,8 @@ fn run_transfer(
         state.entries = refreshed.update.entries.clone();
         save_state(inner, state)?;
     }
-    let choice = if local_changes(inner, session, state)? {
+    let local = local_changes(inner, session, state)?;
+    let choice = if local.changed {
         sesame_sync::flow::TransferChoice::Upload
     } else if refreshed.server.current_revision > state.head_revision() {
         sesame_sync::flow::TransferChoice::Download {
@@ -851,9 +860,7 @@ fn run_transfer(
             }
         }
         sesame_sync::flow::TransferChoice::Download { .. } => {
-            let expected_epoch = session
-                .with_core(|core| Ok(core.sync_epoch()))
-                .map_err(mobile_error)?;
+            let expected_epoch = local.epoch;
             let remote = fetch_remote(client, &refreshed)?;
             let (_bytes, payload) = decrypt_remote(session, &remote)?;
             let digest = apply_remote(session, &state.vault_id, expected_epoch, payload)?;
