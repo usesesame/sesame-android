@@ -1,5 +1,6 @@
 package app.usesesame.android.ui
 
+import androidx.compose.runtime.snapshots.Snapshot
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -192,5 +193,82 @@ class PasswordInputTest {
         input.attach(text)
         assertEquals("fictional-pass", String(text.chars))
         assertTrue(bytes.all { it == 0.toByte() })
+    }
+
+    private fun readersOf(input: PasswordInput): Set<Any> {
+        val reads = mutableSetOf<Any>()
+        val snapshot = Snapshot.takeSnapshot { reads += it }
+        try {
+            snapshot.enter { input.isEmpty }
+        } finally {
+            snapshot.dispose()
+        }
+        return reads
+    }
+
+    private fun changedBy(change: () -> Unit): Set<Any> {
+        val changed = mutableSetOf<Any>()
+        val handle = Snapshot.registerApplyObserver { written, _ -> changed.addAll(written) }
+        try {
+            change()
+            Snapshot.sendApplyNotifications()
+        } finally {
+            handle.dispose()
+        }
+        return changed
+    }
+
+    @Test
+    fun textSetWithoutTypingTellsTheFormThatReadsIt() {
+        val input = PasswordInput()
+        val text = FakePasswordText("")
+        input.attach(text)
+        val readers = readersOf(input)
+        assertTrue(readers.isNotEmpty())
+        assertTrue(input.isEmpty)
+        val changed = changedBy {
+            text.chars = "fictional-otter-meadow-42".toCharArray()
+            input.contentChanged()
+        }
+        assertTrue(changed.any { it in readers })
+        assertFalse(input.isEmpty)
+    }
+
+    @Test
+    fun clearingTheTextTellsTheFormThatReadsIt() {
+        val input = PasswordInput()
+        val text = FakePasswordText("fictional-otter-meadow-42")
+        input.attach(text)
+        assertFalse(input.isEmpty)
+        val readers = readersOf(input)
+        val changed = changedBy {
+            text.chars = CharArray(0)
+            input.contentChanged()
+        }
+        assertTrue(changed.any { it in readers })
+        assertTrue(input.isEmpty)
+    }
+
+    @Test
+    fun everyWayTheSecretChangesUpdatesWhatTheFormReads() {
+        val input = PasswordInput()
+        val text = FakePasswordText("")
+        input.attach(text)
+        input.fill("fictional-otter-meadow-42")
+        assertFalse(input.isEmpty)
+        input.consume()
+        assertTrue(input.isEmpty)
+        input.refill("fictional-otter-meadow-42".toByteArray())
+        assertFalse(input.isEmpty)
+        input.clear()
+        assertTrue(input.isEmpty)
+        input.fill("fictional-otter-meadow-42")
+        input.park()
+        input.detach(text)
+        assertFalse(input.isEmpty)
+        input.attach(FakePasswordText(""))
+        assertFalse(input.isEmpty)
+        input.clear()
+        assertTrue(input.isEmpty)
     }
 }

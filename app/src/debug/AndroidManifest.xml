@@ -7,5 +7,10 @@
             android:exported="false"
             android:theme="@style/Theme.Sesame"
             android:windowSoftInputMode="adjustResize" />
+        <activity
+            android:name=".ui.SyncJoinProbeActivity"
+            android:exported="false"
+            android:theme="@style/Theme.Sesame"
+            android:windowSoftInputMode="adjustResize" />
     </application>
 </manifest>

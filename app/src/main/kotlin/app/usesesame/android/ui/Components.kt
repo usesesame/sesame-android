@@ -469,6 +469,7 @@ fun PasswordField(
                                 override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) = Unit
 
                                 override fun afterTextChanged(s: Editable?) {
+                                    input.contentChanged()
                                     if (tag != null) changed?.invoke()
                                 }
                             },
