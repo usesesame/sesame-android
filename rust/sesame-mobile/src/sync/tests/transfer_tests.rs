@@ -1071,6 +1071,10 @@ struct RemovalRun {
 }
 
 fn removal_run() -> RemovalRun {
+    removal_run_with(None)
+}
+
+fn removal_run_with(extra_pause: Option<Arc<ReleasingPause>>) -> RemovalRun {
     let world = RoutineWorld::new();
     world.lock().expect("world").add_payload(&fixture_payload());
     let keys = world.lock().expect("world").keys.clone();
@@ -1084,6 +1088,10 @@ fn removal_run() -> RemovalRun {
     });
     let protector = FakeProtector::new();
     let pause = RecordingPause::new();
+    let used: Arc<dyn crate::sync::Pause> = match extra_pause {
+        Some(releasing) => releasing,
+        None => pause.clone(),
+    };
     let service = crate::sync::SyncService::build(
         super::link_tests::test_dir(),
         "0.1.0".to_string(),
@@ -1091,7 +1099,7 @@ fn removal_run() -> RemovalRun {
         keys.public_key(),
         transport.clone(),
         protector.clone(),
-        pause.clone(),
+        used,
     )
     .expect("service");
     service
@@ -1232,27 +1240,42 @@ fn a_sync_run_that_never_ends_does_not_stop_the_removal() {
     assert!(!run.directory.root().exists());
 }
 
+struct ReleasingPause {
+    held: Mutex<Option<sesame_sync::coordinator::ManualRun>>,
+    pauses: std::sync::atomic::AtomicUsize,
+}
+
+impl crate::sync::Pause for ReleasingPause {
+    fn pause(&self, _duration: std::time::Duration) {
+        self.pauses
+            .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        drop(self.held.lock().expect("held").take());
+    }
+}
+
 #[test]
 fn removal_waits_for_a_running_sync_check_to_finish_first() {
-    let run = removal_run();
-    let held = inner(&run.service)
-        .coordinator
-        .begin_manual()
-        .expect("held");
-    let pause = Arc::clone(&run.pause);
-    let releaser = std::thread::spawn(move || {
-        while pause.slept().is_empty() {
-            std::thread::yield_now();
-        }
-        drop(held);
+    let releasing = Arc::new(ReleasingPause {
+        held: Mutex::new(None),
+        pauses: std::sync::atomic::AtomicUsize::new(0),
     });
+    let run = removal_run_with(Some(Arc::clone(&releasing)));
+    *releasing.held.lock().expect("held") = Some(
+        inner(&run.service)
+            .coordinator
+            .begin_manual()
+            .expect("held"),
+    );
 
     run.session
         .delete_local_vault(PASSWORD.as_bytes().to_vec(), Some(Arc::clone(&run.service)))
         .expect("removed");
-    releaser.join().expect("released");
 
-    assert!(run.pause.slept().len() < 480);
+    assert_eq!(
+        releasing.pauses.load(std::sync::atomic::Ordering::SeqCst),
+        1
+    );
+    assert!(inner(&run.service).coordinator.begin_manual().is_some());
     assert_eq!(sync_files(&run.service), 0);
     assert!(posted(&run.server, "POST", "/v1/sync/devices/remove"));
 }
