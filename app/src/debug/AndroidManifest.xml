@@ -12,5 +12,9 @@
             android:exported="false"
             android:theme="@style/Theme.Sesame"
             android:windowSoftInputMode="adjustResize" />
+        <receiver
+            android:name=".clipboard.ClipboardProbeReceiver"
+            android:exported="false"
+            android:process=":clipprobe" />
     </application>
 </manifest>

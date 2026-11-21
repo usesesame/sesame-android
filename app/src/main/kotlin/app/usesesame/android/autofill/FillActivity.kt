@@ -92,6 +92,11 @@ class FillActivity : ComponentActivity() {
         window.decorView.filterTouchesWhenObscured = true
     }
 
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) sesame.clipboard.settle()
+    }
+
     override fun onPause() {
         endAutofillSession()
         super.onPause()

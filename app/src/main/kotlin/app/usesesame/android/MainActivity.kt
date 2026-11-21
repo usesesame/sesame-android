@@ -108,6 +108,11 @@ class MainActivity : ComponentActivity() {
         applicationContext.sesame.sessions.onUserInteraction()
     }
 
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) applicationContext.sesame.clipboard.settle()
+    }
+
     override fun finish() {
         endAutofillSession()
         super.finish()

@@ -324,14 +324,13 @@ class FolderPickerViewModelTest {
 
 class ItemDetailWritesTest {
     private val h = Harness()
-    private val clipboard = app.usesesame.android.clipboard.SensitiveClipboard(
+    private val clipboard = app.usesesame.android.clipboard.testClipboard(
         object : app.usesesame.android.clipboard.ClipboardPort {
             override fun put(text: String, token: String) = Unit
-            override fun holds(token: String) = false
+            override fun read() = app.usesesame.android.clipboard.ClipReading.Readable(null)
             override fun clear() = Unit
+            override fun watch(onChange: () -> Unit) = Unit
         },
-        NoIdleScheduler(),
-        { "token" },
     )
     private val model = ItemDetailViewModel(h.sessions, h.scheduler, clipboard, "1", ItemKind.Login)
 

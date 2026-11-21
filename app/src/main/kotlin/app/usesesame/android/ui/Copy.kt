@@ -342,7 +342,7 @@ object Copy {
     }
 
     fun generatorCopied(seconds: Int) =
-        "Copied. It clears from the clipboard after $seconds seconds if nothing else was copied."
+        "Copied. Sesame clears the clipboard after $seconds seconds."
 
     fun generatorStrength(strength: Strength): String = when (strength) {
         Strength.Weak -> "Weak"

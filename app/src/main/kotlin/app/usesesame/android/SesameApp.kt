@@ -7,8 +7,8 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.os.SystemClock
 import androidx.core.content.ContextCompat
-import app.usesesame.android.clipboard.AndroidClipboardPort
 import app.usesesame.android.clipboard.SensitiveClipboard
+import app.usesesame.android.clipboard.createSensitiveClipboard
 import app.usesesame.android.generator.GeneratorEngine
 import app.usesesame.android.pclink.AndroidPcDiscovery
 import app.usesesame.android.pclink.AndroidPcLinkCipher
@@ -34,7 +34,6 @@ import app.usesesame.android.vault.VaultRepository
 import app.usesesame.android.vault.createGeneratorEngine
 import app.usesesame.android.vault.createVaultEngine
 import java.io.File
-import java.util.UUID
 
 class SesameApp : Application() {
     lateinit var sessions: SessionHolder
@@ -91,11 +90,8 @@ class SesameApp : Application() {
         )
         repository = VaultRepository(File(filesDir, "vault"), engine)
         generator = createGeneratorEngine()
-        clipboard = SensitiveClipboard(
-            AndroidClipboardPort(this),
-            HandlerIdleScheduler(),
-            { UUID.randomUUID().toString() },
-        )
+        clipboard = createSensitiveClipboard(this)
+        clipboard.settle()
         val pcLinkDirectory = File(noBackupFilesDir, "pc-link")
         val pcLinkCipher = AndroidPcLinkCipher()
         val pcLinkKeys = AndroidPcLinkKeys(pcLinkCipher)

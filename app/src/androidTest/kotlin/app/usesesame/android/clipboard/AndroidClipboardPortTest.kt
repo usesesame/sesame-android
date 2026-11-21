@@ -11,7 +11,6 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import app.usesesame.android.MainActivity
 import app.usesesame.android.session.HandlerIdleScheduler
-import java.util.UUID
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
@@ -43,12 +42,7 @@ class AndroidClipboardPortTest {
         })
         manager = context.getSystemService(ClipboardManager::class.java)
         InstrumentationRegistry.getInstrumentation().runOnMainSync {
-            clipboard = SensitiveClipboard(
-                AndroidClipboardPort(context),
-                HandlerIdleScheduler(),
-                { UUID.randomUUID().toString() },
-                SHORT_CLEAR_MS,
-            )
+            clipboard = createSensitiveClipboard(context, HandlerIdleScheduler(), SHORT_CLEAR_MS)
         }
         manager.clearPrimaryClip()
     }
@@ -56,6 +50,7 @@ class AndroidClipboardPortTest {
     @After
     fun tearDown() {
         if (::manager.isInitialized) manager.clearPrimaryClip()
+        pendingClipFile(context).delete()
         activity?.close()
     }
 
@@ -69,12 +64,14 @@ class AndroidClipboardPortTest {
     }
 
     @Test
-    fun theClipIsMarkedSensitiveOnAndroid13AndNewer() {
+    fun theClipIsMarkedSensitiveOnEveryVersion() {
         clipboard.copy("fictional-copied-value")
         val extras = manager.primaryClipDescription?.extras
         assertNotNull(extras)
+        assertTrue(extras!!.getBoolean(SENSITIVE_EXTRA_KEY))
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            assertTrue(extras!!.getBoolean(ClipDescription.EXTRA_IS_SENSITIVE))
+            assertEquals(ClipDescription.EXTRA_IS_SENSITIVE, SENSITIVE_EXTRA_KEY)
+            assertTrue(extras.getBoolean(ClipDescription.EXTRA_IS_SENSITIVE))
         }
     }
 
