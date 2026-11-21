@@ -148,6 +148,7 @@ mod residue {
         encoded.extend_from_slice(&1_i32.to_be_bytes());
         encoded.extend_from_slice(&(FILL_CERT_DIGEST.len() as i32).to_be_bytes());
         encoded.extend_from_slice(FILL_CERT_DIGEST.as_bytes());
+        encoded.push(0);
         lowered(&encoded)
     }
 

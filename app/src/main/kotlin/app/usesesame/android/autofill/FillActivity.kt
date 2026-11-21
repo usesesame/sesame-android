@@ -159,7 +159,8 @@ class FillActivity : ComponentActivity() {
         val app = remember { sesame }
         val scope = rememberCoroutineScope()
         val requester = ready.requester
-        val packageName = requester.target.packageName
+        val shownName = Copy.fillName(requester)
+        val shownDetail = Copy.fillDetail(requester)
         val flow = remember { ReleaseFlow(app.sessions).also { releaseFlow = it } }
         var unlocked by remember { mutableStateOf(app.sessions.isUnlocked()) }
         var logins by remember { mutableStateOf<List<LoginSummary>?>(null) }
@@ -181,7 +182,7 @@ class FillActivity : ComponentActivity() {
         LaunchedEffect(unlocked) {
             if (unlocked && logins == null) {
                 logins = try {
-                    withContext(Dispatchers.Default) { app.sessions.withSession { it.logins() } }
+                    withContext(Dispatchers.Default) { app.sessions.withSession { it.loginsFor(requester.target) } }
                 } catch (_: VaultException) {
                     unlocked = false
                     null
@@ -193,7 +194,7 @@ class FillActivity : ComponentActivity() {
         val available = logins
         when {
             !unlocked -> PasswordScreen(
-                title = Copy.fillTitle(requester.label),
+                title = Copy.fillTitle(shownName),
                 body = null,
                 actionLabel = Copy.UNLOCK,
                 password = password,
@@ -224,16 +225,16 @@ class FillActivity : ComponentActivity() {
                 onBack = if (busy) null else ({ cancelAndFinish() }),
                 header = {
                     FillHeader(
-                        requester.label,
-                        packageName,
+                        shownName,
+                        shownDetail,
                         onBack = if (busy) null else ({ cancelAndFinish() }),
                     )
                 },
             )
 
             chosen != null -> FillConfirmScreen(
-                appLabel = requester.label,
-                packageName = packageName,
+                appLabel = shownName,
+                packageName = shownDetail,
                 login = chosen,
                 error = error,
                 busy = busy,
@@ -259,8 +260,8 @@ class FillActivity : ComponentActivity() {
             )
 
             available != null -> FillPickScreen(
-                appLabel = requester.label,
-                packageName = packageName,
+                appLabel = shownName,
+                packageName = shownDetail,
                 logins = available,
                 filter = filter,
                 error = error,
@@ -269,6 +270,7 @@ class FillActivity : ComponentActivity() {
                     selected = it
                 },
                 onCancel = { cancelAndFinish() },
+                emptyMessage = requester.site?.let { Copy.noLoginForSite(it.host) } ?: Copy.NO_MATCHES,
             )
 
             else -> ScreenFrame {}

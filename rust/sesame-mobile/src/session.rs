@@ -16,6 +16,7 @@ use crate::codes::{self, CodeSummary, CurrentCode};
 use crate::detail::{self, ItemDetail};
 use crate::error::{commit_error, MobileError};
 use crate::health::{self, HealthReport};
+use crate::origin::{login_match, NormalizedOrigin, MAX_MATCHING_LOGINS};
 use crate::password::password_text;
 use crate::presence::{verify_master_password, Presence};
 use crate::rotation::{self, ChangedMasterPassword, Refusal};
@@ -65,6 +66,16 @@ fn new_ticket() -> Result<String, MobileError> {
     let mut bytes = [0_u8; TICKET_BYTES];
     fill_secret(&mut bytes).map_err(|_| MobileError::Internal)?;
     Ok(bytes.iter().map(|byte| format!("{byte:02x}")).collect())
+}
+
+fn login_allowed_on(vault: &UnlockedVault, item_id: &str, origin: &NormalizedOrigin) -> bool {
+    vault
+        .open_item(item_id)
+        .ok()
+        .is_some_and(|item| match &*item {
+            TaggedItem::Login(entry) => login_match(entry, origin).is_some(),
+            _ => false,
+        })
 }
 
 fn login_revision(vault: &UnlockedVault, item_id: &str) -> Option<u32> {
@@ -299,6 +310,38 @@ impl SessionCore {
         Ok(logins)
     }
 
+    pub(crate) fn logins_for(&self, target: &FillTarget) -> Result<Vec<LoginSummary>, MobileError> {
+        let target = CanonicalTarget::new(target).ok_or(MobileError::InvalidInput)?;
+        let Some(origin) = &target.web_origin else {
+            return self.logins();
+        };
+        let vault = self.vault()?;
+        let mut matches = Vec::new();
+        for summary in vault.snapshot().entries {
+            let item = vault
+                .open_item(&summary.id)
+                .map_err(|_| MobileError::Internal)?;
+            if let TaggedItem::Login(entry) = &*item {
+                if let Some(kind) = login_match(entry, origin) {
+                    matches.push((
+                        kind,
+                        LoginSummary {
+                            id: entry.id.clone(),
+                            title: entry.title.clone(),
+                            username: entry.username.clone(),
+                            site: site_of(&entry.url),
+                        },
+                    ));
+                }
+            }
+        }
+        matches.sort_by_cached_key(|(kind, login)| {
+            (*kind, login.title.to_lowercase(), login.id.clone())
+        });
+        matches.truncate(MAX_MATCHING_LOGINS);
+        Ok(matches.into_iter().map(|(_, login)| login).collect())
+    }
+
     pub(crate) fn index(&self) -> Result<&SearchIndex, MobileError> {
         self.index.as_ref().ok_or(MobileError::Locked)
     }
@@ -329,6 +372,11 @@ impl SessionCore {
         let vault = self.vault.as_ref().ok_or(MobileError::Locked)?;
         let target = CanonicalTarget::new(target).ok_or(MobileError::InvalidInput)?;
         let revision = login_revision(vault, item_id).ok_or(MobileError::ItemNotFound)?;
+        if let Some(origin) = &target.web_origin {
+            if !login_allowed_on(vault, item_id, origin) {
+                return Err(MobileError::ReleaseRefused);
+            }
+        }
         self.pending.retain(|_, pending| pending.deadline > now);
         if self.pending.len() >= MAX_PENDING_TICKETS {
             return Err(MobileError::TooManyPendingReleases);
@@ -371,11 +419,22 @@ impl SessionCore {
         let item = vault
             .open_item(&pending.item_id)
             .map_err(|_| MobileError::ReleaseRefused)?;
+        let allowed_here = |entry: &sesame_core::types::VaultEntry| {
+            pending
+                .target
+                .web_origin
+                .as_ref()
+                .is_none_or(|origin| login_match(entry, origin).is_some())
+        };
         match &*item {
-            TaggedItem::Login(entry) if entry.revision == pending.revision => Ok(ReleasedLogin {
-                username: entry.username.as_bytes().to_vec(),
-                password: entry.password.as_bytes().to_vec(),
-            }),
+            TaggedItem::Login(entry)
+                if entry.revision == pending.revision && allowed_here(entry) =>
+            {
+                Ok(ReleasedLogin {
+                    username: entry.username.as_bytes().to_vec(),
+                    password: entry.password.as_bytes().to_vec(),
+                })
+            }
             _ => Err(MobileError::ReleaseRefused),
         }
     }
@@ -622,6 +681,10 @@ impl VaultSession {
 
     pub fn logins(&self) -> Result<Vec<LoginSummary>, MobileError> {
         self.with_core(|core| core.logins())
+    }
+
+    pub fn logins_for(&self, target: FillTarget) -> Result<Vec<LoginSummary>, MobileError> {
+        self.with_core(|core| core.logins_for(&target))
     }
 
     pub fn items(&self, kind: Option<ItemKind>) -> Result<Vec<ItemSummary>, MobileError> {

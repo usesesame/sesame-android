@@ -18,6 +18,7 @@ mod import;
 mod imports;
 mod lineage;
 mod logins;
+mod origin;
 mod password;
 mod presence;
 mod records;
@@ -57,6 +58,7 @@ pub use imports::{
     import_formats, FidelityCounts, ImportAccounting, ImportFidelity, ImportFormat, ImportPreview,
     ImportReason, ImportReasonCount, ImportResult,
 };
+pub use origin::{web_origin, WebOrigin};
 pub use recovery::RecoveryReplacementStatus;
 pub use rotation::ChangedMasterPassword;
 pub use search::{Home, ItemKind, ItemSummary};

@@ -37,6 +37,25 @@ class ReleaseFlowTest {
     }
 
     @Test
+    fun aWebTargetKeepsItsOriginThroughBothSteps() {
+        val flow = unlockedFlow()
+        val web = FillTarget("com.android.chrome", listOf("ab12"), "https://login.example.test")
+        flow.release("1", web)
+        val session = engine.sessions.single()
+        assertEquals(listOf("1" to web), session.begun)
+        assertEquals(listOf("ticket-1" to web), session.redeemed)
+    }
+
+    @Test
+    fun theLoginListIsAskedForTheExactTarget() {
+        holder.unlock("/v", "correct horse".toByteArray())
+        val web = FillTarget("com.android.chrome", listOf("ab12"), "https://login.example.test")
+        holder.withSession { it.loginsFor(web) }
+        holder.withSession { it.loginsFor(target) }
+        assertEquals(listOf(web, target), engine.sessions.single().loginsForTargets)
+    }
+
+    @Test
     fun releaseRecordsTheItemUse() {
         val flow = unlockedFlow()
         flow.release("1", target)

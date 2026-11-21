@@ -3,6 +3,7 @@ package app.usesesame.android.vault
 data class FillTarget(
     val packageName: String,
     val signingCertSha256: List<String>,
+    val webOrigin: String? = null,
 )
 
 data class LoginSummary(
@@ -226,6 +227,7 @@ interface VaultSessionHandle : AutoCloseable, ImportOps, BackupOps, AttachmentOp
     fun resumeRecoverySetup(): ByteArray
     fun completeRecoverySetup(kit: ByteArray)
     fun logins(): List<LoginSummary>
+    fun loginsFor(target: FillTarget): List<LoginSummary>
     fun items(kind: ItemKind?): List<ItemSummary>
     fun home(): VaultHome
     fun search(query: String, kind: ItemKind?, limit: Int): List<ItemSummary>

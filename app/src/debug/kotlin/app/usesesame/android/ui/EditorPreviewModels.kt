@@ -79,6 +79,7 @@ private class PreviewSession : VaultSessionHandle {
     override fun resumeRecoverySetup(): ByteArray = unused()
     override fun completeRecoverySetup(kit: ByteArray) = unused()
     override fun logins(): List<LoginSummary> = unused()
+    override fun loginsFor(target: FillTarget): List<LoginSummary> = unused()
     override fun items(kind: ItemKind?): List<ItemSummary> = unused()
     override fun home(): VaultHome = unused()
     override fun search(query: String, kind: ItemKind?, limit: Int): List<ItemSummary> = unused()

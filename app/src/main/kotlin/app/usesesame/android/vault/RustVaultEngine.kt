@@ -126,6 +126,10 @@ private class RustSession(
         session.logins().map { LoginSummary(it.id, it.title, it.username, it.site) }
     }
 
+    override fun loginsFor(target: FillTarget): List<LoginSummary> = guarded {
+        session.loginsFor(target.toRust()).map { LoginSummary(it.id, it.title, it.username, it.site) }
+    }
+
     override fun items(kind: ItemKind?): List<ItemSummary> = guarded {
         session.items(kind?.toRust()).map { it.toDomain() }
     }
@@ -263,7 +267,7 @@ private class RustSession(
     override fun close() = session.close()
 }
 
-private fun FillTarget.toRust() = RustFillTarget(packageName, signingCertSha256)
+private fun FillTarget.toRust() = RustFillTarget(packageName, signingCertSha256, webOrigin)
 
 private fun ItemKind.toRust(): RustItemKind = when (this) {
     ItemKind.Login -> RustItemKind.LOGIN

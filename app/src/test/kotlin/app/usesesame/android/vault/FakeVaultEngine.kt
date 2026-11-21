@@ -305,6 +305,14 @@ class FakeSession(
         return logins
     }
 
+    val loginsForTargets = mutableListOf<FillTarget>()
+
+    override fun loginsFor(target: FillTarget): List<LoginSummary> {
+        check(!locked && !closed)
+        loginsForTargets.add(target)
+        return if (target.webOrigin == null) logins else logins.filter { "https://${it.site}" == target.webOrigin }
+    }
+
     override fun items(kind: ItemKind?): List<ItemSummary> {
         check(!locked && !closed)
         return sortedItems().filter { kind == null || it.kind == kind }

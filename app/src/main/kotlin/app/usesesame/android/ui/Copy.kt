@@ -2,6 +2,7 @@ package app.usesesame.android.ui
 
 import app.usesesame.android.autofill.FillRefusal
 import app.usesesame.android.autofill.RefusalReason
+import app.usesesame.android.autofill.Requester
 import app.usesesame.android.generator.Separator
 import app.usesesame.android.generator.Strength
 import app.usesesame.android.vault.ItemKind
@@ -433,6 +434,13 @@ object Copy {
 
     fun fillTitle(appLabel: String) = "Fill in $appLabel"
 
+    fun fillName(requester: Requester) = requester.site?.host ?: requester.label
+
+    fun fillDetail(requester: Requester) =
+        requester.site?.let { "${it.origin} in ${requester.label}" } ?: requester.target.packageName
+
+    fun noLoginForSite(host: String) = "Sesame has no login saved for $host."
+
     fun confirmTitle(username: String, appLabel: String) = "Fill $username into $appLabel?"
 
     fun confirmBody(loginTitle: String, packageName: String) =
@@ -605,5 +613,7 @@ object Copy {
             RefusalReason.NoPackage, RefusalReason.UnknownPackage ->
                 "Sesame could not tell which app is asking."
         }
+        FillRefusal.UnknownWebsite ->
+            "Sesame fills passwords in a browser only on https websites it can identify, and this page did not give a usable address."
     }
 }

@@ -14,9 +14,12 @@ enum class RefusalReason {
     NoSigningCertificate,
 }
 
+data class WebSite(val origin: String, val host: String)
+
 class Requester(
     val target: FillTarget,
     val label: String,
+    val site: WebSite? = null,
 )
 
 sealed interface RequesterResult {
