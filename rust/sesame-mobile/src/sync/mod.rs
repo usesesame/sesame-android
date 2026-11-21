@@ -6,6 +6,7 @@ mod key;
 mod leave;
 mod link;
 mod protector;
+pub(crate) mod removal;
 mod transfer;
 pub(crate) mod upgrade;
 

@@ -1,4 +1,5 @@
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use sesame_core::backup::snapshot_vault_revision;
 use sesame_core::loader::{Credential, LoadFailure, VaultLoader};
@@ -587,15 +588,23 @@ impl SessionCore {
         Ok(self.vault_ref()?.snapshot().vault_id.clone())
     }
 
-    pub(crate) fn delete_local_vault(&mut self, master_password: &[u8]) -> Result<(), MobileError> {
+    fn confirm_local_vault_removal(&self, master_password: &[u8]) -> Result<(), MobileError> {
         let path = self.vault_path()?;
         let secret = password_text(master_password)?;
         let bytes = VaultLoader::read_bytes(&path).map_err(|_| MobileError::StorageFailed)?;
         let opened = VaultLoader::load(&bytes, Credential::MasterPassword(secret))
             .map_err(|_| MobileError::PasswordIncorrect)?;
         drop(opened);
-        drop(bytes);
-        let folder = path.parent().ok_or(MobileError::Internal)?.to_path_buf();
+        Ok(())
+    }
+
+    pub(crate) fn delete_local_vault(&mut self, master_password: &[u8]) -> Result<(), MobileError> {
+        self.confirm_local_vault_removal(master_password)?;
+        let folder = self
+            .vault_path()?
+            .parent()
+            .ok_or(MobileError::Internal)?
+            .to_path_buf();
         self.lock();
         std::fs::remove_dir_all(folder).map_err(|_| MobileError::StorageFailed)
     }
@@ -670,9 +679,21 @@ impl VaultSession {
         self.with_core(|core| core.vault_id())
     }
 
-    pub fn delete_local_vault(&self, master_password: Vec<u8>) -> Result<(), MobileError> {
+    pub fn delete_local_vault(
+        &self,
+        master_password: Vec<u8>,
+        sync: Option<Arc<crate::sync::SyncService>>,
+    ) -> Result<(), MobileError> {
         let master_password = Zeroizing::new(master_password);
-        self.with_core(|core| core.delete_local_vault(&master_password))
+        let Some(sync) = sync else {
+            return self.with_core(|core| core.delete_local_vault(&master_password));
+        };
+        self.with_core(|core| core.confirm_local_vault_removal(&master_password))?;
+        let removal = crate::sync::removal::begin(sync.inner(), self, &master_password);
+        let deleted = self.with_core(|core| core.delete_local_vault(&master_password));
+        let forgotten = removal.finish();
+        deleted?;
+        forgotten.map_err(|_| MobileError::StorageFailed)
     }
 }
 

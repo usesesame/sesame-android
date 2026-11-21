@@ -1041,3 +1041,218 @@ fn keeping_this_phone_in_a_conflict_never_uploads_a_different_vault() {
     assert_eq!(snapshot_posts(&run.server), posts);
     assert!(head_opens_with_the_synced_key(&run.world));
 }
+
+struct Reachable {
+    server: Arc<FakeServer>,
+    down: std::sync::atomic::AtomicBool,
+}
+
+impl crate::sync::SyncTransport for Reachable {
+    fn execute(
+        &self,
+        request: crate::sync::SyncHttpRequest,
+    ) -> Result<crate::sync::SyncHttpResponse, crate::sync::SyncTransportError> {
+        if self.down.load(std::sync::atomic::Ordering::SeqCst) {
+            return Err(crate::sync::SyncTransportError::Offline);
+        }
+        self.server.execute(request)
+    }
+}
+
+struct RemovalRun {
+    world: Arc<Mutex<RoutineWorld>>,
+    service: Arc<crate::sync::SyncService>,
+    server: Arc<FakeServer>,
+    transport: Arc<Reachable>,
+    protector: Arc<FakeProtector>,
+    pause: Arc<RecordingPause>,
+    session: Arc<VaultSession>,
+    directory: crate::test_support::TestDir,
+}
+
+fn removal_run() -> RemovalRun {
+    let world = RoutineWorld::new();
+    world.lock().expect("world").add_payload(&fixture_payload());
+    let keys = world.lock().expect("world").keys.clone();
+    let server = FakeServer::new({
+        let world = Arc::clone(&world);
+        move |request| world.lock().expect("world").handle(request)
+    });
+    let transport = Arc::new(Reachable {
+        server: Arc::clone(&server),
+        down: std::sync::atomic::AtomicBool::new(false),
+    });
+    let protector = FakeProtector::new();
+    let pause = RecordingPause::new();
+    let service = crate::sync::SyncService::build(
+        super::link_tests::test_dir(),
+        "0.1.0".to_string(),
+        OFFICIAL_URL.to_string(),
+        keys.public_key(),
+        transport.clone(),
+        protector.clone(),
+        pause.clone(),
+    )
+    .expect("service");
+    service
+        .link_official("a".repeat(32), "Android phone".to_string())
+        .expect("linked");
+    let (session, directory) = local_session();
+    install_state(
+        &service,
+        &world.lock().expect("world"),
+        local_digest(&session),
+    );
+    let conflicts = sesame_sync::conflict_backup::backup_dir(&inner(&service).dir);
+    std::fs::create_dir_all(&conflicts).expect("conflict folder");
+    std::fs::write(conflicts.join("fictional-copy.sesame"), b"fictional copy").expect("copy");
+    RemovalRun {
+        world,
+        service,
+        server,
+        transport,
+        protector,
+        pause,
+        session,
+        directory,
+    }
+}
+
+fn sync_files(service: &Arc<crate::sync::SyncService>) -> usize {
+    std::fs::read_dir(&inner(service).dir)
+        .map(|entries| entries.count())
+        .unwrap_or(0)
+}
+
+fn posted(server: &Arc<FakeServer>, method: &str, endpoint: &str) -> bool {
+    server
+        .requests()
+        .iter()
+        .any(|request| request.method == method && request.endpoint() == endpoint)
+}
+
+#[test]
+fn removing_the_local_vault_leaves_sync_and_deletes_every_sync_file_and_the_device_key() {
+    let run = removal_run();
+    assert!(sync_files(&run.service) > 0);
+
+    run.session
+        .delete_local_vault(PASSWORD.as_bytes().to_vec(), Some(Arc::clone(&run.service)))
+        .expect("removed");
+
+    assert!(!run.directory.root().exists());
+    assert_eq!(sync_files(&run.service), 0);
+    assert!(run
+        .protector
+        .deleted
+        .load(std::sync::atomic::Ordering::SeqCst));
+    assert!(posted(&run.server, "POST", "/v1/sync/devices/remove"));
+    assert!(posted(&run.server, "DELETE", "/v1/desktop/connection"));
+    assert_eq!(run.world.lock().expect("world").device_state, "none");
+    let local = run.service.local_status();
+    assert!(!local.enrolled && !local.joined && !local.identity_present);
+}
+
+#[test]
+fn removing_the_local_vault_without_a_server_still_deletes_every_sync_file() {
+    let run = removal_run();
+    run.transport
+        .down
+        .store(true, std::sync::atomic::Ordering::SeqCst);
+    let requests = run.server.requests().len();
+
+    run.session
+        .delete_local_vault(PASSWORD.as_bytes().to_vec(), Some(Arc::clone(&run.service)))
+        .expect("removed");
+
+    assert!(!run.directory.root().exists());
+    assert_eq!(sync_files(&run.service), 0);
+    assert!(run
+        .protector
+        .deleted
+        .load(std::sync::atomic::Ordering::SeqCst));
+    assert_eq!(run.server.requests().len(), requests);
+    assert_eq!(run.world.lock().expect("world").device_state, "approved");
+}
+
+#[test]
+fn a_wrong_password_removes_neither_the_vault_nor_sync() {
+    let run = removal_run();
+    let files_before = sync_files(&run.service);
+    let requests = run.server.requests().len();
+
+    let result = run.session.delete_local_vault(
+        b"fictional-wrong-password-00".to_vec(),
+        Some(Arc::clone(&run.service)),
+    );
+
+    assert_eq!(result, Err(crate::error::MobileError::PasswordIncorrect));
+    assert!(run.directory.path("vault.sesame").exists());
+    assert_eq!(sync_files(&run.service), files_before);
+    assert!(!run
+        .protector
+        .deleted
+        .load(std::sync::atomic::Ordering::SeqCst));
+    assert_eq!(run.server.requests().len(), requests);
+}
+
+#[test]
+fn a_vault_made_after_removing_the_old_one_is_not_joined_and_uploads_nothing() {
+    let run = removal_run();
+    run.session
+        .delete_local_vault(PASSWORD.as_bytes().to_vec(), Some(Arc::clone(&run.service)))
+        .expect("removed");
+    let (fresh, _fresh_directory) = another_vault("Fictional fresh vault");
+    let posts = snapshot_posts(&run.server);
+
+    let result = run.service.sync_now(Arc::clone(&fresh));
+
+    assert!(matches!(
+        result,
+        Err(SyncFailure::NotEnrolled | SyncFailure::NotConfigured)
+    ));
+    assert_eq!(snapshot_posts(&run.server), posts);
+}
+
+#[test]
+fn a_sync_run_that_never_ends_does_not_stop_the_removal() {
+    let run = removal_run();
+    let held = inner(&run.service)
+        .coordinator
+        .begin_manual()
+        .expect("held");
+
+    run.session
+        .delete_local_vault(PASSWORD.as_bytes().to_vec(), Some(Arc::clone(&run.service)))
+        .expect("removed");
+
+    drop(held);
+    assert_eq!(run.pause.slept().len(), 480);
+    assert_eq!(sync_files(&run.service), 0);
+    assert!(!run.directory.root().exists());
+}
+
+#[test]
+fn removal_waits_for_a_running_sync_check_to_finish_first() {
+    let run = removal_run();
+    let held = inner(&run.service)
+        .coordinator
+        .begin_manual()
+        .expect("held");
+    let pause = Arc::clone(&run.pause);
+    let releaser = std::thread::spawn(move || {
+        while pause.slept().is_empty() {
+            std::thread::yield_now();
+        }
+        drop(held);
+    });
+
+    run.session
+        .delete_local_vault(PASSWORD.as_bytes().to_vec(), Some(Arc::clone(&run.service)))
+        .expect("removed");
+    releaser.join().expect("released");
+
+    assert!(run.pause.slept().len() < 480);
+    assert_eq!(sync_files(&run.service), 0);
+    assert!(posted(&run.server, "POST", "/v1/sync/devices/remove"));
+}

@@ -219,6 +219,33 @@ pub(crate) fn remove_state(dir: &Path) -> Result<(), SyncFailure> {
     }
 }
 
+pub(crate) fn remove_everything(dir: &Path) -> Result<(), SyncFailure> {
+    let entries = match std::fs::read_dir(dir) {
+        Ok(entries) => entries,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+        Err(_) => return Err(SyncFailure::StorageFailed),
+    };
+    let mut removed = true;
+    for entry in entries {
+        let Ok(entry) = entry else {
+            removed = false;
+            continue;
+        };
+        let path = entry.path();
+        let outcome = match std::fs::symlink_metadata(&path) {
+            Ok(metadata) if metadata.is_dir() => std::fs::remove_dir_all(&path),
+            Ok(_) => std::fs::remove_file(&path),
+            Err(error) => Err(error),
+        };
+        removed &= outcome.is_ok();
+    }
+    if removed {
+        Ok(())
+    } else {
+        Err(SyncFailure::StorageFailed)
+    }
+}
+
 pub(crate) fn remove_journal(dir: &Path) -> Result<(), SyncFailure> {
     sesame_sync::rekey_journal::forget(&journal_path(dir)).map_err(|_| SyncFailure::StorageFailed)
 }

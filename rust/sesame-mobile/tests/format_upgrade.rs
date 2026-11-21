@@ -619,7 +619,7 @@ fn removing_the_local_vault_removes_the_upgrade_copy_with_it() {
     assert_eq!(folder.upgrade_copies().len(), 1);
 
     session
-        .delete_local_vault(DESKTOP_0_5_3_PASSWORD.as_bytes().to_vec())
+        .delete_local_vault(DESKTOP_0_5_3_PASSWORD.as_bytes().to_vec(), None)
         .expect("removed");
 
     assert!(!folder.0.exists());

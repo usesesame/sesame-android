@@ -53,7 +53,7 @@ class RustVaultEngine(
         masterPassword: ByteArray,
     ): NewVault = guarded {
         val created = rustCreateVault(destination, vaultName, masterPassword)
-        NewVault(RustSession(created.session), created.recoveryKit)
+        NewVault(RustSession(created.session, syncService), created.recoveryKit)
     }
 
     override fun unlock(path: String, masterPassword: ByteArray): VaultSessionHandle = guarded {
@@ -63,7 +63,7 @@ class RustVaultEngine(
         } else {
             VaultSession.unlockWithSync(path, masterPassword, sync)
         }
-        RustSession(session)
+        RustSession(session, syncService)
     }
 
     override fun unlockRecovery(path: String, recoveryKit: ByteArray): VaultSessionHandle = guarded {
@@ -74,7 +74,7 @@ class RustVaultEngine(
             } else {
                 VaultSession.unlockRecoveryWithSync(path, recoveryKit, sync)
             }
-            RustSession(session)
+            RustSession(session, syncService)
         } finally {
             recoveryKit.fill(0)
         }
@@ -91,7 +91,10 @@ class RustVaultEngine(
     }
 }
 
-private class RustSession(private val session: VaultSession) :
+private class RustSession(
+    private val session: VaultSession,
+    private val syncService: () -> SyncService?,
+) :
     VaultSessionHandle,
     ImportOps by RustImportOps(session),
     BackupOps by RustBackupOps(session),
@@ -107,7 +110,7 @@ private class RustSession(private val session: VaultSession) :
 
     override fun deleteLocalVault(masterPassword: ByteArray) = guarded {
         try {
-            session.deleteLocalVault(masterPassword)
+            session.deleteLocalVault(masterPassword, syncService())
         } finally {
             masterPassword.fill(0)
         }
