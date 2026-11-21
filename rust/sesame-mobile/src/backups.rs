@@ -1,9 +1,10 @@
 use std::path::{Path, PathBuf};
 
+use sesame_core::backup::snapshot_vault_revision;
 use sesame_core::loader::{Credential, LoadFailure, VaultLoader};
 use sesame_core::{
     apply_restored_vault_file, atomic_replace, prepare_backup_for_restore, random_id,
-    unix_timestamp, PreparedRestore, MAX_VAULT_FILE_BYTES,
+    unix_timestamp, PreparedRestore, UnlockedVault, MAX_VAULT_FILE_BYTES,
 };
 use zeroize::Zeroizing;
 
@@ -16,6 +17,7 @@ const BACKUP_DIR: &str = "backups";
 const STAGING_DIR: &str = "restore-staging";
 const SAFETY_PREFIX: &str = "sesame-before-";
 const SAFETY_SUFFIX: &str = ".sesame";
+pub(crate) const JOIN_SAFETY_REASON: &str = "join";
 const PREVIOUS_EXTENSION: &str = "sesame.prev";
 const MAX_BASELINE_BYTES: u64 = 512;
 const MAX_VAULT_ID_CHARACTERS: usize = 128;
@@ -364,6 +366,51 @@ fn list_safety_copies(vault: &Path) -> Result<Vec<SafetyCopy>, MobileError> {
 
 fn new_token() -> String {
     random_id()
+}
+
+fn same_json<T: serde::Serialize>(left: &T, right: &T) -> bool {
+    match (serde_json::to_vec(left), serde_json::to_vec(right)) {
+        (Ok(left), Ok(right)) => left == right,
+        _ => false,
+    }
+}
+
+fn copy_matches_vault(vault: &UnlockedVault, original: &[u8], copied: &[u8]) -> bool {
+    if copied != original {
+        return false;
+    }
+    let Ok(current) = vault.open_payload() else {
+        return false;
+    };
+    vault
+        .expose_vault_key(|key| {
+            Ok(VaultLoader::load(copied, Credential::VaultKey(key))
+                .map(|opened| {
+                    same_json(&opened.file.kdf, &vault.kdf)
+                        && same_json(&opened.file.key_wrap, &vault.key_wrap)
+                        && same_json(&opened.payload, &*current)
+                })
+                .unwrap_or(false))
+        })
+        .unwrap_or(false)
+}
+
+pub(crate) fn keep_verified_safety_copy(
+    vault: &UnlockedVault,
+    reason: &str,
+) -> Result<String, MobileError> {
+    let original = VaultLoader::read_bytes(&vault.path).map_err(|_| MobileError::StorageFailed)?;
+    let name = snapshot_vault_revision(&vault.path, reason)
+        .map_err(|_| MobileError::StorageFailed)?
+        .ok_or(MobileError::StorageFailed)?;
+    let path = vault_folder(&vault.path)?.join(BACKUP_DIR).join(&name);
+    let verified = VaultLoader::read_bytes(&path)
+        .is_ok_and(|copied| copy_matches_vault(vault, &original, &copied));
+    if !verified {
+        let _ = std::fs::remove_file(&path);
+        return Err(MobileError::StorageFailed);
+    }
+    Ok(name)
 }
 
 impl SessionCore {

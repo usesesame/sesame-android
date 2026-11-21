@@ -59,6 +59,8 @@ object SyncCopy {
     const val MASTER_PASSWORD_HINT =
         "Sesame uses it to open the joined vault on this phone. It stays on this phone."
     const val NEW_KEY_PASSWORD_HINT = "Sesame uses it to open the new key. It stays on this phone."
+    const val JOIN_REPLACES_UNKNOWN =
+        "Joining replaces the items on this phone with the synced vault. Sesame first saves a copy of this phone's vault in Backups under Safety copies, and you can restore it there with your master password."
     const val JOIN = "Join Sync"
     const val WAITING_TITLE = "Waiting for the desktop"
     const val WAITING_BODY =
@@ -103,6 +105,8 @@ object SyncCopy {
     const val BACKUPS_BODY =
         "Sesame keeps copies from earlier conflicts, and restoring one replaces the vault on this phone. The other devices change only on the next Sync check."
     const val NO_BACKUPS = "There are no conflict backups on this phone."
+    const val BACKUP_UNOPENABLE =
+        "Sesame keeps this copy, but it was made under another vault key, so it cannot be restored here."
     const val RESTORE = "Restore"
     const val RESTORE_CONFIRM = "Restore this copy"
     const val RESTORE_BODY =
@@ -194,8 +198,18 @@ object SyncCopy {
         return "$label has ${entries(side.entryCount)}.$whenText"
     }
 
-    fun backupTitle(backup: SyncConflictBackup): String =
-        if (backup.side == "this-device") "This phone's copy" else "Other device's copy"
+    fun joinWarning(phoneItems: Int?): String? = when {
+        phoneItems == null -> JOIN_REPLACES_UNKNOWN
+        phoneItems <= 0 -> null
+        else ->
+            "Joining replaces the ${BackupCopy.items(phoneItems)} on this phone with the synced vault. Sesame first saves a copy of this phone's vault in Backups under Safety copies, and you can restore it there with your master password."
+    }
+
+    fun backupTitle(backup: SyncConflictBackup): String = when (backup.side) {
+        "this-device" -> "This phone's copy"
+        "other-device" -> "Other device's copy"
+        else -> "Recovery copy"
+    }
 
     fun backupDetail(
         backup: SyncConflictBackup,
@@ -204,6 +218,7 @@ object SyncCopy {
     ): String {
         val at = backup.createdAt.trim().toULongOrNull()
         val whenText = if (at == null) "" else " Saved ${formatSeconds(at, zone, locale)}."
+        if (!backup.readable) return "$BACKUP_UNOPENABLE$whenText"
         return "${entries(backup.entryCount).replaceFirstChar { it.uppercase() }}.$whenText"
     }
 

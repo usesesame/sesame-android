@@ -1,5 +1,7 @@
+use std::path::{Path, PathBuf};
+
 use sesame_core::types::VaultPayload;
-use sesame_core::unix_timestamp;
+use sesame_core::{unix_timestamp, UnlockedVault};
 use sesame_sync::conflict_backup::{
     backup_dir, list, prune_counting, read_verified, write_verified, Side,
 };
@@ -237,6 +239,111 @@ pub(crate) fn resolve_conflict(
     }
 }
 
+const SIDES: [(Side, &str); 2] = [
+    (Side::ThisDevice, "this-device"),
+    (Side::OtherDevice, "other-device"),
+];
+
+struct CopyName {
+    side: Side,
+    slug: &'static str,
+    stamp: String,
+    revision: i64,
+}
+
+fn parse_copy_name(name: &str) -> Option<CopyName> {
+    let stem = name.strip_suffix(".sesame")?;
+    SIDES.iter().find_map(|(side, slug)| {
+        let (stamp, rest) = stem.split_once(&format!("-{slug}-"))?;
+        let revision = rest.split('-').next()?.parse().ok()?;
+        Some(CopyName {
+            side: *side,
+            slug,
+            stamp: stamp.to_string(),
+            revision,
+        })
+    })
+}
+
+fn copy_files(directory: &Path) -> Vec<PathBuf> {
+    let Ok(entries) = std::fs::read_dir(directory) else {
+        return Vec::new();
+    };
+    entries
+        .flatten()
+        .filter(|entry| entry.file_type().is_ok_and(|kind| kind.is_file()))
+        .map(|entry| entry.path())
+        .filter(|path| path.extension().and_then(|value| value.to_str()) == Some("sesame"))
+        .collect()
+}
+
+fn unopenable(name: String) -> SyncConflictBackup {
+    let parsed = parse_copy_name(&name);
+    SyncConflictBackup {
+        side: parsed
+            .as_ref()
+            .map(|copy| copy.slug.to_string())
+            .unwrap_or_default(),
+        revision: parsed
+            .as_ref()
+            .and_then(|copy| u64::try_from(copy.revision).ok())
+            .unwrap_or(0),
+        entry_count: 0,
+        created_at: parsed.map(|copy| copy.stamp).unwrap_or_default(),
+        readable: false,
+        name,
+    }
+}
+
+fn listing_with_key(directory: &Path, key: &[u8; 32]) -> Vec<SyncConflictBackup> {
+    let mut found: Vec<SyncConflictBackup> = list(directory, key)
+        .into_iter()
+        .map(|entry| SyncConflictBackup {
+            name: entry.file_name,
+            side: entry.side,
+            revision: u64::try_from(entry.revision).unwrap_or(0),
+            entry_count: entry.entry_count as u64,
+            created_at: entry.created_at,
+            readable: true,
+        })
+        .collect();
+    for path in copy_files(directory) {
+        let name = file_name_of(&path);
+        if !found.iter().any(|listed| listed.name == name) {
+            found.push(unopenable(name));
+        }
+    }
+    found.sort_by(|left, right| {
+        right
+            .created_at
+            .cmp(&left.created_at)
+            .then_with(|| left.name.cmp(&right.name))
+    });
+    found
+}
+
+pub(crate) fn reseal_backups(directory: &Path, vault: &UnlockedVault, old_key: &[u8; 32]) {
+    for path in copy_files(directory) {
+        let Some(name) = parse_copy_name(&file_name_of(&path)) else {
+            continue;
+        };
+        let Ok(recovered) = read_verified(&path, old_key) else {
+            continue;
+        };
+        let resealed = write_verified(
+            directory,
+            vault,
+            name.side,
+            recovered.revision,
+            recovered.payload.bytes(),
+            &name.stamp,
+        );
+        if resealed.is_ok() {
+            let _ = std::fs::remove_file(&path);
+        }
+    }
+}
+
 pub(crate) fn list_backups(
     inner: &Inner,
     session: &VaultSession,
@@ -246,19 +353,9 @@ pub(crate) fn list_backups(
     session
         .with_core(|core| {
             let vault = core.vault_ref()?;
-            let listing = vault
-                .expose_vault_key(|key| Ok(list(&directory, key)))
-                .map_err(|_| MobileError::Internal)?;
-            Ok(listing
-                .into_iter()
-                .map(|entry| SyncConflictBackup {
-                    name: entry.file_name,
-                    side: entry.side,
-                    revision: u64::try_from(entry.revision).unwrap_or(0),
-                    entry_count: entry.entry_count as u64,
-                    created_at: entry.created_at,
-                })
-                .collect())
+            vault
+                .expose_vault_key(|key| Ok(listing_with_key(&directory, key)))
+                .map_err(|_| MobileError::Internal)
         })
         .map_err(session_failure)
 }

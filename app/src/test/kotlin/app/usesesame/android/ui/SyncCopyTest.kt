@@ -5,6 +5,7 @@ import app.usesesame.android.sync.SyncException
 import app.usesesame.android.sync.toSyncErrorKind
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import uniffi.sesame_mobile.SyncConflictBackup
@@ -123,11 +124,40 @@ class SyncCopyTest {
 
     @Test
     fun conflictBackupsAreNamedBySide() {
-        val thisPhone = SyncConflictBackup("a.sesame", "this-device", 7UL, 4UL, "1793880000")
-        val other = SyncConflictBackup("b.sesame", "other-device", 6UL, 3UL, "1793870000")
+        val thisPhone = SyncConflictBackup("a.sesame", "this-device", 7UL, 4UL, "1793880000", true)
+        val other = SyncConflictBackup("b.sesame", "other-device", 6UL, 3UL, "1793870000", true)
         assertEquals("This phone's copy", SyncCopy.backupTitle(thisPhone))
         assertEquals("Other device's copy", SyncCopy.backupTitle(other))
         assertTrue(SyncCopy.backupDetail(thisPhone, ZoneOffset.UTC, Locale.US).contains("4 items"))
+    }
+
+    @Test
+    fun aCopyThisVaultKeyCannotOpenSaysSoInsteadOfAnItemCount() {
+        val unopenable = SyncConflictBackup("c.sesame", "this-device", 4UL, 0UL, "1793880000", false)
+        val detail = SyncCopy.backupDetail(unopenable, ZoneOffset.UTC, Locale.US)
+        assertTrue(detail.startsWith(SyncCopy.BACKUP_UNOPENABLE))
+        assertTrue(detail.contains("Saved"))
+        assertFalse(detail.contains("0 items"))
+        assertEquals("This phone's copy", SyncCopy.backupTitle(unopenable))
+        val unnamed = SyncConflictBackup("d.sesame", "", 0UL, 0UL, "", false)
+        assertEquals("Recovery copy", SyncCopy.backupTitle(unnamed))
+        assertEquals(SyncCopy.BACKUP_UNOPENABLE, SyncCopy.backupDetail(unnamed))
+        plain(SyncCopy.BACKUP_UNOPENABLE)
+    }
+
+    @Test
+    fun theJoinWarningSaysWhatIsReplacedAndWhereTheCopyIs() {
+        val one = SyncCopy.joinWarning(1)!!
+        assertTrue(one.startsWith("Joining replaces the 1 item on this phone with the synced vault."))
+        val many = SyncCopy.joinWarning(3)!!
+        assertTrue(many.startsWith("Joining replaces the 3 items on this phone with the synced vault."))
+        listOf(one, many, SyncCopy.JOIN_REPLACES_UNKNOWN).forEach { text ->
+            assertTrue(text.contains("in ${BackupCopy.TITLE} under ${BackupCopy.SAFETY_HEADING}"))
+            assertTrue(text.contains("master password"))
+            plain(text)
+        }
+        assertNull(SyncCopy.joinWarning(0))
+        assertEquals(SyncCopy.JOIN_REPLACES_UNKNOWN, SyncCopy.joinWarning(null))
     }
 
     @Test

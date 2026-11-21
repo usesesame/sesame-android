@@ -283,8 +283,23 @@ fn wait_for_package(
     }
 }
 
+fn keep_phone_vault(session: &VaultSession, expected_epoch: u64) -> Result<String, SyncFailure> {
+    session
+        .with_core(|core| {
+            core.require_sync_epoch(expected_epoch)?;
+            crate::backups::keep_verified_safety_copy(
+                core.vault_ref()?,
+                crate::backups::JOIN_SAFETY_REASON,
+            )
+        })
+        .map_err(|error| match error {
+            MobileError::SyncStale => SyncFailure::VaultChanged,
+            MobileError::Locked => SyncFailure::Locked,
+            _ => SyncFailure::StorageFailed,
+        })
+}
+
 fn adopt(
-    inner: &Inner,
     session: &VaultSession,
     expected_epoch: u64,
     key: [u8; 32],
@@ -306,20 +321,6 @@ fn adopt(
                 return Err(MobileError::WrongRecoveryKit);
             }
         }
-        let current = vault.open_payload().map_err(|_| MobileError::Internal)?;
-        let local_bytes = serde_json::to_vec(&*current).map_err(|_| MobileError::Internal)?;
-        let stamp = sesame_core::unix_timestamp().to_string();
-        let directory = sesame_sync::conflict_backup::backup_dir(&inner.dir);
-        let written = sesame_sync::conflict_backup::write_verified(
-            &directory,
-            vault,
-            sesame_sync::conflict_backup::Side::ThisDevice,
-            0,
-            &local_bytes,
-            &stamp,
-        )
-        .map_err(|_| MobileError::StorageFailed)?;
-        let _ = sesame_sync::conflict_backup::prune_counting(&directory, &[written]);
         let kit = install_adopted_vault(vault, key, payload, secret, kept_kit)?;
         core.finish_sync_adoption(expected_epoch)?;
         Ok(kit)
@@ -493,6 +494,7 @@ fn complete_join(
     let expected_epoch = session
         .with_core(|core| Ok(core.sync_epoch()))
         .map_err(|_| SyncFailure::Locked)?;
+    keep_phone_vault(session, expected_epoch)?;
     let activation = serde_json::to_vec(&sesame_sync::wire::ActivateBody {
         package_digest: &package.digest(),
     })
@@ -507,7 +509,6 @@ fn complete_join(
         )
         .map_err(|problem| failure(inner, problem))?;
     let recovery_kit = adopt(
-        inner,
         session,
         expected_epoch,
         key,

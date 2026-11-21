@@ -6,7 +6,7 @@ use sesame_sync::request::KeyPackageV3;
 use sesame_sync::wire::{
     ActivateBody, PackageBody, MAX_RESPONSE_BYTES, PATH_ACTIVATE, PATH_KEY_PACKAGE,
 };
-use zeroize::Zeroize;
+use zeroize::{Zeroize, Zeroizing};
 
 use crate::error::MobileError;
 use crate::password::password_text;
@@ -111,8 +111,18 @@ pub(crate) fn take_new_key(
                 } else {
                     Some(digest_after_commit(&payload).map_err(|_| MobileError::Internal)?)
                 };
+                let old_key = Zeroizing::new(
+                    vault
+                        .expose_vault_key(|current| Ok(*current))
+                        .map_err(|_| MobileError::Internal)?,
+                );
                 let kit = install_adopted_vault(vault, key, payload, secret, None)?
                     .ok_or(MobileError::Internal)?;
+                crate::sync::conflict::reseal_backups(
+                    &sesame_sync::conflict_backup::backup_dir(&inner.dir),
+                    vault,
+                    &old_key,
+                );
                 (kept, kit)
             };
             core.finish_sync_adoption(expected_epoch)?;

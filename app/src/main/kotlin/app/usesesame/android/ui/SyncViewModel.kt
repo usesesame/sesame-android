@@ -57,7 +57,9 @@ sealed interface SyncStage {
         val overview: SyncOverview,
         val waiting: Boolean = false,
         val error: String? = null,
-    ) : SyncStage
+    ) : SyncStage {
+        val replaceWarning: String? get() = SyncCopy.joinWarning(overview.phoneItemCount)
+    }
 
     data class Joined(
         val overview: SyncOverview,
@@ -463,7 +465,7 @@ class SyncViewModel(
 
     fun requestRestore(backup: SyncConflictBackup) {
         val current = stage as? SyncStage.Backups ?: return
-        if (current.restoring) return
+        if (current.restoring || !backup.readable) return
         stage = current.copy(confirming = backup, error = null)
     }
 

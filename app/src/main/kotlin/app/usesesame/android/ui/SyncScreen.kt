@@ -242,6 +242,10 @@ private fun SyncLinked(
         },
     ) {
         BodyText(SyncCopy.LINKED_BODY)
+        stage.replaceWarning?.let {
+            Spacer(Modifier.height(Spacing.s3))
+            BodyText(it)
+        }
         Spacer(Modifier.height(Spacing.s5))
         PasswordField(
             input = pairingCode,
@@ -434,7 +438,11 @@ private fun SyncBackups(stage: SyncStage.Backups, actions: SyncActions) {
                         modifier = Modifier.padding(top = Spacing.s3),
                     )
                     MetaText(SyncCopy.backupDetail(backup), Modifier.padding(top = 2.dp))
-                    TextAction(SyncCopy.RESTORE, { actions.onRestore(backup) }, enabled = !stage.restoring)
+                    if (backup.readable) {
+                        TextAction(SyncCopy.RESTORE, { actions.onRestore(backup) }, enabled = !stage.restoring)
+                    } else {
+                        Spacer(Modifier.height(Spacing.s3))
+                    }
                 }
                 HorizontalDivider(color = SesameTheme.colors.borderSoft)
             }

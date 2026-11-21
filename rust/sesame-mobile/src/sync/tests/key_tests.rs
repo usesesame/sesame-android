@@ -400,3 +400,104 @@ fn the_same_master_password_still_opens_the_vault_after_a_wrong_attempt() {
         VaultSession::unlock(path, PASSWORD.as_bytes().to_vec()).expect("unlocked again");
     assert_eq!(reopened.vault_name().expect("name"), "Fictional Vault");
 }
+
+fn conflict_copy(
+    service: &Arc<crate::sync::SyncService>,
+    session: &Arc<VaultSession>,
+    vault_name: &str,
+) {
+    let directory = sesame_sync::conflict_backup::backup_dir(&inner(service).dir);
+    session
+        .with_core(|core| {
+            let vault = core.vault_ref()?;
+            let mut payload = (*core.open_payload()?).clone();
+            payload.vault_name = vault_name.to_string();
+            let bytes =
+                serde_json::to_vec(&payload).map_err(|_| crate::error::MobileError::Internal)?;
+            sesame_sync::conflict_backup::write_verified(
+                &directory,
+                vault,
+                sesame_sync::conflict_backup::Side::OtherDevice,
+                1,
+                &bytes,
+                "1700000000",
+            )
+            .map_err(|_| crate::error::MobileError::StorageFailed)?;
+            Ok(())
+        })
+        .expect("conflict copy");
+}
+
+#[test]
+fn older_conflict_copies_still_list_and_restore_after_taking_a_new_key() {
+    let prepared = prepared();
+    conflict_copy(
+        &prepared.service,
+        &prepared.session,
+        "Fictional earlier copy",
+    );
+    let old_key = session_key(&prepared.session);
+    prepared
+        .service
+        .sync_take_new_key(Arc::clone(&prepared.session), PASSWORD.as_bytes().to_vec())
+        .expect("took key");
+    let directory = sesame_sync::conflict_backup::backup_dir(&inner(&prepared.service).dir);
+    assert!(sesame_sync::conflict_backup::list(&directory, &old_key).is_empty());
+    let listed = prepared
+        .service
+        .sync_list_conflict_backups(Arc::clone(&prepared.session))
+        .expect("backups");
+    assert_eq!(listed.len(), 1);
+    assert!(listed[0].readable);
+    assert_eq!(listed[0].revision, 1);
+    assert_eq!(listed[0].side, "other-device");
+    assert_eq!(listed[0].created_at, "1700000000");
+    prepared
+        .service
+        .sync_restore_conflict_backup(Arc::clone(&prepared.session), listed[0].name.clone())
+        .expect("restored");
+    assert_eq!(
+        prepared.session.vault_name().expect("name"),
+        "Fictional earlier copy"
+    );
+    assert_eq!(session_key(&prepared.session), NEW_KEY);
+}
+
+#[test]
+fn a_copy_this_vault_key_cannot_open_is_listed_and_never_restored() {
+    let prepared = prepared();
+    let other = crate::test_support::TestDir::new();
+    let created = crate::setup::create_vault(
+        other.path("vault.sesame").to_string_lossy().into_owned(),
+        "Fictional other vault".to_string(),
+        PASSWORD.as_bytes().to_vec(),
+    )
+    .expect("created");
+    created
+        .session
+        .complete_recovery_setup(created.recovery_kit.clone())
+        .expect("finished");
+    conflict_copy(&prepared.service, &created.session, "Fictional other copy");
+    let listed = prepared
+        .service
+        .sync_list_conflict_backups(Arc::clone(&prepared.session))
+        .expect("backups");
+    assert_eq!(listed.len(), 1);
+    assert!(!listed[0].readable);
+    assert_eq!(listed[0].entry_count, 0);
+    assert_eq!(listed[0].side, "other-device");
+    assert_eq!(listed[0].created_at, "1700000000");
+    let before = std::fs::read(prepared.directory.path("vault.sesame")).expect("vault");
+    assert!(prepared
+        .service
+        .sync_restore_conflict_backup(Arc::clone(&prepared.session), listed[0].name.clone())
+        .is_err());
+    assert_eq!(
+        std::fs::read(prepared.directory.path("vault.sesame")).expect("vault"),
+        before
+    );
+    assert_eq!(
+        prepared.session.vault_name().expect("name"),
+        "Fictional Vault"
+    );
+}

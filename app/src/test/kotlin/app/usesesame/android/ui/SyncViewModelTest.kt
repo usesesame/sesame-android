@@ -16,6 +16,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
+import uniffi.sesame_mobile.SyncConflictBackup
 import uniffi.sesame_mobile.SyncConflictChoice
 import uniffi.sesame_mobile.SyncConnectionStatus
 import uniffi.sesame_mobile.SyncFailure
@@ -380,6 +381,51 @@ class SyncViewModelTest {
         assertEquals("this-device.sesame", gateway.lastRestoredName)
         val joined = model.stage as SyncStage.Joined
         assertEquals(SyncCopy.RESTORED, joined.notice)
+    }
+
+    @Test
+    fun aPhoneWithItemsIsToldTheJoinReplacesThemAndWhereTheCopyGoes() {
+        unlock()
+        linkedNotJoinedLocal()
+        open()
+        val stage = model.stage as SyncStage.LinkedNotJoined
+        assertEquals(4, stage.overview.phoneItemCount)
+        assertEquals(SyncCopy.joinWarning(4), stage.replaceWarning)
+        assertTrue(stage.replaceWarning!!.contains("4 items"))
+    }
+
+    @Test
+    fun aPhoneWithAnEmptyVaultIsNotWarnedBeforeJoining() {
+        unlock()
+        val session = engine.sessions.last()
+        session.backupStatusValue = session.backupStatusValue.copy(itemCount = 0)
+        linkedNotJoinedLocal()
+        open()
+        val stage = model.stage as SyncStage.LinkedNotJoined
+        assertEquals(0, stage.overview.phoneItemCount)
+        assertNull(stage.replaceWarning)
+    }
+
+    @Test
+    fun aPhoneWhoseItemsCannotBeCountedIsStillWarned() {
+        linkedNotJoinedLocal()
+        open()
+        val stage = model.stage as SyncStage.LinkedNotJoined
+        assertNull(stage.overview.phoneItemCount)
+        assertEquals(SyncCopy.JOIN_REPLACES_UNKNOWN, stage.replaceWarning)
+    }
+
+    @Test
+    fun aCopyThisVaultKeyCannotOpenIsListedButNotOfferedForRestore() {
+        val unopenable = SyncConflictBackup("old.sesame", "this-device", 4UL, 0UL, "1793870000", false)
+        gateway.backups = gateway.backups + unopenable
+        openedJoined()
+        model.openBackups()
+        settle()
+        val backups = model.stage as SyncStage.Backups
+        assertEquals(2, backups.backups?.size)
+        model.requestRestore(unopenable)
+        assertNull((model.stage as SyncStage.Backups).confirming)
     }
 
     @Test

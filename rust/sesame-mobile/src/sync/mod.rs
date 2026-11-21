@@ -142,6 +142,7 @@ pub struct SyncConflictBackup {
     pub revision: u64,
     pub entry_count: u64,
     pub created_at: String,
+    pub readable: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]

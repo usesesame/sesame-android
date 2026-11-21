@@ -49,6 +49,7 @@ data class SyncOverview(
     val deviceName: String?,
     val syncAvailable: Boolean,
     val blocker: SyncBlocker,
+    val phoneItemCount: Int? = null,
 )
 
 data class SyncRunSummary(

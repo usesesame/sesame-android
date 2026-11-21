@@ -108,6 +108,7 @@ object BackupCopy {
         "restore" -> "Before replacing from a backup"
         "import" -> "Before an import"
         "upgrade" -> "Before the vault format upgrade"
+        "join" -> "Before joining Sync"
         else -> "Before a change"
     }
 

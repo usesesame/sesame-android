@@ -82,7 +82,7 @@ internal class FakeSyncGateway : SyncGateway {
         removedOldCopies = 0u,
     )
     var backups = listOf(
-        SyncConflictBackup("this-device.sesame", "this-device", 7UL, 4UL, "1793880000"),
+        SyncConflictBackup("this-device.sesame", "this-device", 7UL, 4UL, "1793880000", true),
     )
     var restoreResult = SyncRestoreResult(revision = 7UL, entryCount = 4UL)
     var takeKeyResult = SyncTakeKeyResult(recoveryKit = "HJKLM-NPQRS-TUVWX-YZ234-56789", vaultEpoch = 4UL)

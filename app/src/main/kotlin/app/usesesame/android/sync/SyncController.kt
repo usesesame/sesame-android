@@ -40,7 +40,14 @@ class SyncController(
         val token = authority.snapshot()
         scheduler.runInBackground {
             val result = try {
-                Result.success(readOverview())
+                val overview = readOverview()
+                Result.success(
+                    if (overview.configured && !overview.joined) {
+                        overview.copy(phoneItemCount = readWithSession(token) { it.backupStatus().itemCount }.getOrNull())
+                    } else {
+                        overview
+                    },
+                )
             } catch (error: Throwable) {
                 Result.failure(error)
             }
