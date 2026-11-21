@@ -32,6 +32,7 @@ const SERVICE_RESPONSE_LIMIT: i64 = 64 * 1024;
 pub(crate) const SYNC_TOO_LARGE_MESSAGE: &str =
     "This vault is too large to sync. Remove large attachments to make it smaller, then try again.";
 pub(crate) const SYNC_LINK_ENDED_MESSAGE: &str = "This phone is no longer linked to your Sesame account. Link it again in Sync with a new one-time code.";
+pub(crate) const SYNC_OTHER_VAULT_MESSAGE: &str = "The vault on this phone is not the vault this phone joined in Sync, so Sesame stopped syncing and sent nothing. Remove Sync on this phone and join again to sync this vault.";
 pub(crate) const SYNC_LINK_NOT_SAVED_MESSAGE: &str = "The server accepted the one-time code, but Sesame could not save the link on this phone, so nothing was kept. Get a new code and link again.";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, uniffi::Enum)]
@@ -50,6 +51,7 @@ pub enum SyncOutcome {
     TryLater,
     TooLarge,
     LinkEnded,
+    OtherVault,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
@@ -183,6 +185,7 @@ pub enum SyncFailure {
     TooLarge,
     LinkEnded,
     LinkNotSaved,
+    OtherVault,
 }
 
 impl SyncFailure {
@@ -226,6 +229,7 @@ impl fmt::Display for SyncFailure {
             Self::TooLarge => SYNC_TOO_LARGE_MESSAGE,
             Self::LinkEnded => SYNC_LINK_ENDED_MESSAGE,
             Self::LinkNotSaved => SYNC_LINK_NOT_SAVED_MESSAGE,
+            Self::OtherVault => SYNC_OTHER_VAULT_MESSAGE,
         })
     }
 }

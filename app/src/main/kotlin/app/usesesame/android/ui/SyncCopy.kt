@@ -154,6 +154,9 @@ object SyncCopy {
         "This phone is no longer linked to your Sesame account, so Sync stopped and the vault on this phone was kept. Unlink the account, then link it again with a new one-time code."
     const val LINK_NOT_SAVED =
         "The server accepted the one-time code, but Sesame could not save the link on this phone, so nothing was kept. Get a new code and link again."
+    const val OTHER_VAULT_TITLE = "Sync paused on this phone"
+    const val OTHER_VAULT_BODY =
+        "The vault on this phone is not the vault this phone joined in Sync, so Sesame stopped syncing and sent nothing. The vault on this phone stays as it is. Remove Sync and join again to sync this vault, or restore the synced vault from Backups and unlock again."
     const val INTERNAL_TITLE = "Sync stopped"
     const val INTERNAL_BODY = "Sesame could not finish the Sync action, so try again."
     const val TRY_AGAIN = "Try again"
@@ -236,6 +239,7 @@ object SyncCopy {
         SyncProblemKind.TryLater -> TRY_LATER_TITLE
         SyncProblemKind.TooLarge -> TOO_LARGE_TITLE
         SyncProblemKind.LinkEnded -> LINK_ENDED_TITLE
+        SyncProblemKind.OtherVault -> OTHER_VAULT_TITLE
     }
 
     fun problemBody(kind: SyncProblemKind): String = when (kind) {
@@ -249,6 +253,7 @@ object SyncCopy {
         SyncProblemKind.TryLater -> TRY_LATER_BODY
         SyncProblemKind.TooLarge -> TOO_LARGE_BODY
         SyncProblemKind.LinkEnded -> LINK_ENDED_BODY
+        SyncProblemKind.OtherVault -> OTHER_VAULT_BODY
     }
 
     fun retryIn(seconds: ULong?): String? = when {
@@ -259,7 +264,7 @@ object SyncCopy {
     }
 
     fun problemAction(kind: SyncProblemKind): String = when (kind) {
-        SyncProblemKind.IdentityLost, SyncProblemKind.Removed -> RESET_SYNC
+        SyncProblemKind.IdentityLost, SyncProblemKind.Removed, SyncProblemKind.OtherVault -> RESET_SYNC
         else -> TRY_AGAIN
     }
 
@@ -284,6 +289,7 @@ object SyncCopy {
         SyncErrorKind.TooLarge -> TOO_LARGE_BODY
         SyncErrorKind.LinkEnded -> LINK_ENDED_BODY
         SyncErrorKind.LinkNotSaved -> LINK_NOT_SAVED
+        SyncErrorKind.OtherVault -> OTHER_VAULT_BODY
     }
 
     fun joinError(error: Throwable): String =

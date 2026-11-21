@@ -219,6 +219,7 @@ pub(crate) fn resolve_conflict(
         SyncConflictChoice::OtherDevice => {
             let digest = crate::sync::transfer::apply_remote(
                 session,
+                &state.vault_id,
                 expected_epoch,
                 written.remote_payload,
             )

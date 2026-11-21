@@ -98,6 +98,11 @@ pub(crate) fn settle(
     if vault.format_upgrade_pending() {
         return Ok(None);
     }
+    let joined = crate::sync::transfer::is_joined_vault(&state.vault_id, vault)
+        .map_err(|_| RunError::Storage("Sesame could not read the vault for Sync.".to_string()))?;
+    if !joined {
+        return Ok(None);
+    }
     let adopted = match digest_to_adopt(state, vault)
         .map_err(|_| RunError::Storage("Sesame could not read the vault for Sync.".to_string()))?
     {

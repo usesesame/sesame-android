@@ -34,6 +34,7 @@ enum class SyncProblemKind {
     TryLater,
     TooLarge,
     LinkEnded,
+    OtherVault,
 }
 
 enum class SyncKitKind {
@@ -625,6 +626,7 @@ class SyncViewModel(
             )
             SyncOutcome.TOO_LARGE -> stage = SyncStage.Problem(SyncProblemKind.TooLarge)
             SyncOutcome.LINK_ENDED -> stage = SyncStage.Problem(SyncProblemKind.LinkEnded)
+            SyncOutcome.OTHER_VAULT -> stage = SyncStage.Problem(SyncProblemKind.OtherVault)
             else -> {
                 val loaded = overview ?: return
                 stage = SyncStage.Joined(
@@ -644,6 +646,7 @@ class SyncViewModel(
             loaded.joined && !loaded.identityPresent -> SyncStage.Problem(SyncProblemKind.IdentityLost)
             loaded.blocker == SyncBlocker.IdentityLost -> SyncStage.Problem(SyncProblemKind.IdentityLost)
             loaded.blocker == SyncBlocker.Removed -> SyncStage.Problem(SyncProblemKind.Removed)
+            loaded.blocker == SyncBlocker.OtherVault -> SyncStage.Problem(SyncProblemKind.OtherVault)
             loaded.blocker == SyncBlocker.Conflict -> SyncStage.Conflict(details = null, loading = false)
             loaded.blocker == SyncBlocker.NeedsNewKey -> SyncStage.NeedsNewKey()
             !loaded.joined -> SyncStage.LinkedNotJoined(loaded)
@@ -675,6 +678,7 @@ class SyncViewModel(
         SyncErrorKind.TryLater -> SyncStage.Problem(SyncProblemKind.TryLater)
         SyncErrorKind.TooLarge -> SyncStage.Problem(SyncProblemKind.TooLarge)
         SyncErrorKind.LinkEnded -> SyncStage.Problem(SyncProblemKind.LinkEnded)
+        SyncErrorKind.OtherVault -> SyncStage.Problem(SyncProblemKind.OtherVault)
         else -> null
     }
 

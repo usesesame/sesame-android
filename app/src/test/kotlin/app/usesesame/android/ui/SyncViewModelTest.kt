@@ -325,6 +325,7 @@ class SyncViewModelTest {
             SyncOutcome.TRY_LATER to SyncProblemKind.TryLater,
             SyncOutcome.TOO_LARGE to SyncProblemKind.TooLarge,
             SyncOutcome.LINK_ENDED to SyncProblemKind.LinkEnded,
+            SyncOutcome.OTHER_VAULT to SyncProblemKind.OtherVault,
         )
         expected.forEach { (outcome, kind) ->
             setUp()

@@ -781,3 +781,263 @@ fn unlinking_deletes_the_account_connection_and_the_protector_key() {
     assert!(!files::identity_path(&inner(&service).dir).exists());
     assert!(protector.deleted.load(std::sync::atomic::Ordering::SeqCst));
 }
+
+struct Joined {
+    world: Arc<Mutex<RoutineWorld>>,
+    service: Arc<crate::sync::SyncService>,
+    server: Arc<FakeServer>,
+    session: Arc<VaultSession>,
+    directory: crate::test_support::TestDir,
+}
+
+fn joined_world() -> Joined {
+    let world = RoutineWorld::new();
+    world.lock().expect("world").add_payload(&fixture_payload());
+    let (service, server, _protector) = routine(&world);
+    service
+        .link_official("a".repeat(32), "Android phone".to_string())
+        .expect("linked");
+    let (session, directory) = local_session();
+    install_state(
+        &service,
+        &world.lock().expect("world"),
+        local_digest(&session),
+    );
+    Joined {
+        world,
+        service,
+        server,
+        session,
+        directory,
+    }
+}
+
+fn another_vault(name: &str) -> (Arc<VaultSession>, crate::test_support::TestDir) {
+    let directory = crate::test_support::TestDir::new();
+    let created = crate::setup::create_vault(
+        directory
+            .path("vault.sesame")
+            .to_string_lossy()
+            .into_owned(),
+        name.to_string(),
+        PASSWORD.as_bytes().to_vec(),
+    )
+    .expect("created");
+    created
+        .session
+        .complete_recovery_setup(created.recovery_kit.clone())
+        .expect("finished");
+    (created.session, directory)
+}
+
+fn snapshot_reads(server: &Arc<FakeServer>) -> usize {
+    server
+        .requests()
+        .iter()
+        .filter(|request| request.method == "GET" && request.endpoint() == "/v1/sync/snapshot")
+        .count()
+}
+
+fn head_opens_with_the_synced_key(world: &Arc<Mutex<RoutineWorld>>) -> bool {
+    let world = world.lock().expect("world");
+    let header = world.headers.last().expect("head").clone();
+    let blob = sesame_core::types::CipherBlob {
+        nonce: header.nonce.clone(),
+        ciphertext: world
+            .ciphertexts
+            .get(&header.revision)
+            .expect("ciphertext")
+            .clone(),
+    };
+    VaultLoader::open_snapshot(header.version, &world.vault_key, &blob, &header.aad()).is_ok()
+}
+
+#[test]
+fn a_different_local_vault_is_never_uploaded_and_sync_pauses() {
+    let Joined {
+        world,
+        service,
+        server,
+        session,
+        ..
+    } = joined_world();
+    session.lock();
+    let (other, other_directory) = another_vault("Fictional replacement vault");
+    assert_ne!(
+        other.vault_id().expect("id"),
+        Some(world.lock().expect("world").vault_id.clone())
+    );
+    let before = std::fs::read(other_directory.path("vault.sesame")).expect("vault");
+    let state_before = state_of(&service);
+
+    let status = service.sync_now(Arc::clone(&other)).expect("sync");
+
+    assert_eq!(status.outcome, SyncOutcome::OtherVault);
+    assert_eq!(
+        status.alarm.as_deref(),
+        Some(crate::sync::SYNC_OTHER_VAULT_MESSAGE)
+    );
+    assert!(!server
+        .requests()
+        .iter()
+        .any(|request| request.endpoint().starts_with("/v1/sync/")));
+    assert_eq!(world.lock().expect("world").current, 1);
+    assert!(head_opens_with_the_synced_key(&world));
+    assert_eq!(
+        std::fs::read(other_directory.path("vault.sesame")).expect("vault"),
+        before
+    );
+    assert_eq!(state_of(&service), state_before);
+}
+
+#[test]
+fn a_different_local_vault_is_never_replaced_by_a_newer_synced_snapshot() {
+    let Joined {
+        world,
+        service,
+        server,
+        session,
+        ..
+    } = joined_world();
+    let mut newer = fixture_payload();
+    newer.vault_name = "Fictional newer synced vault".to_string();
+    newer.revision += 1;
+    world.lock().expect("world").add_payload(&newer);
+    session.lock();
+    let (other, other_directory) = another_vault("Fictional replacement vault");
+    let before = std::fs::read(other_directory.path("vault.sesame")).expect("vault");
+
+    let status = service.sync_now(Arc::clone(&other)).expect("sync");
+
+    assert_eq!(status.outcome, SyncOutcome::OtherVault);
+    assert_eq!(snapshot_reads(&server), 0);
+    assert_eq!(snapshot_posts(&server), 0);
+    assert_eq!(
+        other.vault_name().expect("name"),
+        "Fictional replacement vault"
+    );
+    assert_eq!(
+        std::fs::read(other_directory.path("vault.sesame")).expect("vault"),
+        before
+    );
+}
+
+#[test]
+fn restoring_the_copy_from_before_joining_pauses_sync_and_uploads_nothing() {
+    let Joined {
+        world,
+        service,
+        server,
+        session,
+        directory,
+    } = joined_world();
+    let (earlier, earlier_directory) = another_vault("Fictional phone vault from before the join");
+    earlier.lock();
+    let backups = directory.path("backups");
+    std::fs::create_dir_all(&backups).expect("backups");
+    let name = "sesame-before-join-1700000000-fictional.sesame".to_string();
+    std::fs::copy(earlier_directory.path("vault.sesame"), backups.join(&name)).expect("copy");
+    let inspection = session
+        .inspect_safety_copy(name, PASSWORD.as_bytes().to_vec())
+        .expect("inspected");
+    assert_eq!(inspection.case, crate::backups::ReplaceCase::DifferentVault);
+    session
+        .replace_from_backup(inspection.token, inspection.case)
+        .expect("replaced");
+    let reopened = VaultSession::unlock_with_sync(
+        directory
+            .path("vault.sesame")
+            .to_string_lossy()
+            .into_owned(),
+        PASSWORD.as_bytes().to_vec(),
+        Arc::clone(&service),
+    )
+    .expect("unlocked");
+
+    let status = service.sync_now(Arc::clone(&reopened)).expect("sync");
+
+    assert_eq!(status.outcome, SyncOutcome::OtherVault);
+    assert_eq!(snapshot_posts(&server), 0);
+    assert!(head_opens_with_the_synced_key(&world));
+    assert_eq!(
+        reopened.vault_name().expect("name"),
+        "Fictional phone vault from before the join"
+    );
+}
+
+#[test]
+fn sync_resumes_when_the_joined_vault_is_back_on_the_phone() {
+    let Joined {
+        service,
+        server,
+        session,
+        ..
+    } = joined_world();
+    let (other, _other_directory) = another_vault("Fictional replacement vault");
+    assert_eq!(
+        service.sync_now(Arc::clone(&other)).expect("sync").outcome,
+        SyncOutcome::OtherVault
+    );
+
+    let status = service.sync_now(Arc::clone(&session)).expect("sync");
+
+    assert_eq!(status.outcome, SyncOutcome::UpToDate);
+    assert_eq!(snapshot_posts(&server), 0);
+}
+
+#[test]
+fn an_upload_of_a_different_vault_is_refused_where_it_is_sealed() {
+    let Joined {
+        world,
+        service,
+        server,
+        ..
+    } = joined_world();
+    let (other, _other_directory) = another_vault("Fictional replacement vault");
+    let inner = inner(&service);
+    let client = crate::sync::link::connect(inner).expect("client");
+    let identity = crate::sync::protector::load_identity(&inner.dir, &inner.protector)
+        .expect("identity")
+        .expect("present");
+    let mut state = state_of(&service);
+    let refreshed = crate::sync::transfer::refresh(&client, &state)
+        .ok()
+        .expect("refreshed");
+    let previous = state.head.clone();
+
+    let result = crate::sync::transfer::upload(
+        inner,
+        &client,
+        &identity,
+        &other,
+        &mut state,
+        &refreshed,
+        crate::sync::transfer::UploadBase {
+            previous: previous.as_ref(),
+            expected_digest: None,
+        },
+    );
+
+    assert!(matches!(
+        result,
+        Err(crate::sync::transfer::RunError::OtherVault)
+    ));
+    assert_eq!(snapshot_posts(&server), 0);
+    assert_eq!(state_of(&service).pending_upload, None);
+    assert!(head_opens_with_the_synced_key(&world));
+}
+
+#[test]
+fn keeping_this_phone_in_a_conflict_never_uploads_a_different_vault() {
+    let run = conflicted();
+    let (other, _other_directory) = another_vault("Fictional replacement vault");
+    let posts = snapshot_posts(&run.server);
+
+    let result = run
+        .service
+        .sync_resolve_conflict(Arc::clone(&other), SyncConflictChoice::ThisDevice);
+
+    assert!(result.is_err());
+    assert_eq!(snapshot_posts(&run.server), posts);
+    assert!(head_opens_with_the_synced_key(&run.world));
+}

@@ -57,7 +57,7 @@ object BackupCopy {
     const val CHANGED_ON_PHONE =
         "This backup may be a fork of this vault. Both copies changed, and replacing drops the phone's changes from the vault. Sesame keeps the phone's copy as a safety copy."
     const val DIFFERENT_VAULT =
-        "This is a different vault. Replacing swaps the whole vault on this phone, and Sesame keeps the phone's copy as a safety copy."
+        "This is a different vault. Replacing swaps the whole vault on this phone, and Sesame keeps the phone's copy as a safety copy. If this phone syncs a vault, Sync pauses on this phone and sends nothing until you remove Sync and join again."
     const val SAFETY_HEADING = "Safety copies"
     const val SAFETY_BODY =
         "Sesame keeps a copy of the vault here before it is replaced or imported over. Restore one to go back to it."

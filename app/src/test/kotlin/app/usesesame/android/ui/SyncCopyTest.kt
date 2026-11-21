@@ -60,6 +60,18 @@ class SyncCopyTest {
         assertEquals(SyncErrorKind.TooLarge, uniffi.sesame_mobile.SyncFailure.TooLarge().toSyncErrorKind())
         assertEquals(SyncErrorKind.LinkEnded, uniffi.sesame_mobile.SyncFailure.LinkEnded().toSyncErrorKind())
         assertEquals(SyncErrorKind.LinkNotSaved, uniffi.sesame_mobile.SyncFailure.LinkNotSaved().toSyncErrorKind())
+        assertEquals(SyncErrorKind.OtherVault, uniffi.sesame_mobile.SyncFailure.OtherVault().toSyncErrorKind())
+    }
+
+    @Test
+    fun aPausedPhoneSaysNothingWasSentAndHowToSyncAgain() {
+        assertEquals(SyncCopy.RESET_SYNC, SyncCopy.problemAction(SyncProblemKind.OtherVault))
+        assertTrue(SyncCopy.OTHER_VAULT_BODY.contains("sent nothing"))
+        assertTrue(SyncCopy.OTHER_VAULT_BODY.contains("Remove Sync and join again"))
+        assertEquals(SyncCopy.OTHER_VAULT_BODY, SyncCopy.errorMessage(uniffi.sesame_mobile.SyncFailure.OtherVault()))
+        plain(SyncCopy.OTHER_VAULT_BODY)
+        assertTrue(BackupCopy.DIFFERENT_VAULT.contains("Sync pauses on this phone"))
+        plain(BackupCopy.DIFFERENT_VAULT)
     }
 
     @Test

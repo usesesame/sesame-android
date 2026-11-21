@@ -331,7 +331,10 @@ class SyncController(
     }
 
     fun onUnlocked() {
-        val blocked = synchronized(monitor) { closed || blocker != SyncBlocker.None }
+        val blocked = synchronized(monitor) {
+            if (blocker == SyncBlocker.OtherVault) blocker = SyncBlocker.None
+            closed || blocker != SyncBlocker.None
+        }
         if (blocked) return
         scheduleAuto()
     }

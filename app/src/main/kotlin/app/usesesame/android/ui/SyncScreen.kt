@@ -507,7 +507,7 @@ private fun SyncProblem(stage: SyncStage.Problem, actions: SyncActions) {
         bottom = {
             PrimaryButton(
                 text = SyncCopy.problemAction(stage.kind),
-                onClick = if (stage.kind == SyncProblemKind.IdentityLost || stage.kind == SyncProblemKind.Removed) {
+                onClick = if (SyncCopy.problemAction(stage.kind) == SyncCopy.RESET_SYNC) {
                     actions.onReset
                 } else {
                     actions.onRetry

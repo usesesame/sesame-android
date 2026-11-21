@@ -29,7 +29,8 @@ use crate::sync::http::{Call, CallProblem};
 use crate::sync::link::connect;
 use crate::sync::protector::{load_identity, require_key, KeyUse, ProtectionAdapter};
 use crate::sync::{
-    Inner, SyncFailure, SyncOutcome, SyncRunStatus, SYNC_LINK_ENDED_MESSAGE, SYNC_TOO_LARGE_MESSAGE,
+    Inner, SyncFailure, SyncOutcome, SyncRunStatus, SYNC_LINK_ENDED_MESSAGE,
+    SYNC_OTHER_VAULT_MESSAGE, SYNC_TOO_LARGE_MESSAGE,
 };
 
 const SEAL_OVERHEAD_BYTES: usize = 16;
@@ -48,6 +49,7 @@ pub(crate) enum RunError {
     Locked,
     Storage(String),
     VaultChanged,
+    OtherVault,
     Invalid(String),
 }
 
@@ -60,6 +62,7 @@ impl RunError {
             }
             Self::TooLarge => SYNC_TOO_LARGE_MESSAGE.to_string(),
             Self::LinkEnded => SYNC_LINK_ENDED_MESSAGE.to_string(),
+            Self::OtherVault => SYNC_OTHER_VAULT_MESSAGE.to_string(),
             Self::Refused(message)
             | Self::Incompatible(message)
             | Self::Removed(message)
@@ -94,6 +97,7 @@ pub(crate) fn run_failure(error: RunError) -> SyncFailure {
         RunError::Locked => SyncFailure::Locked,
         RunError::Storage(_) => SyncFailure::StorageFailed,
         RunError::VaultChanged => SyncFailure::VaultChanged,
+        RunError::OtherVault => SyncFailure::OtherVault,
         RunError::Invalid(_) => SyncFailure::Internal,
     }
 }
@@ -135,6 +139,7 @@ impl From<SyncFailure> for RunError {
             }
             SyncFailure::IdentityLost => Self::IdentityLost,
             SyncFailure::VaultChanged => Self::VaultChanged,
+            SyncFailure::OtherVault => Self::OtherVault,
             SyncFailure::StorageFailed => {
                 Self::Storage("Sesame could not save Sync data.".to_string())
             }
@@ -395,6 +400,25 @@ pub(crate) fn fetch_remote(client: &Call, refreshed: &Refreshed) -> Result<Remot
     })
 }
 
+pub(crate) fn is_joined_vault(
+    joined_vault_id: &str,
+    vault: &sesame_core::UnlockedVault,
+) -> Result<bool, MobileError> {
+    let payload = vault.open_payload().map_err(|_| MobileError::Internal)?;
+    Ok(payload.vault_id.as_deref() == Some(joined_vault_id))
+}
+
+fn require_joined_vault(session: &VaultSession, joined_vault_id: &str) -> Result<(), RunError> {
+    let joined = session
+        .with_core(|core| is_joined_vault(joined_vault_id, core.vault_ref()?))
+        .map_err(mobile_error)?;
+    if joined {
+        Ok(())
+    } else {
+        Err(RunError::OtherVault)
+    }
+}
+
 pub(crate) fn digest_after_commit(payload: &VaultPayload) -> Result<String, String> {
     change_digest(payload)
 }
@@ -408,13 +432,17 @@ fn local_changes(
     let changed = session
         .with_core(|core| {
             let vault = core.vault_mut_for_sync()?;
+            if !is_joined_vault(&state.vault_id, vault)? {
+                return Ok(None);
+            }
             crate::sync::upgrade::recall(inner, vault);
             let changed = crate::sync::upgrade::vault_has_local_changes(state, vault)
                 .map_err(|_| MobileError::Internal)?;
             settled = crate::sync::upgrade::settle(inner, state, vault);
-            Ok(changed)
+            Ok(Some(changed))
         })
-        .map_err(mobile_error)?;
+        .map_err(mobile_error)?
+        .ok_or(RunError::OtherVault)?;
     if let Some(next) = settled? {
         *state = next;
     }
@@ -472,33 +500,42 @@ pub(crate) fn decrypt_remote_payload(
 
 pub(crate) fn apply_remote(
     session: &VaultSession,
+    joined_vault_id: &str,
     expected_epoch: u64,
     mut payload: VaultPayload,
 ) -> Result<String, RunError> {
     session
         .with_core(|core| {
             core.require_sync_epoch(expected_epoch)?;
+            if !is_joined_vault(joined_vault_id, core.vault_ref()?)? {
+                return Ok(None);
+            }
             let local = core.open_payload()?;
             payload.keep_newer_use_from(&local);
             drop(local);
             let digest = digest_after_commit(&payload).map_err(|_| MobileError::Internal)?;
             core.sync_commit_payload(expected_epoch, payload)?;
-            Ok(digest)
+            Ok(Some(digest))
         })
-        .map_err(mobile_error)
+        .map_err(mobile_error)?
+        .ok_or(RunError::OtherVault)
 }
 
 fn build_upload(
     session: &VaultSession,
     identity: &DeviceIdentity,
+    joined_vault_id: &str,
     list: &sesame_sync::devicelist::DeviceList,
-    previous: Option<&Header>,
-    expected_digest: Option<&str>,
+    base: &UploadBase<'_>,
 ) -> Result<(Header, Vec<u8>, String, u64), RunError> {
-    let plan = plan_header(&identity.device_id, list, previous).map_err(proof_error)?;
+    let plan = plan_header(&identity.device_id, list, base.previous).map_err(proof_error)?;
+    let expected_digest = base.expected_digest;
     let built = session
         .with_core(|core| {
             let vault = core.vault_mut_for_sync()?;
+            if !is_joined_vault(joined_vault_id, vault)? {
+                return Ok(Err(RunError::OtherVault));
+            }
             let payload = vault.open_payload().map_err(|_| MobileError::Internal)?;
             let bytes = serde_json::to_vec(&*payload).map_err(|_| MobileError::Internal)?;
             if expected_digest.is_some_and(|expected| expected != payload_digest(&bytes)) {
@@ -507,7 +544,7 @@ fn build_upload(
             let digest = change_digest(&payload).map_err(|_| MobileError::Internal)?;
             let padded = serialize_payload(&payload).map_err(|_| MobileError::Internal)?;
             if padded.len() + SEAL_OVERHEAD_BYTES > MAX_CIPHERTEXT_BYTES as usize {
-                return Ok(None);
+                return Ok(Err(RunError::TooLarge));
             }
             let blob = vault
                 .expose_vault_key(|key| encrypt_bytes(key, &padded, &plan.aad()))
@@ -518,7 +555,7 @@ fn build_upload(
             let ciphertext = URL_SAFE_NO_PAD
                 .decode(&blob.ciphertext)
                 .map_err(|_| MobileError::Internal)?;
-            Ok(Some((
+            Ok(Ok((
                 nonce,
                 ciphertext,
                 digest,
@@ -526,7 +563,7 @@ fn build_upload(
             )))
         })
         .map_err(mobile_error)?;
-    let (nonce, ciphertext, digest, entries) = built.ok_or(RunError::TooLarge)?;
+    let (nonce, ciphertext, digest, entries) = built?;
     let header = build_header(identity, &plan, &nonce, &ciphertext);
     Ok((header, ciphertext, digest, entries))
 }
@@ -548,9 +585,9 @@ pub(crate) fn upload(
     let (header, ciphertext, digest, _entries) = build_upload(
         session,
         identity,
+        &state.vault_id,
         &refreshed.update.list,
-        base.previous,
-        base.expected_digest,
+        &base,
     )?;
     let encoded = URL_SAFE_NO_PAD.encode(&ciphertext);
     let staged = {
@@ -717,6 +754,7 @@ fn status_for_error(
         RunError::Fork(message) => (SyncOutcome::ForkAlarm, Some(message.clone())),
         RunError::NotActivated(message) => (SyncOutcome::NeedsNewKey, Some(message.clone())),
         RunError::IdentityLost => (SyncOutcome::IdentityLost, Some(error.message())),
+        RunError::OtherVault => (SyncOutcome::OtherVault, Some(error.message())),
         RunError::Locked => return Err(SyncFailure::Locked),
         RunError::Storage(_) => return Err(SyncFailure::StorageFailed),
         RunError::VaultChanged => return Err(SyncFailure::VaultChanged),
@@ -739,6 +777,7 @@ fn run_transfer(
     identity: &DeviceIdentity,
     state: &mut sesame_sync::state::SyncState,
 ) -> Result<(TransferRun, Option<u64>), RunError> {
+    require_joined_vault(session, &state.vault_id)?;
     let mut refreshed = refresh(client, state)?;
     require_active(&refreshed, &state.device_id)?;
     if let Some(pending) = state.pending_upload.clone() {
@@ -809,7 +848,7 @@ fn run_transfer(
                 .map_err(mobile_error)?;
             let remote = fetch_remote(client, &refreshed)?;
             let (_bytes, payload) = decrypt_remote(session, &remote)?;
-            let digest = apply_remote(session, expected_epoch, payload)?;
+            let digest = apply_remote(session, &state.vault_id, expected_epoch, payload)?;
             state.entries = refreshed.update.entries.clone();
             state.head = Some(remote.header.clone());
             state.payload_digest = digest;
