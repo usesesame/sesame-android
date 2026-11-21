@@ -180,7 +180,7 @@ pub(crate) fn resolve_conflict(
     let mut state = load_joined_state(inner)?;
     let client = connect(inner)?;
     let refreshed = refresh(&client, &state).map_err(run_failure)?;
-    require_active(&refreshed, &state.device_id).map_err(run_failure)?;
+    require_active(inner, &refreshed, &state).map_err(run_failure)?;
     let remote = fetch_remote(&client, &refreshed).map_err(run_failure)?;
     let expected_epoch = session_epoch(session)?;
     let written = write_backups(inner, session, &state, &remote).map_err(run_failure)?;

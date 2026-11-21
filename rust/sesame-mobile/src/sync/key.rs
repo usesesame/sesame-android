@@ -1,7 +1,12 @@
+use std::sync::Arc;
+
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use base64::Engine;
+use sesame_core::{generate_recovery_kit, unix_timestamp};
+use sesame_sync::devicelist::DeviceList;
 use sesame_sync::engine::verify_package_for_removal;
 use sesame_sync::identity::DeviceIdentity;
+use sesame_sync::rekey_journal::{Journal, Outcome, Purpose};
 use sesame_sync::request::KeyPackageV3;
 use sesame_sync::wire::{
     ActivateBody, PackageBody, MAX_RESPONSE_BYTES, PATH_ACTIVATE, PATH_KEY_PACKAGE,
@@ -12,9 +17,10 @@ use crate::error::MobileError;
 use crate::password::password_text;
 use crate::presence::verify_master_password;
 use crate::session::VaultSession;
-use crate::sync::join::install_adopted_vault;
+use crate::sync::files::{journal_path, remove_journal};
+use crate::sync::join::{install_adopted_vault, recovery_for};
 use crate::sync::link::connect;
-use crate::sync::protector::load_identity;
+use crate::sync::protector::{load_identity, require_key, KeyUse, ProtectionAdapter};
 use crate::sync::transfer::{
     digest_after_commit, load_state, refresh, run_failure, save_state, session_failure, Refreshed,
 };
@@ -52,11 +58,177 @@ fn package_for(
     Ok(package)
 }
 
+fn pending_adoption(
+    inner: &Inner,
+    list: &DeviceList,
+    vault_id: &str,
+) -> Result<Option<Journal>, SyncFailure> {
+    let path = journal_path(&inner.dir);
+    if !sesame_sync::rekey_journal::is_pending(&path) {
+        return Ok(None);
+    }
+    require_key(&inner.dir, &inner.protector, KeyUse::Read)?;
+    let adapter = ProtectionAdapter::new(Arc::clone(&inner.protector));
+    let usable = Journal::load_with(&path, &adapter).ok().filter(|journal| {
+        journal.purpose == Purpose::Adoption
+            && journal.vault_id == vault_id
+            && journal.recovery_kit().is_some()
+            && journal.recovery.is_some()
+            && journal.package_digest.is_some()
+            && journal.outcome(list) == Outcome::Adopt
+    });
+    if usable.is_none() {
+        remove_journal(&inner.dir)?;
+    }
+    Ok(usable)
+}
+
+fn save_journal(inner: &Inner, journal: &Journal) -> Result<(), SyncFailure> {
+    require_key(&inner.dir, &inner.protector, KeyUse::Write)?;
+    let adapter = ProtectionAdapter::new(Arc::clone(&inner.protector));
+    journal
+        .save_with(&journal_path(&inner.dir), &adapter)
+        .map_err(|_| SyncFailure::StorageFailed)
+}
+
+fn opened_key(
+    identity: &DeviceIdentity,
+    package: &KeyPackageV3,
+) -> Result<Zeroizing<[u8; 32]>, SyncFailure> {
+    let sealed = URL_SAFE_NO_PAD
+        .decode(&package.ciphertext)
+        .map_err(|_| SyncFailure::ServerRefused)?;
+    let mut opened = identity
+        .open_key_package(&sealed, &package.vault_id, package.vault_epoch)
+        .map_err(|_| SyncFailure::ServerRefused)?;
+    let key: Result<[u8; 32], _> = opened.as_slice().try_into();
+    opened.zeroize();
+    key.map(Zeroizing::new)
+        .map_err(|_| SyncFailure::ServerRefused)
+}
+
+fn verified_epoch(
+    session: &VaultSession,
+    vault_id: &str,
+    secret: &str,
+) -> Result<u64, SyncFailure> {
+    session
+        .with_core(|core| {
+            let vault = core.vault_ref()?;
+            let payload = vault.open_payload().map_err(|_| MobileError::Internal)?;
+            if payload.vault_id.as_deref() != Some(vault_id) {
+                return Err(MobileError::SyncStale);
+            }
+            drop(payload);
+            if !verify_master_password(vault, secret)? {
+                return Err(MobileError::PasswordIncorrect);
+            }
+            Ok(core.sync_epoch())
+        })
+        .map_err(session_failure)
+}
+
+fn kept_digest(
+    inner: &Inner,
+    session: &VaultSession,
+    state: &sesame_sync::state::SyncState,
+    expected_epoch: u64,
+) -> Result<Option<String>, SyncFailure> {
+    session
+        .with_core(|core| {
+            core.require_sync_epoch(expected_epoch)?;
+            let vault = core.vault_mut_for_sync()?;
+            let payload = (*vault.open_payload().map_err(|_| MobileError::Internal)?).clone();
+            crate::sync::upgrade::recall(inner, vault);
+            let changed = crate::sync::upgrade::vault_has_local_changes(state, vault)
+                .map_err(|_| MobileError::Internal)?;
+            if changed {
+                Ok(None)
+            } else {
+                digest_after_commit(&payload)
+                    .map(Some)
+                    .map_err(|_| MobileError::Internal)
+            }
+        })
+        .map_err(session_failure)
+}
+
+fn prepare_adoption(
+    inner: &Inner,
+    session: &VaultSession,
+    state: &sesame_sync::state::SyncState,
+    list: &DeviceList,
+    package: &KeyPackageV3,
+    key: &[u8; 32],
+    expected_epoch: u64,
+) -> Result<Journal, SyncFailure> {
+    let kept = kept_digest(inner, session, state, expected_epoch)?;
+    let kit = Zeroizing::new(generate_recovery_kit().map_err(|_| SyncFailure::Internal)?);
+    let recovery = recovery_for(key, &kit).map_err(|_| SyncFailure::Internal)?;
+    let journal = Journal::for_adoption(
+        package,
+        list,
+        key,
+        recovery,
+        kit.to_string(),
+        kept.as_deref(),
+        unix_timestamp(),
+    )
+    .map_err(|_| SyncFailure::Internal)?;
+    save_journal(inner, &journal)?;
+    Ok(journal)
+}
+
+fn install_journal_key(
+    inner: &Inner,
+    session: &VaultSession,
+    journal: &Journal,
+    secret: &str,
+    expected_epoch: u64,
+) -> Result<(), SyncFailure> {
+    let key = Zeroizing::new(journal.key());
+    let recovery = journal.recovery.clone().ok_or(SyncFailure::Internal)?;
+    session
+        .with_core(|core| {
+            core.require_sync_epoch(expected_epoch)?;
+            let installed = {
+                let vault = core.vault_mut_for_sync()?;
+                let payload = vault.open_payload().map_err(|_| MobileError::Internal)?;
+                if payload.vault_id.as_deref() != Some(journal.vault_id.as_str()) {
+                    return Err(MobileError::SyncStale);
+                }
+                let current = Zeroizing::new(
+                    vault
+                        .expose_vault_key(|current| Ok(*current))
+                        .map_err(|_| MobileError::Internal)?,
+                );
+                if *current == *key {
+                    false
+                } else {
+                    let payload = (*payload).clone();
+                    install_adopted_vault(vault, *key, payload, secret, recovery)?;
+                    crate::sync::conflict::reseal_backups(
+                        &sesame_sync::conflict_backup::backup_dir(&inner.dir),
+                        vault,
+                        &current,
+                    );
+                    true
+                }
+            };
+            if installed {
+                core.finish_sync_adoption(expected_epoch)?;
+            }
+            Ok(())
+        })
+        .map_err(session_failure)
+}
+
 pub(crate) fn take_new_key(
     inner: &Inner,
     session: &VaultSession,
     master_password: &[u8],
 ) -> Result<SyncTakeKeyResult, SyncFailure> {
+    let secret = password_text(master_password).map_err(|_| SyncFailure::InvalidInput)?;
     let client = connect(inner)?;
     let identity = match load_identity(&inner.dir, &inner.protector)? {
         Some(identity) => identity,
@@ -71,85 +243,46 @@ pub(crate) fn take_new_key(
     }
     let list = &refreshed.update.list;
     let epoch = list.epoch();
-    if refreshed.server.activated_epoch >= epoch {
-        return Err(SyncFailure::ServerRefused);
+    let expected_epoch = verified_epoch(session, &state.vault_id, secret)?;
+    let journal = match pending_adoption(inner, list, &state.vault_id)? {
+        Some(journal) => journal,
+        None => {
+            if refreshed.server.activated_epoch >= epoch && state.activated_epoch >= epoch {
+                return Err(SyncFailure::ServerRefused);
+            }
+            let package = package_for(inner, &client, &identity, &state, &refreshed)?;
+            let key = opened_key(&identity, &package)?;
+            prepare_adoption(inner, session, &state, list, &package, &key, expected_epoch)?
+        }
+    };
+    if refreshed.server.activated_epoch < journal.epoch_after {
+        let package_digest = journal
+            .package_digest
+            .as_deref()
+            .ok_or(SyncFailure::Internal)?;
+        let activation = serde_json::to_vec(&ActivateBody { package_digest })
+            .map_err(|_| SyncFailure::Internal)?;
+        client
+            .signed(
+                &identity,
+                "POST",
+                PATH_ACTIVATE,
+                Some(activation),
+                MAX_RESPONSE_BYTES as i64,
+            )
+            .map_err(|problem| inner.refused_to_failure(problem))?;
     }
-    let package = package_for(inner, &client, &identity, &state, &refreshed)?;
-    let sealed = URL_SAFE_NO_PAD
-        .decode(&package.ciphertext)
-        .map_err(|_| SyncFailure::ServerRefused)?;
-    let mut opened = identity
-        .open_key_package(&sealed, &state.vault_id, epoch)
-        .map_err(|_| SyncFailure::ServerRefused)?;
-    let key: [u8; 32] = opened
-        .as_slice()
-        .try_into()
-        .map_err(|_| SyncFailure::ServerRefused)?;
-    opened.zeroize();
-    let secret = password_text(master_password).map_err(|_| SyncFailure::InvalidInput)?;
-    let expected_epoch = session
-        .with_core(|core| Ok(core.sync_epoch()))
-        .map_err(|_| SyncFailure::Locked)?;
-    let (kept_digest, recovery_kit) = session
-        .with_core(|core| {
-            core.require_sync_epoch(expected_epoch)?;
-            let prepared = {
-                let vault = core.vault_mut_for_sync()?;
-                let payload = vault.open_payload().map_err(|_| MobileError::Internal)?;
-                if payload.vault_id.as_deref() != Some(state.vault_id.as_str()) {
-                    return Err(MobileError::SyncStale);
-                }
-                if !verify_master_password(vault, secret)? {
-                    return Err(MobileError::PasswordIncorrect);
-                }
-                let payload = (*payload).clone();
-                crate::sync::upgrade::recall(inner, vault);
-                let changed = crate::sync::upgrade::vault_has_local_changes(&state, vault)
-                    .map_err(|_| MobileError::Internal)?;
-                let kept = if changed {
-                    None
-                } else {
-                    Some(digest_after_commit(&payload).map_err(|_| MobileError::Internal)?)
-                };
-                let old_key = Zeroizing::new(
-                    vault
-                        .expose_vault_key(|current| Ok(*current))
-                        .map_err(|_| MobileError::Internal)?,
-                );
-                let kit = install_adopted_vault(vault, key, payload, secret, None)?
-                    .ok_or(MobileError::Internal)?;
-                crate::sync::conflict::reseal_backups(
-                    &sesame_sync::conflict_backup::backup_dir(&inner.dir),
-                    vault,
-                    &old_key,
-                );
-                (kept, kit)
-            };
-            core.finish_sync_adoption(expected_epoch)?;
-            Ok(prepared)
-        })
-        .map_err(session_failure)?;
-    let activation = serde_json::to_vec(&ActivateBody {
-        package_digest: &package.digest(),
-    })
-    .map_err(|_| SyncFailure::Internal)?;
-    client
-        .signed(
-            &identity,
-            "POST",
-            PATH_ACTIVATE,
-            Some(activation),
-            MAX_RESPONSE_BYTES as i64,
-        )
-        .map_err(|problem| inner.refused_to_failure(problem))?;
+    install_journal_key(inner, session, &journal, secret, expected_epoch)?;
     state.entries = refreshed.update.entries.clone();
-    state.activated_epoch = epoch;
-    if let Some(digest) = kept_digest {
-        state.payload_digest = digest;
+    state.activated_epoch = journal.epoch_after;
+    if let [_, Some(digest)] = journal.adoption_digests() {
+        state.payload_digest = digest.to_string();
     }
     save_state(inner, &state).map_err(run_failure)?;
+    let recovery_kit = journal.recovery_kit().ok_or(SyncFailure::Internal)?;
+    let _ = remove_journal(&inner.dir);
     Ok(SyncTakeKeyResult {
         recovery_kit,
-        vault_epoch: epoch,
+        vault_epoch: journal.epoch_after,
     })
 }

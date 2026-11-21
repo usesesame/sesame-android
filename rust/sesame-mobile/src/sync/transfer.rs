@@ -316,7 +316,12 @@ pub(crate) fn refresh(
     })
 }
 
-pub(crate) fn require_active(refreshed: &Refreshed, device_id: &str) -> Result<(), RunError> {
+pub(crate) fn require_active(
+    inner: &Inner,
+    refreshed: &Refreshed,
+    state: &sesame_sync::state::SyncState,
+) -> Result<(), RunError> {
+    let device_id = state.device_id.as_str();
     if refreshed.server.device_state != "approved" {
         return Err(RunError::Removed(
             "This device is no longer approved to sync. The local vault was kept.".to_string(),
@@ -331,7 +336,10 @@ pub(crate) fn require_active(refreshed: &Refreshed, device_id: &str) -> Result<(
             ))
         }
     }
-    if refreshed.server.activated_epoch != refreshed.server.vault_epoch {
+    if refreshed.server.activated_epoch != refreshed.server.vault_epoch
+        || state.activated_epoch < refreshed.update.list.epoch()
+        || sesame_sync::rekey_journal::is_pending(&crate::sync::files::journal_path(&inner.dir))
+    {
         return Err(RunError::NotActivated(
             "This device has not taken the new vault key yet.".to_string(),
         ));
@@ -779,7 +787,7 @@ fn run_transfer(
 ) -> Result<(TransferRun, Option<u64>), RunError> {
     require_joined_vault(session, &state.vault_id)?;
     let mut refreshed = refresh(client, state)?;
-    require_active(&refreshed, &state.device_id)?;
+    require_active(inner, &refreshed, state)?;
     if let Some(pending) = state.pending_upload.clone() {
         let head_digest = refreshed.update.head.as_ref().map(Header::digest);
         match pending_outcome(

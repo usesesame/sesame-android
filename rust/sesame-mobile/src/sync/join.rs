@@ -16,6 +16,7 @@ use sesame_core::{
 use sesame_sync::engine::{verify_server_view, ServerView};
 use sesame_sync::flow::{apply_join_package, join_action, new_join_state, JoinAction};
 use sesame_sync::identity::DeviceIdentity;
+use sesame_sync::key_change::PreparedRecovery;
 use sesame_sync::pairing::{package_key_commitment, ApproverIdentity, NewDeviceIdentity};
 use sesame_sync::pake::Offer;
 use sesame_sync::request::KeyPackageV3;
@@ -321,9 +322,13 @@ fn adopt(
                 return Err(MobileError::WrongRecoveryKit);
             }
         }
-        let kit = install_adopted_vault(vault, key, payload, secret, kept_kit)?;
+        let kit = match kept_kit {
+            Some(kept) => Zeroizing::new(kept.to_string()),
+            None => Zeroizing::new(generate_recovery_kit().map_err(|_| MobileError::Internal)?),
+        };
+        install_adopted_vault(vault, key, payload, secret, recovery_for(&key, &kit)?)?;
         core.finish_sync_adoption(expected_epoch)?;
-        Ok(kit)
+        Ok(kept_kit.is_none().then(|| kit.to_string()))
     });
     key.zeroize();
     let _ = vault_id;
@@ -336,27 +341,29 @@ fn adopt(
     })
 }
 
+pub(crate) fn recovery_for(key: &[u8; 32], kit: &str) -> Result<PreparedRecovery, MobileError> {
+    let kdf = default_kdf_params();
+    let recovery_key = Zeroizing::new(derive_key(kit, &kdf).map_err(|_| MobileError::Internal)?);
+    let wrap =
+        encrypt_bytes(&recovery_key, key, RECOVERY_WRAP_AAD).map_err(|_| MobileError::Internal)?;
+    Ok(PreparedRecovery { wrap, kdf })
+}
+
 pub(crate) fn install_adopted_vault(
     vault: &mut UnlockedVault,
     key: [u8; 32],
     payload: VaultPayload,
     secret: &str,
-    kept_kit: Option<&str>,
-) -> Result<Option<String>, MobileError> {
+    recovery: PreparedRecovery,
+) -> Result<(), MobileError> {
     let kdf = master_password_kdf_params();
     let wrapping =
         zeroize::Zeroizing::new(derive_key(secret, &kdf).map_err(|_| MobileError::Internal)?);
     let key_wrap = encrypt_bytes(&wrapping, &key, WRAP_AAD).map_err(|_| MobileError::Internal)?;
-    let kit = match kept_kit {
-        Some(kept) => Zeroizing::new(kept.to_string()),
-        None => Zeroizing::new(generate_recovery_kit().map_err(|_| MobileError::Internal)?),
-    };
-    let recovery_kdf = default_kdf_params();
-    let recovery_key = zeroize::Zeroizing::new(
-        derive_key(&kit, &recovery_kdf).map_err(|_| MobileError::Internal)?,
-    );
-    let recovery_wrap =
-        encrypt_bytes(&recovery_key, &key, RECOVERY_WRAP_AAD).map_err(|_| MobileError::Internal)?;
+    let PreparedRecovery {
+        wrap: recovery_wrap,
+        kdf: recovery_kdf,
+    } = recovery;
     let protected = VaultKey::new(key).map_err(|_| MobileError::Internal)?;
     let stale_hello = vault.hello_wrap.take();
     let previous = (
@@ -379,7 +386,7 @@ pub(crate) fn install_adopted_vault(
         return Err(MobileError::StorageFailed);
     }
     drop(previous.5);
-    Ok(kept_kit.is_none().then(|| kit.to_string()))
+    Ok(())
 }
 
 fn complete_join(

@@ -501,3 +501,305 @@ fn a_copy_this_vault_key_cannot_open_is_listed_and_never_restored() {
         "Fictional Vault"
     );
 }
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Activation {
+    Accept,
+    Busy,
+    AcceptAndLoseDeviceKey,
+}
+
+struct Interrupted {
+    prepared: Prepared,
+    server: Arc<FakeServer>,
+    protector: Arc<FakeProtector>,
+    activation: Arc<Mutex<Activation>>,
+}
+
+fn interrupted(first: Activation) -> Interrupted {
+    let world = KeyWorld::new();
+    let keys = world.lock().expect("world").keys.clone();
+    let activation = Arc::new(Mutex::new(first));
+    let protector = FakeProtector::new();
+    let server = FakeServer::new({
+        let world = Arc::clone(&world);
+        let activation = Arc::clone(&activation);
+        let protector = Arc::clone(&protector);
+        move |request| {
+            let endpoint = request.endpoint().split('?').next().unwrap_or_default();
+            if request.method == "POST" && endpoint == "/v1/sync/activate" {
+                match *activation.lock().expect("activation") {
+                    Activation::Busy => {
+                        return FakeReply::json(503, json!({"error":{"code":"sync_unavailable"}}))
+                    }
+                    Activation::AcceptAndLoseDeviceKey => protector.invalidate(),
+                    Activation::Accept => {}
+                }
+            }
+            world.lock().expect("world").handle(request)
+        }
+    });
+    let service = service(
+        Arc::clone(&server),
+        Arc::clone(&protector),
+        RecordingPause::new(),
+        &keys,
+    );
+    service
+        .link_official("a".repeat(32), "Android phone".to_string())
+        .expect("linked");
+    let (session, directory) = local_session();
+    install_state(
+        &service,
+        &world.lock().expect("world"),
+        local_digest(&session),
+    );
+    Interrupted {
+        prepared: Prepared {
+            world,
+            service,
+            session,
+            directory,
+        },
+        server,
+        protector,
+        activation,
+    }
+}
+
+fn vault_folder(directory: &crate::test_support::TestDir) -> Vec<(String, Vec<u8>)> {
+    let mut files: Vec<(String, Vec<u8>)> = std::fs::read_dir(directory.root())
+        .expect("folder")
+        .flatten()
+        .filter(|entry| entry.path().is_file())
+        .map(|entry| {
+            (
+                entry.file_name().to_string_lossy().into_owned(),
+                std::fs::read(entry.path()).expect("file"),
+            )
+        })
+        .collect();
+    files.sort();
+    files
+}
+
+fn journal_pending(service: &Arc<crate::sync::SyncService>) -> bool {
+    sesame_sync::rekey_journal::is_pending(&files::journal_path(&inner(service).dir))
+}
+
+fn kit_opens(directory: &crate::test_support::TestDir, kit: &str) -> [u8; 32] {
+    let opened = VaultLoader::load(
+        &std::fs::read(directory.path("vault.sesame")).expect("vault"),
+        Credential::RecoveryKit(kit),
+    )
+    .expect("kit opens the vault");
+    let mut key = [0u8; 32];
+    key.copy_from_slice(&*opened.key);
+    key
+}
+
+fn uploads(server: &Arc<FakeServer>) -> usize {
+    server
+        .requests()
+        .iter()
+        .filter(|request| request.method == "POST" && request.endpoint() == "/v1/sync/snapshots")
+        .count()
+}
+
+#[test]
+fn a_failed_activation_leaves_the_vault_file_byte_identical() {
+    let run = interrupted(Activation::Busy);
+    let before = vault_folder(&run.prepared.directory);
+    let old_key = run.prepared.world.lock().expect("world").old_key;
+
+    let result = run.prepared.service.sync_take_new_key(
+        Arc::clone(&run.prepared.session),
+        PASSWORD.as_bytes().to_vec(),
+    );
+
+    assert_eq!(result, Err(SyncFailure::TryLater));
+    assert_eq!(vault_folder(&run.prepared.directory), before);
+    assert_eq!(session_key(&run.prepared.session), old_key);
+    assert_eq!(state_of(&run.prepared.service).activated_epoch, 1);
+    run.prepared.session.lock();
+    let reopened = VaultSession::unlock(
+        run.prepared
+            .directory
+            .path("vault.sesame")
+            .to_string_lossy()
+            .into_owned(),
+        PASSWORD.as_bytes().to_vec(),
+    )
+    .expect("the old password still opens the vault");
+    assert_eq!(session_key(&reopened), old_key);
+}
+
+#[test]
+fn a_phone_whose_key_change_failed_still_asks_for_the_key_and_uploads_nothing() {
+    let run = interrupted(Activation::Busy);
+    assert!(run
+        .prepared
+        .service
+        .sync_take_new_key(
+            Arc::clone(&run.prepared.session),
+            PASSWORD.as_bytes().to_vec()
+        )
+        .is_err());
+
+    let status = run
+        .prepared
+        .service
+        .sync_now(Arc::clone(&run.prepared.session))
+        .expect("sync");
+
+    assert_eq!(status.outcome, SyncOutcome::NeedsNewKey);
+    assert_eq!(uploads(&run.server), 0);
+}
+
+#[test]
+fn a_retry_after_a_failed_activation_takes_the_key_without_an_upload() {
+    let run = interrupted(Activation::Busy);
+    assert!(run
+        .prepared
+        .service
+        .sync_take_new_key(
+            Arc::clone(&run.prepared.session),
+            PASSWORD.as_bytes().to_vec()
+        )
+        .is_err());
+    *run.activation.lock().expect("activation") = Activation::Accept;
+
+    let result = run
+        .prepared
+        .service
+        .sync_take_new_key(
+            Arc::clone(&run.prepared.session),
+            PASSWORD.as_bytes().to_vec(),
+        )
+        .expect("took key");
+
+    assert_eq!(
+        kit_opens(&run.prepared.directory, &result.recovery_kit),
+        NEW_KEY
+    );
+    assert_eq!(session_key(&run.prepared.session), NEW_KEY);
+    assert!(!journal_pending(&run.prepared.service));
+    let status = run
+        .prepared
+        .service
+        .sync_now(Arc::clone(&run.prepared.session))
+        .expect("sync");
+    assert_eq!(status.outcome, SyncOutcome::UpToDate);
+    assert_eq!(uploads(&run.server), 0);
+}
+
+#[test]
+fn a_vault_that_cannot_be_written_after_activation_is_unchanged_and_finishes_on_retry() {
+    let run = interrupted(Activation::Accept);
+    let before = vault_folder(&run.prepared.directory);
+    let blocker = run.prepared.directory.path("vault.sesame.prev");
+    std::fs::create_dir_all(blocker.join("held")).expect("blocking folder");
+
+    let result = run.prepared.service.sync_take_new_key(
+        Arc::clone(&run.prepared.session),
+        PASSWORD.as_bytes().to_vec(),
+    );
+
+    std::fs::remove_dir_all(&blocker).expect("unblocked");
+    assert_eq!(result, Err(SyncFailure::StorageFailed));
+    assert_eq!(vault_folder(&run.prepared.directory), before);
+    assert!(run.prepared.world.lock().expect("world").activated);
+    assert!(journal_pending(&run.prepared.service));
+    let status = run
+        .prepared
+        .service
+        .sync_now(Arc::clone(&run.prepared.session))
+        .expect("sync");
+    assert_eq!(status.outcome, SyncOutcome::NeedsNewKey);
+    assert_eq!(uploads(&run.server), 0);
+
+    let retried = run
+        .prepared
+        .service
+        .sync_take_new_key(
+            Arc::clone(&run.prepared.session),
+            PASSWORD.as_bytes().to_vec(),
+        )
+        .expect("took key");
+
+    assert_eq!(
+        run.prepared
+            .world
+            .lock()
+            .expect("world")
+            .activation_digests
+            .len(),
+        1
+    );
+    assert_eq!(
+        kit_opens(&run.prepared.directory, &retried.recovery_kit),
+        NEW_KEY
+    );
+    assert!(!journal_pending(&run.prepared.service));
+}
+
+#[test]
+fn a_key_change_cut_off_after_the_vault_was_rewritten_returns_the_same_kit_on_retry() {
+    let run = interrupted(Activation::AcceptAndLoseDeviceKey);
+
+    let result = run.prepared.service.sync_take_new_key(
+        Arc::clone(&run.prepared.session),
+        PASSWORD.as_bytes().to_vec(),
+    );
+
+    assert!(result.is_err());
+    assert_eq!(session_key(&run.prepared.session), NEW_KEY);
+    run.protector
+        .invalid
+        .store(false, std::sync::atomic::Ordering::SeqCst);
+    *run.activation.lock().expect("activation") = Activation::Accept;
+    assert!(journal_pending(&run.prepared.service));
+    let rewritten = std::fs::read(run.prepared.directory.path("vault.sesame")).expect("vault");
+
+    let retried = run
+        .prepared
+        .service
+        .sync_take_new_key(
+            Arc::clone(&run.prepared.session),
+            PASSWORD.as_bytes().to_vec(),
+        )
+        .expect("took key");
+
+    assert_eq!(
+        std::fs::read(run.prepared.directory.path("vault.sesame")).expect("vault"),
+        rewritten
+    );
+    assert_eq!(
+        kit_opens(&run.prepared.directory, &retried.recovery_kit),
+        NEW_KEY
+    );
+    assert_eq!(state_of(&run.prepared.service).activated_epoch, 2);
+    assert!(!journal_pending(&run.prepared.service));
+    let status = run
+        .prepared
+        .service
+        .sync_now(Arc::clone(&run.prepared.session))
+        .expect("sync");
+    assert_eq!(status.outcome, SyncOutcome::UpToDate);
+    assert_eq!(uploads(&run.server), 0);
+}
+
+#[test]
+fn a_wrong_master_password_saves_no_key_change() {
+    let prepared = prepared();
+    let before = vault_folder(&prepared.directory);
+    assert!(prepared
+        .service
+        .sync_take_new_key(
+            Arc::clone(&prepared.session),
+            b"fictional-wrong-password-00".to_vec()
+        )
+        .is_err());
+    assert!(!journal_pending(&prepared.service));
+    assert_eq!(vault_folder(&prepared.directory), before);
+}
