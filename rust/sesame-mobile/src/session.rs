@@ -92,7 +92,16 @@ pub(crate) fn open_vault(
 fn unlock_refusal(failure: LoadFailure, refused: MobileError) -> MobileError {
     match failure {
         LoadFailure::NewerFormat { .. } => MobileError::VaultNewerFormat,
-        _ => refused,
+        LoadFailure::InvalidStructure
+        | LoadFailure::Authentication
+        | LoadFailure::RecoveryRequired { .. }
+        | LoadFailure::UnsupportedFormat { .. }
+        | LoadFailure::UnsafeKdf
+        | LoadFailure::SizeLimit => MobileError::VaultDamaged,
+        LoadFailure::WrongPassword
+        | LoadFailure::WrongRecoveryKit
+        | LoadFailure::WrongSecret
+        | LoadFailure::LocalIo => refused,
     }
 }
 

@@ -269,8 +269,8 @@ fn a_vault_truncated_by_one_byte_fails_without_writing() {
         let result = VaultSession::unlock(path, MASTER_PASSWORD.as_bytes().to_vec());
 
         assert!(
-            matches!(result, Err(MobileError::UnlockFailed)),
-            "{} truncated by one byte did not report UnlockFailed",
+            matches!(result, Err(MobileError::VaultDamaged)),
+            "{} truncated by one byte did not report VaultDamaged",
             fixture.tag
         );
         assert_eq!(snapshot(&directory), before, "{}", fixture.tag);

@@ -65,6 +65,7 @@ pub enum MobileError {
     ImportStale,
     VaultNewerFormat,
     UpgradeNotSaved,
+    VaultDamaged,
     Validation {
         reason: ValidationReason,
         key: String,
@@ -130,6 +131,9 @@ impl fmt::Display for MobileError {
             Self::ImportParseFailed => "Sesame could not read that export file.",
             Self::ImportStale => "That import is no longer pending. Choose the export file again.",
             Self::VaultNewerFormat => "This vault needs a newer version of Sesame.",
+            Self::VaultDamaged => {
+                "The vault file is damaged, so no master password or recovery kit can open it."
+            }
             Self::UpgradeNotSaved => {
                 "Sesame could not keep a copy of this vault before upgrading it, so the vault was not changed."
             }

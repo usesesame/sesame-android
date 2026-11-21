@@ -204,6 +204,7 @@ enum class VaultErrorKind {
     SafetyCopyNotFound,
     VaultNewerFormat,
     UpgradeNotSaved,
+    VaultDamaged,
 }
 
 class VaultException(

@@ -86,6 +86,8 @@ object Copy {
     const val SETUP_NAME_INVALID = "Choose a vault name of 1 to 64 characters without line breaks."
     const val SETUP_CHECKING = "Checking your vault"
     const val UNLOCK_TITLE = "Unlock your vault"
+    const val VAULT_DAMAGED =
+        "The vault file on this phone is damaged, so no master password or recovery kit can open it. Sesame did not change the file, and the safety copies it keeps on this phone are still there, so do not clear Sesame's storage. To use your items now, open the vault on another device that syncs it or from an encrypted backup you saved elsewhere."
     const val UNLOCK = "Unlock"
     const val MASTER_PASSWORD = "Master password"
     const val LOCK = "Lock"
@@ -590,6 +592,7 @@ object Copy {
             "This vault was saved by a newer version of Sesame. Update Sesame on this phone to open it."
         VaultErrorKind.UpgradeNotSaved ->
             "Sesame could not keep a copy of this vault before upgrading it, so it did not open the vault and nothing changed. Try again."
+        VaultErrorKind.VaultDamaged -> VAULT_DAMAGED
     }
 
     fun refusalMessage(refusal: FillRefusal): String = when (refusal) {

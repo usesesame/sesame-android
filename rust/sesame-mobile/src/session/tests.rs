@@ -140,7 +140,7 @@ fn unlock_writes_nothing() {
 }
 
 #[test]
-fn a_wrong_password_and_a_damaged_file_both_fail_to_unlock() {
+fn a_wrong_password_a_damaged_file_and_a_missing_file_fail_differently() {
     let directory = TestDir::new();
     let path = write_fixture(&directory);
     let wrong = VaultSession::unlock(path.clone(), b"fictional wrong password".to_vec());
@@ -153,7 +153,7 @@ fn a_wrong_password_and_a_damaged_file_both_fail_to_unlock() {
         damaged.to_string_lossy().into_owned(),
         FIXTURE_PASSWORD.as_bytes().to_vec(),
     );
-    assert!(matches!(result, Err(MobileError::UnlockFailed)));
+    assert!(matches!(result, Err(MobileError::VaultDamaged)));
 
     let missing = directory.path("missing.sesame");
     let result = VaultSession::unlock(
@@ -168,7 +168,7 @@ fn a_wrong_password_and_a_damaged_file_both_fail_to_unlock() {
         garbage.to_string_lossy().into_owned(),
         FIXTURE_PASSWORD.as_bytes().to_vec(),
     );
-    assert!(matches!(result, Err(MobileError::UnlockFailed)));
+    assert!(matches!(result, Err(MobileError::VaultDamaged)));
 }
 
 #[test]
@@ -959,4 +959,89 @@ fn the_exported_session_clamps_the_limit_and_filters_by_kind() {
         .search("fennick", Some(ItemKind::Card), 500)
         .expect("search");
     assert_eq!(ids(cards), vec!["kind-card"]);
+}
+
+fn with_changed_field(bytes: &[u8], field: &str) -> Vec<u8> {
+    let mut value: serde_json::Value = serde_json::from_slice(bytes).expect("vault json");
+    let ciphertext = value[field]["ciphertext"]
+        .as_str()
+        .expect("ciphertext")
+        .to_string();
+    let mut chars: Vec<char> = ciphertext.chars().collect();
+    let middle = chars.len() / 2;
+    chars[middle] = if chars[middle] == 'A' { 'B' } else { 'A' };
+    value[field]["ciphertext"] = serde_json::json!(chars.into_iter().collect::<String>());
+    serde_json::to_vec(&value).expect("changed bytes")
+}
+
+fn unlock_bytes(directory: &TestDir, bytes: &[u8], password: &[u8]) -> Option<MobileError> {
+    let path = directory.path("vault.sesame");
+    std::fs::write(&path, bytes).expect("vault file");
+    let result = VaultSession::unlock(path.to_string_lossy().into_owned(), password.to_vec()).err();
+    assert_eq!(std::fs::read(&path).expect("vault file"), bytes);
+    assert_eq!(directory.file_count(), 1);
+    result
+}
+
+#[test]
+fn a_truncated_vault_reads_as_damaged_and_not_as_a_wrong_password() {
+    let directory = TestDir::new();
+    let bytes = fixture_bytes();
+    for length in [1, bytes.len() / 2, bytes.len() - 1] {
+        assert_eq!(
+            unlock_bytes(&directory, &bytes[..length], FIXTURE_PASSWORD.as_bytes()),
+            Some(MobileError::VaultDamaged),
+            "{length}"
+        );
+        assert_eq!(
+            unlock_bytes(&directory, &bytes[..length], b"fictional wrong password"),
+            Some(MobileError::VaultDamaged),
+            "{length}"
+        );
+    }
+    assert_eq!(
+        unlock_bytes(&directory, bytes, b"fictional wrong password"),
+        Some(MobileError::UnlockFailed)
+    );
+}
+
+#[test]
+fn a_changed_payload_byte_reads_as_damaged_with_the_right_password() {
+    let directory = TestDir::new();
+    let changed = with_changed_field(fixture_bytes(), "payload");
+    assert_eq!(
+        unlock_bytes(&directory, &changed, FIXTURE_PASSWORD.as_bytes()),
+        Some(MobileError::VaultDamaged)
+    );
+    assert_eq!(
+        unlock_bytes(&directory, &changed, b"fictional wrong password"),
+        Some(MobileError::UnlockFailed)
+    );
+}
+
+#[test]
+fn a_changed_key_wrap_byte_cannot_be_told_from_a_wrong_password() {
+    let directory = TestDir::new();
+    let changed = with_changed_field(fixture_bytes(), "keyWrap");
+    assert_eq!(
+        unlock_bytes(&directory, &changed, FIXTURE_PASSWORD.as_bytes()),
+        Some(MobileError::UnlockFailed)
+    );
+}
+
+#[test]
+fn a_damaged_vault_reads_as_damaged_with_a_recovery_kit_too() {
+    let directory = TestDir::new();
+    let path = directory.path("vault.sesame");
+    let bytes = fixture_bytes();
+    std::fs::write(&path, &bytes[..bytes.len() / 2]).expect("vault file");
+    let result = VaultSession::unlock_recovery(
+        path.to_string_lossy().into_owned(),
+        b"AAAAA-AAAAA-AAAAA-AAAAA-AAAAA".to_vec(),
+    );
+    assert!(matches!(result, Err(MobileError::VaultDamaged)));
+    assert_eq!(
+        std::fs::read(&path).expect("vault file"),
+        &bytes[..bytes.len() / 2]
+    );
 }

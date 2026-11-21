@@ -28,6 +28,18 @@ class CopyTest {
     }
 
     @Test
+    fun aDamagedVaultSaysSoAndPointsAtTheSafetyCopiesInsteadOfThePassword() {
+        val message = Copy.errorMessage(VaultErrorKind.VaultDamaged)
+        assertEquals(Copy.VAULT_DAMAGED, message)
+        assertTrue(message.contains("damaged"))
+        assertTrue(message.contains("safety copies"))
+        assertFalse(message == Copy.errorMessage(VaultErrorKind.UnlockFailed))
+        assertFalse(message.contains("with that password"))
+        assertFalse(message.contains("(") || message.contains(")"))
+        assertFalse(message.contains("\u2014") || message.contains("\u2013") || message.contains(" - "))
+    }
+
+    @Test
     fun aMissingItemUsesKindNeutralWording() {
         assertEquals("That item is no longer in the vault.", Copy.errorMessage(VaultErrorKind.ItemNotFound))
     }

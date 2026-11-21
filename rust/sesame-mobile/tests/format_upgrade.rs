@@ -819,6 +819,7 @@ fn a_truncated_format_11_vault_is_refused_everywhere_without_a_write() {
         "truncated",
         &bytes[..bytes.len() - 1],
         &[
+            MobileError::VaultDamaged,
             MobileError::UnlockFailed,
             MobileError::WrongRecoveryKit,
             MobileError::BackupUnreadable,
@@ -834,6 +835,7 @@ fn a_corrupted_format_11_vault_is_refused_everywhere_without_a_write() {
         "corrupted",
         &bytes,
         &[
+            MobileError::VaultDamaged,
             MobileError::UnlockFailed,
             MobileError::WrongRecoveryKit,
             MobileError::BackupUnreadable,
