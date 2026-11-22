@@ -87,6 +87,20 @@ class ClipboardClearGuaranteeTest {
     }
 
     @Test
+    fun aFailedPutKeepsTheRecordOfTheEarlierCopy() {
+        val rig = Rig()
+        rig.clipboard.copy("fictional-first-secret")
+        rig.port.failNextPut = true
+        try {
+            rig.clipboard.copy("fictional-second-secret")
+        } catch (_: IllegalStateException) {
+        }
+        rig.now += CLIPBOARD_CLEAR_MS
+        rig.clipboard.settle()
+        assertNull("The first secret is still on the clipboard and its record is gone.", rig.port.text)
+    }
+
+    @Test
     fun theAlarmIsArmedBeforeTheSecretReachesTheClipboard() {
         val rig = Rig()
         var armedWhenPut = false
@@ -122,6 +136,36 @@ class ClipboardClearGuaranteeTest {
         val rig = Rig()
         rig.clipboard.settle()
         assertEquals(0, rig.bootReads)
+    }
+
+    @Test
+    fun aFailedPutRestoresTheRecordAndTheAlarmOfTheEarlierCopy() {
+        val rig = Rig()
+        rig.clipboard.copy("fictional-first-secret")
+        rig.now += 5_000
+        rig.port.failNextPut = true
+        try {
+            rig.clipboard.copy("fictional-second-secret")
+            throw AssertionError("The failure was swallowed.")
+        } catch (_: IllegalStateException) {
+        }
+        assertEquals(PendingClip("token-0", 40_000L, 7L), rig.store.clip)
+        assertEquals(40_000L, rig.alarm.scheduledAt)
+        assertEquals("fictional-first-secret", rig.port.text)
+    }
+
+    @Test
+    fun aFailedPutWithNoEarlierCopyLeavesNoRecordAndNoAlarm() {
+        val rig = Rig()
+        rig.port.failNextPut = true
+        try {
+            rig.clipboard.copy("fictional-secret")
+            throw AssertionError("The failure was swallowed.")
+        } catch (_: IllegalStateException) {
+        }
+        assertNull(rig.store.clip)
+        assertNull(rig.alarm.scheduledAt)
+        assertNull(rig.port.text)
     }
 
     @Test

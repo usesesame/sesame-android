@@ -85,10 +85,16 @@ class SensitiveClipboard(
     }
 
     fun copy(text: String) {
+        val previous = unsaved ?: store.load()
         val clip = PendingClip(newToken(), clock() + clearAfterMs, boot())
         remember(clip)
         arm(clip.deadline)
-        port.put(text, clip.token)
+        try {
+            port.put(text, clip.token)
+        } catch (failure: RuntimeException) {
+            restore(previous)
+            throw failure
+        }
     }
 
     fun settle() {
@@ -116,6 +122,15 @@ class SensitiveClipboard(
 
     private fun remember(clip: PendingClip) {
         unsaved = if (store.save(clip)) null else clip
+    }
+
+    private fun restore(previous: PendingClip?) {
+        if (previous == null) {
+            forget()
+            return
+        }
+        remember(previous)
+        arm(previous.deadline)
     }
 
     private fun forget() {
