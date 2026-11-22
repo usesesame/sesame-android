@@ -42,7 +42,7 @@ class ClipboardClearAlarm(private val context: Context) : ClearAlarm {
 fun pendingClipFile(context: Context): File = File(context.noBackupFilesDir, "clipboard/pending")
 
 fun bootCount(context: Context): Long =
-    Settings.Global.getInt(context.contentResolver, Settings.Global.BOOT_COUNT, -1).toLong()
+    Settings.Global.getInt(context.contentResolver, Settings.Global.BOOT_COUNT, BOOT_UNKNOWN.toInt()).toLong()
 
 fun createSensitiveClipboard(
     context: Context,

@@ -364,6 +364,8 @@ class SensitiveClipboardTest {
 
         assertEquals(ClipStep.Nothing, decide(null, 0L) { throw AssertionError("read") })
         assertEquals(ClipStep.Forget, decide(pending, 0L, boot = 4L) { throw AssertionError("read") })
+        assertEquals(ClipStep.Clear, decide(pending, 1_000L, boot = -1L, read = ours))
+        assertEquals(ClipStep.Clear, decide(PendingClip("ours", 1_000L, -1L), 1_000L, read = ours))
         assertEquals(ClipStep.Forget, decide(PendingClip("ours", 40_001L, 3L), 10_000L, read = ours))
         assertEquals(ClipStep.Arm(1_000L), decide(PendingClip("ours", 1_000L, 3L), -29_000L, read = ours))
         assertEquals(ClipStep.Arm(1_000L), decide(pending, 999L, read = ours))

@@ -4,6 +4,7 @@ import app.usesesame.android.session.IdleScheduler
 
 const val CLIPBOARD_CLEAR_MS: Long = 30_000
 const val LATE_CLEAR_LIMIT_MS: Long = 2L * 60 * 1000
+const val BOOT_UNKNOWN: Long = -1
 
 sealed interface ClipReading {
     data object Unreadable : ClipReading
@@ -46,7 +47,7 @@ object ClipClearRule {
         read: () -> ClipReading,
     ): ClipStep {
         if (pending == null) return ClipStep.Nothing
-        if (pending.boot != boot || pending.deadline > now + CLIPBOARD_CLEAR_MS) return ClipStep.Forget
+        if (bootChanged(pending.boot, boot) || pending.deadline > now + CLIPBOARD_CLEAR_MS) return ClipStep.Forget
         val expired = now >= pending.deadline
         return when (val reading = read()) {
             is ClipReading.Readable -> when {
@@ -61,6 +62,9 @@ object ClipClearRule {
             }
         }
     }
+
+    private fun bootChanged(recorded: Long, current: Long): Boolean =
+        recorded != BOOT_UNKNOWN && current != BOOT_UNKNOWN && recorded != current
 }
 
 class SensitiveClipboard(
@@ -88,7 +92,7 @@ class SensitiveClipboard(
     }
 
     fun settle() {
-        val pending = unsaved ?: store.load()
+        val pending = unsaved ?: store.load() ?: return
         when (val step = ClipClearRule.decide(pending, clock(), boot(), port::read)) {
             ClipStep.Nothing -> Unit
             ClipStep.Clear -> {
