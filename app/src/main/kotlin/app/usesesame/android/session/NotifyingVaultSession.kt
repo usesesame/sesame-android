@@ -19,6 +19,7 @@ import app.usesesame.android.vault.ItemKind
 import app.usesesame.android.vault.ItemSummary
 import app.usesesame.android.vault.LoginSummary
 import app.usesesame.android.vault.RecoveryReplacementStatus
+import app.usesesame.android.vault.RemovalSyncOutcome
 import app.usesesame.android.vault.ReleasedLogin
 import app.usesesame.android.vault.ReplaceCase
 import app.usesesame.android.vault.ReplaceOutcome
@@ -45,10 +46,8 @@ internal class NotifyingVaultSession(
 
     override fun vaultId(): String? = delegate.vaultId()
 
-    override fun deleteLocalVault(masterPassword: ByteArray) {
-        delegate.deleteLocalVault(masterPassword)
-        onWrite()
-    }
+    override fun deleteLocalVault(masterPassword: ByteArray): RemovalSyncOutcome =
+        delegate.deleteLocalVault(masterPassword).also { onWrite() }
 
     override fun setupComplete(): Boolean = delegate.setupComplete()
 

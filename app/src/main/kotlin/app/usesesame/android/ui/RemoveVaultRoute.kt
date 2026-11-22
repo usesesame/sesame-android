@@ -15,7 +15,9 @@ fun RemoveVaultRoute(
     onRemoved: () -> Unit,
 ) {
     LaunchedEffect(model.done) { if (model.done) onRemoved() }
-    BackHandler { if (model.cancel()) onClose() }
+    BackHandler {
+        if (model.stage == RemoveVaultStage.Removed) model.finish() else if (model.cancel()) onClose()
+    }
     when (model.stage) {
         RemoveVaultStage.Confirm -> PageScreen(
             header = { PageHeader(RemoveVaultCopy.TITLE, onBack = { if (model.cancel()) onClose() }) },
@@ -29,6 +31,16 @@ fun RemoveVaultRoute(
             BodyText(RemoveVaultCopy.BODY)
             Spacer(Modifier.height(Spacing.s3))
             ErrorText(model.error)
+        }
+        RemoveVaultStage.Removed -> PageScreen(
+            header = { PageHeader(RemoveVaultCopy.REMOVED_TITLE) },
+            bottom = {
+                ButtonStack {
+                    PrimaryButton(RemoveVaultCopy.DONE, model::finish, enabled = !model.busy)
+                }
+            },
+        ) {
+            BodyText(model.notice.orEmpty())
         }
         RemoveVaultStage.Password -> {
             val password = rememberPasswordInput()
@@ -65,4 +77,9 @@ object RemoveVaultCopy {
     const val REMOVE = "Remove vault"
     const val REMOVING = "Removing the vault"
     const val CANCEL = "Cancel"
+    const val REMOVED_TITLE = "Vault removed"
+    const val LEFT_SYNC = "The vault is removed from this phone, and Sesame told Sync that this phone left."
+    const val NOT_REACHED =
+        "The vault is removed from this phone. Sesame could not tell Sync that this phone left, so Sync still lists it. On another device that uses Sync, remove this phone from the device list."
+    const val DONE = "Done"
 }

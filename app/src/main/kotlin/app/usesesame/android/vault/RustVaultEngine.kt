@@ -2,6 +2,7 @@ package app.usesesame.android.vault
 
 import uniffi.sesame_mobile.InternalException
 import uniffi.sesame_mobile.MobileException
+import uniffi.sesame_mobile.SyncLeaveResult
 import uniffi.sesame_mobile.SyncService
 import uniffi.sesame_mobile.VaultSession
 import uniffi.sesame_mobile.DraftField as RustDraftField
@@ -108,9 +109,13 @@ private class RustSession(
 
     override fun vaultId(): String? = guarded { session.vaultId() }
 
-    override fun deleteLocalVault(masterPassword: ByteArray) = guarded {
+    override fun deleteLocalVault(masterPassword: ByteArray): RemovalSyncOutcome = guarded {
         try {
-            session.deleteLocalVault(masterPassword, syncService())
+            when (session.deleteLocalVault(masterPassword, syncService())) {
+                SyncLeaveResult.NOT_IN_SYNC -> RemovalSyncOutcome.NotInSync
+                SyncLeaveResult.LEFT -> RemovalSyncOutcome.Left
+                SyncLeaveResult.NOT_REACHED -> RemovalSyncOutcome.NotReached
+            }
         } finally {
             masterPassword.fill(0)
         }

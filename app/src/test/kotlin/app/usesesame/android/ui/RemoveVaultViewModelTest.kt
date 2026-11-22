@@ -5,6 +5,7 @@ import app.usesesame.android.session.NoIdleScheduler
 import app.usesesame.android.session.SessionHolder
 import app.usesesame.android.vault.FakeSession
 import app.usesesame.android.vault.FakeVaultEngine
+import app.usesesame.android.vault.RemovalSyncOutcome
 import app.usesesame.android.vault.VaultErrorKind
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -45,6 +46,18 @@ class RemoveVaultViewModelTest {
         assertTrue(sessions.isUnlocked())
         assertTrue(typed.all { it == 0.toByte() })
         assertTrue(forgotten.isEmpty())
+        assertNull(model.notice)
+    }
+
+    @Test
+    fun aWrongPasswordShowsNoSyncNoticeEvenWhenSyncWouldNotBeReached() {
+        session().removalSyncOutcome = RemovalSyncOutcome.NotReached
+        model.submit("fictional-wrong-password".toByteArray())
+        scheduler.settle()
+        assertEquals(RemoveVaultStage.Password, model.stage)
+        assertNull(model.notice)
+        assertFalse(model.done)
+        assertTrue(sessions.isUnlocked())
     }
 
     @Test
@@ -79,5 +92,64 @@ class RemoveVaultViewModelTest {
         assertFalse(sessions.isUnlocked())
         assertEquals(listOf("fictional-vault-id"), forgotten)
         assertTrue(typed.all { it == 0.toByte() })
+    }
+
+    @Test
+    fun leavingSyncTellsThePersonAndWaitsBeforeLockingTheSession() {
+        session().removalSyncOutcome = RemovalSyncOutcome.Left
+        model.submit(engine.correctPassword.copyOf())
+        scheduler.settle()
+        assertEquals(RemoveVaultStage.Removed, model.stage)
+        assertEquals(RemoveVaultCopy.LEFT_SYNC, model.notice)
+        assertFalse(model.done)
+        assertTrue(sessions.isUnlocked())
+        assertEquals(listOf("fictional-vault-id"), forgotten)
+        model.finish()
+        scheduler.settle()
+        assertTrue(model.done)
+        assertFalse(sessions.isUnlocked())
+    }
+
+    @Test
+    fun aLeaveThatDidNotReachTheServerTellsThePersonToRemoveThePhoneElsewhere() {
+        session().removalSyncOutcome = RemovalSyncOutcome.NotReached
+        model.submit(engine.correctPassword.copyOf())
+        scheduler.settle()
+        assertEquals(RemoveVaultStage.Removed, model.stage)
+        assertEquals(RemoveVaultCopy.NOT_REACHED, model.notice)
+        assertTrue(RemoveVaultCopy.NOT_REACHED.contains("remove this phone from the device list"))
+        assertFalse(model.done)
+        assertTrue(session().deletedLocally)
+        model.finish()
+        scheduler.settle()
+        assertTrue(model.done)
+        assertFalse(sessions.isUnlocked())
+    }
+
+    @Test
+    fun theSyncNoticeCannotBeCancelledAwayOrFinishedTwice() {
+        session().removalSyncOutcome = RemovalSyncOutcome.NotReached
+        model.submit(engine.correctPassword.copyOf())
+        scheduler.settle()
+        model.requestPassword()
+        model.backToConfirm()
+        assertEquals(RemoveVaultStage.Removed, model.stage)
+        model.finish()
+        model.finish()
+        scheduler.settle()
+        assertTrue(model.done)
+    }
+
+    @Test
+    fun removingAgainClearsTheEarlierNotice() {
+        session().removalSyncOutcome = RemovalSyncOutcome.NotReached
+        model.submit(engine.correctPassword.copyOf())
+        scheduler.settle()
+        model.finish()
+        scheduler.settle()
+        model.open()
+        assertNull(model.notice)
+        assertEquals(RemoveVaultStage.Confirm, model.stage)
+        assertFalse(model.done)
     }
 }

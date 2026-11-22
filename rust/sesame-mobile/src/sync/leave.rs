@@ -80,14 +80,29 @@ fn forget_local(inner: &Inner) -> bool {
     state_removed && identity_removed && journal_removed
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Departure {
+    NotJoined,
+    LocalOnly,
+    ServerKnows,
+}
+
 pub(crate) fn leave(
     inner: &Inner,
     session: &VaultSession,
     master_password: &[u8],
 ) -> Result<bool, SyncFailure> {
+    depart(inner, session, master_password).map(|(_, forgotten)| forgotten)
+}
+
+pub(crate) fn depart(
+    inner: &Inner,
+    session: &VaultSession,
+    master_password: &[u8],
+) -> Result<(Departure, bool), SyncFailure> {
     let state = match crate::sync::transfer::load_join_state(inner)? {
         Some(state) => state,
-        None => return Ok(forget_local(inner)),
+        None => return Ok((Departure::NotJoined, forget_local(inner))),
     };
     if state.pending_join.is_some() {
         return Err(SyncFailure::InvalidInput);
@@ -96,7 +111,7 @@ pub(crate) fn leave(
         Some(identity) => identity,
         None => {
             let _ = forget_local(inner);
-            return Ok(true);
+            return Ok((Departure::LocalOnly, true));
         }
     };
     if verified_vault_id(session, master_password)? != state.vault_id {
@@ -107,7 +122,7 @@ pub(crate) fn leave(
         Ok(refreshed) => refreshed,
         Err(crate::sync::transfer::RunError::Removed(_)) => {
             let _ = forget_local(inner);
-            return Ok(true);
+            return Ok((Departure::ServerKnows, true));
         }
         Err(crate::sync::transfer::RunError::Offline) => return Err(SyncFailure::Offline),
         Err(crate::sync::transfer::RunError::IdentityLost) => {
@@ -122,7 +137,7 @@ pub(crate) fn leave(
         .is_some_and(|member| member.removed_index == 0);
     if refreshed.server.device_state != "approved" || !current {
         let _ = forget_local(inner);
-        return Ok(true);
+        return Ok((Departure::ServerKnows, true));
     }
     if refreshed.server.activated_epoch != refreshed.server.vault_epoch {
         return Err(SyncFailure::ServerRefused);
@@ -155,10 +170,10 @@ pub(crate) fn leave(
         MAX_RESPONSE_BYTES as i64,
     );
     match result {
-        Ok(_) => Ok(forget_local(inner)),
+        Ok(_) => Ok((Departure::ServerKnows, forget_local(inner))),
         Err(CallProblem::Removed) => {
             let _ = forget_local(inner);
-            Ok(true)
+            Ok((Departure::ServerKnows, true))
         }
         Err(problem) => Err(failure(inner, problem)),
     }

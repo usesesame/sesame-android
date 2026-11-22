@@ -683,10 +683,12 @@ impl VaultSession {
         &self,
         master_password: Vec<u8>,
         sync: Option<Arc<crate::sync::SyncService>>,
-    ) -> Result<(), MobileError> {
+    ) -> Result<crate::sync::SyncLeaveResult, MobileError> {
         let master_password = Zeroizing::new(master_password);
         let Some(sync) = sync else {
-            return self.with_core(|core| core.delete_local_vault(&master_password));
+            return self
+                .with_core(|core| core.delete_local_vault(&master_password))
+                .map(|()| crate::sync::SyncLeaveResult::NotInSync);
         };
         self.with_core(|core| core.confirm_local_vault_removal(&master_password))?;
         let removal = crate::sync::removal::begin(sync.inner(), self, &master_password);

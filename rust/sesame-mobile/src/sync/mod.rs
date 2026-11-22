@@ -111,6 +111,13 @@ pub struct SyncInspection {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, uniffi::Enum)]
+pub enum SyncLeaveResult {
+    NotInSync,
+    Left,
+    NotReached,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, uniffi::Enum)]
 pub enum SyncConflictChoice {
     ThisDevice,
     OtherDevice,

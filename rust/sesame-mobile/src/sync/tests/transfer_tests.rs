@@ -21,7 +21,7 @@ use super::link_tests::inner;
 use crate::session::VaultSession;
 use crate::sync::files;
 use crate::sync::protector::ProtectionAdapter;
-use crate::sync::{SyncConflictChoice, SyncFailure, SyncOutcome};
+use crate::sync::{SyncConflictChoice, SyncFailure, SyncLeaveResult, SyncOutcome};
 
 const ACCEPTED_AT: &str = "2026-01-01T00:00:00Z";
 const ACCEPTED_UNIX: u64 = 1_767_225_600;
@@ -1151,10 +1151,12 @@ fn removing_the_local_vault_leaves_sync_and_deletes_every_sync_file_and_the_devi
     let run = removal_run();
     assert!(sync_files(&run.service) > 0);
 
-    run.session
+    let left = run
+        .session
         .delete_local_vault(PASSWORD.as_bytes().to_vec(), Some(Arc::clone(&run.service)))
         .expect("removed");
 
+    assert_eq!(left, SyncLeaveResult::Left);
     assert!(!run.directory.root().exists());
     assert_eq!(sync_files(&run.service), 0);
     assert!(run
@@ -1176,10 +1178,12 @@ fn removing_the_local_vault_without_a_server_still_deletes_every_sync_file() {
         .store(true, std::sync::atomic::Ordering::SeqCst);
     let requests = run.server.requests().len();
 
-    run.session
+    let left = run
+        .session
         .delete_local_vault(PASSWORD.as_bytes().to_vec(), Some(Arc::clone(&run.service)))
         .expect("removed");
 
+    assert_eq!(left, SyncLeaveResult::NotReached);
     assert!(!run.directory.root().exists());
     assert_eq!(sync_files(&run.service), 0);
     assert!(run
@@ -1285,6 +1289,77 @@ fn removal_waits_for_a_running_sync_check_to_finish_first() {
     assert!(inner(&run.service).coordinator.begin_manual().is_some());
     assert_eq!(sync_files(&run.service), 0);
     assert!(posted(&run.server, "POST", "/v1/sync/devices/remove"));
+}
+
+#[test]
+fn removal_says_the_phone_is_not_in_sync_when_it_never_joined() {
+    let run = removal_run();
+    files::remove_state(&inner(&run.service).dir).expect("state forgotten");
+    let requests = run.server.requests().len();
+
+    let left = run
+        .session
+        .delete_local_vault(PASSWORD.as_bytes().to_vec(), Some(Arc::clone(&run.service)))
+        .expect("removed");
+
+    assert_eq!(left, SyncLeaveResult::NotInSync);
+    assert!(!posted(&run.server, "POST", "/v1/sync/devices/remove"));
+    assert!(run.server.requests().len() > requests);
+    assert_eq!(sync_files(&run.service), 0);
+}
+
+#[test]
+fn removal_says_the_leave_did_not_reach_the_server_when_the_server_refuses_it() {
+    let run = removal_run();
+    run.world.lock().expect("world").overrides.push((
+        "POST",
+        "/v1/sync/devices/remove",
+        FakeReply::json(403, json!({"error":{"code":"sync_refused"}})),
+    ));
+
+    let left = run
+        .session
+        .delete_local_vault(PASSWORD.as_bytes().to_vec(), Some(Arc::clone(&run.service)))
+        .expect("removed");
+
+    assert_eq!(left, SyncLeaveResult::NotReached);
+    assert!(posted(&run.server, "POST", "/v1/sync/devices/remove"));
+    assert_eq!(run.world.lock().expect("world").device_state, "approved");
+    assert!(!run.directory.root().exists());
+    assert_eq!(sync_files(&run.service), 0);
+    assert!(run
+        .protector
+        .deleted
+        .load(std::sync::atomic::Ordering::SeqCst));
+}
+
+#[test]
+fn removal_says_the_leave_did_not_reach_the_server_when_this_phone_has_no_identity() {
+    let run = removal_run();
+    files::remove_identity(&inner(&run.service).dir).expect("identity forgotten");
+
+    let left = run
+        .session
+        .delete_local_vault(PASSWORD.as_bytes().to_vec(), Some(Arc::clone(&run.service)))
+        .expect("removed");
+
+    assert_eq!(left, SyncLeaveResult::NotReached);
+    assert!(!posted(&run.server, "POST", "/v1/sync/devices/remove"));
+    assert_eq!(sync_files(&run.service), 0);
+}
+
+#[test]
+fn a_wrong_password_returns_no_leave_result_and_sends_no_leave() {
+    let run = removal_run();
+
+    let result = run.session.delete_local_vault(
+        b"fictional-wrong-password-00".to_vec(),
+        Some(Arc::clone(&run.service)),
+    );
+
+    assert_eq!(result, Err(crate::error::MobileError::PasswordIncorrect));
+    assert!(!posted(&run.server, "POST", "/v1/sync/devices/remove"));
+    assert!(!posted(&run.server, "DELETE", "/v1/desktop/connection"));
 }
 
 fn rename(session: &Arc<VaultSession>, name: &str) {
