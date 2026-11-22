@@ -94,7 +94,7 @@ class FillActivity : ComponentActivity() {
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
-        if (hasFocus) sesame.clipboard.settle()
+        if (hasFocus) sesame.clipboard.settle(windowFocused = true)
     }
 
     override fun onPause() {

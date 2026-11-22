@@ -137,8 +137,8 @@ class SensitiveClipboardTest {
         advance(CLIPBOARD_CLEAR_MS)
         assertNull(port.text)
         assertEquals(1, port.clears)
-        assertNull(store.clip)
-        assertNull(alarm.scheduledAt)
+        assertNotNull(store.clip)
+        assertEquals(340_000L, alarm.scheduledAt)
     }
 
     @Test
@@ -185,7 +185,7 @@ class SensitiveClipboardTest {
         advance(CLIPBOARD_CLEAR_MS)
         assertNull(port.text)
         assertEquals(2, port.clears)
-        assertNull(store.clip)
+        assertNotNull(store.clip)
     }
 
     @Test
@@ -225,8 +225,8 @@ class SensitiveClipboardTest {
         clock.now += CLIPBOARD_CLEAR_MS
         afterRestart.settle()
         assertNull(port.text)
-        assertNull(store.clip)
-        assertNull(alarm.scheduledAt)
+        assertNotNull(store.clip)
+        assertEquals(345_000L, alarm.scheduledAt)
     }
 
     @Test
@@ -374,9 +374,16 @@ class SensitiveClipboardTest {
         assertEquals(ClipStep.Forget, decide(pending, 999L, read = other))
         assertEquals(ClipStep.Forget, decide(pending, 5_000L) { ClipReading.Readable("older") })
         assertEquals(ClipStep.Arm(1_000L), decide(pending, 999L, read = unreadable))
-        assertEquals(ClipStep.Clear, decide(pending, 1_000L, read = unreadable))
-        assertEquals(ClipStep.Clear, decide(pending, limit, read = unreadable))
+        assertEquals(ClipStep.BlindClear, decide(pending, 1_000L, read = unreadable))
+        assertEquals(ClipStep.BlindClear, decide(pending, limit, read = unreadable))
         assertEquals(ClipStep.Keep, decide(pending, limit + 1, read = unreadable))
+        val cleared = PendingClip("ours", 1_000L, 3L, blindCleared = true)
+        assertEquals(ClipStep.Arm(1_000L), decide(cleared, 999L, read = unreadable))
+        assertEquals(ClipStep.Arm(301_000L), decide(cleared, 1_000L, read = unreadable))
+        assertEquals(ClipStep.Arm(3_901_000L), decide(cleared, 3_601_000L, read = unreadable))
+        assertEquals(ClipStep.Forget, decide(cleared, 3_601_001L, read = unreadable))
+        assertEquals(ClipStep.Clear, decide(cleared, 5_000L, read = ours))
+        assertEquals(ClipStep.Forget, decide(cleared, 5_000L, read = other))
     }
 
     private object NoTimer : IdleScheduler {

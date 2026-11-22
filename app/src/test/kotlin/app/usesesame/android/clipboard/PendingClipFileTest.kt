@@ -31,6 +31,21 @@ class PendingClipFileTest {
     }
 
     @Test
+    fun aBlindClearMarkIsSavedAndReadBack() {
+        val marked = clip.copy(blindCleared = true)
+        assertTrue(PendingClipFile(file).save(marked))
+        assertEquals("${clip.token}\n40000\n12\n1\n", file.readText())
+        assertEquals(marked, PendingClipFile(file).load())
+    }
+
+    @Test
+    fun aRecordWrittenWithoutAMarkReadsAsNotCleared() {
+        file.parentFile?.mkdirs()
+        file.writeText("${clip.token}\n40000\n12\n")
+        assertEquals(clip, PendingClipFile(file).load())
+    }
+
+    @Test
     fun aMissingRecordReadsAsNothing() {
         assertNull(PendingClipFile(file).load())
     }
@@ -51,6 +66,10 @@ class PendingClipFileTest {
             "token\n1\n",
             "token\n1\n2",
             "token\n1\n2\nextra\n",
+            "token\n1\n2\n0\n",
+            "token\n1\n2\n2\n",
+            "token\n1\n2\n1",
+            "token\n1\n2\n1\nextra\n",
             "tok en\n1\n2\n",
             "token\nsoon\n2\n",
             "token\n1\nlater\n",

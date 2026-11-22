@@ -2,6 +2,7 @@ package app.usesesame.android.clipboard
 
 import app.usesesame.android.session.IdleScheduler
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -110,6 +111,19 @@ class ClipboardClearGuaranteeTest {
     }
 
     @Test
+    fun aBlindClearTheSystemIgnoredIsRetriedWhenSesameCanReadTheClipboard() {
+        val rig = Rig()
+        rig.port.ignoreClearWhileUnfocused = true
+        rig.clipboard.copy("fictional-secret")
+        rig.port.focused = false
+        rig.now += CLIPBOARD_CLEAR_MS
+        rig.clipboard.settle()
+        rig.port.focused = true
+        rig.clipboard.settle()
+        assertNull("The blind clear changed nothing, the record is gone, and the secret stays.", rig.port.text)
+    }
+
+    @Test
     fun aBootCountThatFailedAtCopyTimeNeverMakesSesameForgetTheCopyLater() {
         val rig = Rig()
         rig.boot = -1L
@@ -175,5 +189,89 @@ class ClipboardClearGuaranteeTest {
         rig.port.beforePut = { savedWhenPut = rig.store.clip }
         rig.clipboard.copy("fictional-secret")
         assertEquals(PendingClip("token-0", 40_000L, 7L), savedWhenPut)
+    }
+
+    @Test
+    fun aBlindClearKeepsAMarkedRecordAndArmsTheNextCheck() {
+        val rig = Rig()
+        rig.clipboard.copy("fictional-secret")
+        rig.port.focused = false
+        rig.now += CLIPBOARD_CLEAR_MS
+        rig.clipboard.settle()
+        assertNull(rig.port.text)
+        assertEquals(PendingClip("token-0", 40_000L, 7L, true), rig.store.clip)
+        assertEquals(rig.now + CLIPBOARD_RETRY_MS, rig.alarm.scheduledAt)
+    }
+
+    @Test
+    fun aWindowInFrontThatSeesAnEmptyClipboardConfirmsTheBlindClear() {
+        val rig = Rig()
+        rig.clipboard.copy("fictional-secret")
+        rig.port.focused = false
+        rig.now += CLIPBOARD_CLEAR_MS
+        rig.clipboard.settle()
+        rig.port.focused = true
+        rig.clipboard.settle(windowFocused = true)
+        assertNull(rig.store.clip)
+        assertNull(rig.alarm.scheduledAt)
+    }
+
+    @Test
+    fun anEmptyReadingWithoutAWindowInFrontConfirmsNothing() {
+        val rig = Rig()
+        rig.clipboard.copy("fictional-secret")
+        rig.port.focused = false
+        rig.now += CLIPBOARD_CLEAR_MS
+        rig.clipboard.settle()
+        rig.now += CLIPBOARD_RETRY_MS
+        rig.clipboard.settle()
+        assertEquals(PendingClip("token-0", 40_000L, 7L, true), rig.store.clip)
+        assertEquals(rig.now + CLIPBOARD_RETRY_MS, rig.alarm.scheduledAt)
+    }
+
+    @Test
+    fun aBlindClearIsNeverRepeatedForTheSameRecord() {
+        val rig = Rig()
+        rig.clipboard.copy("fictional-secret")
+        rig.port.focused = false
+        rig.now += CLIPBOARD_CLEAR_MS
+        rig.clipboard.settle()
+        rig.port.anotherAppCopies("fictional-other-app-text")
+        rig.now += CLIPBOARD_RETRY_MS
+        rig.clipboard.settle()
+        assertEquals("fictional-other-app-text", rig.port.text)
+        assertEquals(rig.now + CLIPBOARD_RETRY_MS, rig.alarm.scheduledAt)
+    }
+
+    @Test
+    fun aCopyFromAnotherAppThatSesameReadsAfterABlindClearIsLeftAloneAndEndsTheRecord() {
+        val rig = Rig()
+        rig.clipboard.copy("fictional-secret")
+        rig.port.focused = false
+        rig.now += CLIPBOARD_CLEAR_MS
+        rig.clipboard.settle()
+        rig.port.anotherAppCopies("fictional-other-app-text")
+        rig.port.focused = true
+        rig.clipboard.settle()
+        assertEquals("fictional-other-app-text", rig.port.text)
+        assertNull(rig.store.clip)
+        assertNull(rig.alarm.scheduledAt)
+    }
+
+    @Test
+    fun aMarkedRecordIsKeptUntilItsLifetimeEndsAndForgottenAfterIt() {
+        val rig = Rig()
+        rig.clipboard.copy("fictional-secret")
+        rig.port.focused = false
+        rig.now += CLIPBOARD_CLEAR_MS
+        rig.clipboard.settle()
+        rig.now = 40_000L + CLIPBOARD_RECORD_LIFETIME_MS
+        rig.clipboard.settle()
+        assertNotNull(rig.store.clip)
+        assertNotNull(rig.alarm.scheduledAt)
+        rig.now += 1
+        rig.clipboard.settle()
+        assertNull(rig.store.clip)
+        assertNull(rig.alarm.scheduledAt)
     }
 }

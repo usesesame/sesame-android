@@ -4,6 +4,8 @@ import app.usesesame.android.session.IdleScheduler
 
 const val CLIPBOARD_CLEAR_MS: Long = 30_000
 const val LATE_CLEAR_LIMIT_MS: Long = 2L * 60 * 1000
+const val CLIPBOARD_RETRY_MS: Long = 5L * 60 * 1000
+const val CLIPBOARD_RECORD_LIFETIME_MS: Long = 60L * 60 * 1000
 const val BOOT_UNKNOWN: Long = -1
 
 sealed interface ClipReading {
@@ -18,7 +20,12 @@ interface ClipboardPort {
     fun watch(onChange: () -> Unit)
 }
 
-data class PendingClip(val token: String, val deadline: Long, val boot: Long)
+data class PendingClip(
+    val token: String,
+    val deadline: Long,
+    val boot: Long,
+    val blindCleared: Boolean = false,
+)
 
 interface PendingClipStore {
     fun load(): PendingClip?
@@ -36,7 +43,8 @@ sealed interface ClipStep {
     data object Clear : ClipStep
     data object Forget : ClipStep
     data object Keep : ClipStep
-    data class Arm(val deadline: Long) : ClipStep
+    data object BlindClear : ClipStep
+    data class Arm(val at: Long) : ClipStep
 }
 
 object ClipClearRule {
@@ -57,7 +65,11 @@ object ClipClearRule {
             }
             ClipReading.Unreadable -> when {
                 !expired -> ClipStep.Arm(pending.deadline)
-                now - pending.deadline <= LATE_CLEAR_LIMIT_MS -> ClipStep.Clear
+                pending.blindCleared -> when {
+                    now - pending.deadline > CLIPBOARD_RECORD_LIFETIME_MS -> ClipStep.Forget
+                    else -> ClipStep.Arm(now + CLIPBOARD_RETRY_MS)
+                }
+                now - pending.deadline <= LATE_CLEAR_LIMIT_MS -> ClipStep.BlindClear
                 else -> ClipStep.Keep
             }
         }
@@ -97,27 +109,38 @@ class SensitiveClipboard(
         }
     }
 
-    fun settle() {
+    fun settle(windowFocused: Boolean = false) {
         val pending = unsaved ?: store.load() ?: return
-        when (val step = ClipClearRule.decide(pending, clock(), boot(), port::read)) {
+        val read = {
+            when (val reading = port.read()) {
+                ClipReading.Unreadable -> if (windowFocused) ClipReading.Readable(null) else reading
+                is ClipReading.Readable -> reading
+            }
+        }
+        when (val step = ClipClearRule.decide(pending, clock(), boot(), read)) {
             ClipStep.Nothing -> Unit
             ClipStep.Clear -> {
                 port.clear()
                 forget()
+            }
+            ClipStep.BlindClear -> {
+                port.clear()
+                remember(pending.copy(blindCleared = true))
+                arm(clock() + CLIPBOARD_RETRY_MS)
             }
             ClipStep.Forget -> forget()
             ClipStep.Keep -> {
                 scheduler.cancel()
                 alarm.cancel()
             }
-            is ClipStep.Arm -> arm(step.deadline)
+            is ClipStep.Arm -> arm(step.at)
         }
     }
 
-    private fun arm(deadline: Long) {
+    private fun arm(at: Long) {
         scheduler.cancel()
-        scheduler.postDelayed((deadline - clock()).coerceAtLeast(0)) { settle() }
-        alarm.schedule(deadline)
+        scheduler.postDelayed((at - clock()).coerceAtLeast(0)) { settle() }
+        alarm.schedule(at)
     }
 
     private fun remember(clip: PendingClip) {

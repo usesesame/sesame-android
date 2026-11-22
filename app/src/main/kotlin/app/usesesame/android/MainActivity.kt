@@ -110,7 +110,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
-        if (hasFocus) applicationContext.sesame.clipboard.settle()
+        if (hasFocus) applicationContext.sesame.clipboard.settle(windowFocused = true)
     }
 
     override fun finish() {
