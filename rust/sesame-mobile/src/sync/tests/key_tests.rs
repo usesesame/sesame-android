@@ -20,7 +20,7 @@ use super::link_tests::{inner, service};
 use crate::session::VaultSession;
 use crate::sync::files;
 use crate::sync::protector::ProtectionAdapter;
-use crate::sync::{SyncFailure, SyncOutcome};
+use crate::sync::{SyncDeviceProtector, SyncFailure, SyncOutcome, SyncService, SyncTransport};
 
 const ACCEPTED_AT: &str = "2026-01-01T00:00:00Z";
 const ACCEPTED_UNIX: u64 = 1_767_225_600;
@@ -787,6 +787,169 @@ fn a_key_change_cut_off_after_the_vault_was_rewritten_returns_the_same_kit_on_re
         .expect("sync");
     assert_eq!(status.outcome, SyncOutcome::UpToDate);
     assert_eq!(uploads(&run.server), 0);
+}
+
+fn cut_off_after_the_vault_was_rewritten() -> Interrupted {
+    let run = interrupted(Activation::AcceptAndLoseDeviceKey);
+    assert!(run
+        .prepared
+        .service
+        .sync_take_new_key(
+            Arc::clone(&run.prepared.session),
+            PASSWORD.as_bytes().to_vec(),
+        )
+        .is_err());
+    assert_eq!(session_key(&run.prepared.session), NEW_KEY);
+    run.protector
+        .invalid
+        .store(false, std::sync::atomic::Ordering::SeqCst);
+    *run.activation.lock().expect("activation") = Activation::Accept;
+    assert!(journal_pending(&run.prepared.service));
+    run
+}
+
+fn local_sync_files_remain(service: &Arc<crate::sync::SyncService>) -> bool {
+    let dir = &inner(service).dir;
+    files::connection_path(dir).is_file()
+        && files::identity_path(dir).is_file()
+        && files::state_path(dir).is_file()
+        && journal_pending(service)
+}
+
+#[test]
+fn resetting_sync_keeps_a_recovery_kit_nobody_has_seen() {
+    let run = cut_off_after_the_vault_was_rewritten();
+    let requests = run.server.requests().len();
+
+    let reset = run.prepared.service.unlink();
+
+    assert_eq!(reset, Err(SyncFailure::KeyChangeUnfinished));
+    assert!(local_sync_files_remain(&run.prepared.service));
+    assert_eq!(run.server.requests().len(), requests);
+    let finished = run
+        .prepared
+        .service
+        .sync_take_new_key(
+            Arc::clone(&run.prepared.session),
+            PASSWORD.as_bytes().to_vec(),
+        )
+        .expect("finished the key change");
+    assert_eq!(
+        kit_opens(&run.prepared.directory, &finished.recovery_kit),
+        NEW_KEY
+    );
+    assert!(!journal_pending(&run.prepared.service));
+    assert!(run.prepared.service.unlink().is_ok());
+}
+
+#[test]
+fn leaving_sync_keeps_a_recovery_kit_nobody_has_seen() {
+    let run = cut_off_after_the_vault_was_rewritten();
+    let requests = run.server.requests().len();
+
+    let left = run.prepared.service.leave(
+        Arc::clone(&run.prepared.session),
+        PASSWORD.as_bytes().to_vec(),
+    );
+
+    assert_eq!(left, Err(SyncFailure::KeyChangeUnfinished));
+    assert!(local_sync_files_remain(&run.prepared.service));
+    assert_eq!(run.server.requests().len(), requests);
+    let finished = run
+        .prepared
+        .service
+        .sync_take_new_key(
+            Arc::clone(&run.prepared.session),
+            PASSWORD.as_bytes().to_vec(),
+        )
+        .expect("finished the key change");
+    assert_eq!(
+        kit_opens(&run.prepared.directory, &finished.recovery_kit),
+        NEW_KEY
+    );
+}
+
+#[test]
+fn a_restarted_app_still_holds_the_kit_and_finishes_the_key_change() {
+    let run = cut_off_after_the_vault_was_rewritten();
+    let keys = run.prepared.world.lock().expect("world").keys.clone();
+    let restarted = SyncService::build(
+        inner(&run.prepared.service)
+            .dir
+            .to_string_lossy()
+            .into_owned(),
+        "0.1.0".to_string(),
+        super::fake::OFFICIAL_URL.to_string(),
+        keys.public_key(),
+        Arc::clone(&run.server) as Arc<dyn SyncTransport>,
+        Arc::clone(&run.protector) as Arc<dyn SyncDeviceProtector>,
+        RecordingPause::new(),
+    )
+    .expect("restarted");
+
+    assert_eq!(restarted.unlink(), Err(SyncFailure::KeyChangeUnfinished));
+    assert_eq!(
+        restarted.leave(
+            Arc::clone(&run.prepared.session),
+            PASSWORD.as_bytes().to_vec()
+        ),
+        Err(SyncFailure::KeyChangeUnfinished)
+    );
+    assert!(local_sync_files_remain(&restarted));
+    let status = restarted
+        .sync_now(Arc::clone(&run.prepared.session))
+        .expect("sync");
+    assert_eq!(status.outcome, SyncOutcome::NeedsNewKey);
+    let finished = restarted
+        .sync_take_new_key(
+            Arc::clone(&run.prepared.session),
+            PASSWORD.as_bytes().to_vec(),
+        )
+        .expect("finished the key change");
+    assert_eq!(
+        kit_opens(&run.prepared.directory, &finished.recovery_kit),
+        NEW_KEY
+    );
+    assert!(!journal_pending(&restarted));
+}
+
+#[test]
+fn a_kit_that_can_no_longer_be_read_is_not_held_back() {
+    let run = interrupted(Activation::AcceptAndLoseDeviceKey);
+    assert!(run
+        .prepared
+        .service
+        .sync_take_new_key(
+            Arc::clone(&run.prepared.session),
+            PASSWORD.as_bytes().to_vec(),
+        )
+        .is_err());
+    assert!(journal_pending(&run.prepared.service));
+
+    assert_eq!(
+        crate::sync::key::refuse_while_kit_unseen(inner(&run.prepared.service)),
+        Ok(())
+    );
+}
+
+#[test]
+fn a_key_change_still_waiting_for_the_server_keeps_its_kit_too() {
+    let run = interrupted(Activation::Busy);
+    assert!(run
+        .prepared
+        .service
+        .sync_take_new_key(
+            Arc::clone(&run.prepared.session),
+            PASSWORD.as_bytes().to_vec(),
+        )
+        .is_err());
+    assert!(journal_pending(&run.prepared.service));
+    assert_ne!(session_key(&run.prepared.session), NEW_KEY);
+
+    assert_eq!(
+        run.prepared.service.unlink(),
+        Err(SyncFailure::KeyChangeUnfinished)
+    );
 }
 
 #[test]

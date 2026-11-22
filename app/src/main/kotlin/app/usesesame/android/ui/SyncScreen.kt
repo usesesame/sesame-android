@@ -375,7 +375,12 @@ private fun SyncConflict(stage: SyncStage.Conflict, actions: SyncActions) {
 @Composable
 private fun SyncNeedsNewKey(stage: SyncStage.NeedsNewKey, actions: SyncActions, password: PasswordInput) {
     PageScreen(
-        header = { PageHeader(SyncCopy.KEY_TITLE, onBack = if (stage.working) null else actions.onBack) },
+        header = {
+            PageHeader(
+                if (stage.unfinished) SyncCopy.KEY_UNFINISHED_TITLE else SyncCopy.KEY_TITLE,
+                onBack = if (stage.working) null else actions.onBack,
+            )
+        },
         bottom = {
             ButtonStack {
                 PrimaryButton(
@@ -386,7 +391,7 @@ private fun SyncNeedsNewKey(stage: SyncStage.NeedsNewKey, actions: SyncActions, 
             }
         },
     ) {
-        BodyText(SyncCopy.KEY_BODY)
+        BodyText(if (stage.unfinished) SyncCopy.KEY_UNFINISHED_BODY else SyncCopy.KEY_BODY)
         Spacer(Modifier.height(Spacing.s4))
         PasswordField(
             input = password,

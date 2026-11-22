@@ -64,6 +64,22 @@ class SyncCopyTest {
     }
 
     @Test
+    fun anUnfinishedKeyChangeSaysTheKitWasKeptAndHowToSeeIt() {
+        assertEquals(
+            SyncErrorKind.KeyChangeUnfinished,
+            uniffi.sesame_mobile.SyncFailure.KeyChangeUnfinished().toSyncErrorKind(),
+        )
+        assertEquals(
+            SyncCopy.KEY_UNFINISHED_BODY,
+            SyncCopy.errorMessage(uniffi.sesame_mobile.SyncFailure.KeyChangeUnfinished()),
+        )
+        assertTrue(SyncCopy.KEY_UNFINISHED_BODY.contains("kept the kit"))
+        assertTrue(SyncCopy.KEY_UNFINISHED_BODY.contains("master password"))
+        plain(SyncCopy.KEY_UNFINISHED_BODY)
+        withoutForbiddenPunctuation(SyncCopy.KEY_UNFINISHED_TITLE)
+    }
+
+    @Test
     fun aPausedPhoneSaysNothingWasSentAndHowToSyncAgain() {
         assertEquals(SyncCopy.RESET_SYNC, SyncCopy.problemAction(SyncProblemKind.OtherVault))
         assertTrue(SyncCopy.OTHER_VAULT_BODY.contains("sent nothing"))

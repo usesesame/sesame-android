@@ -23,6 +23,7 @@ enum class SyncErrorKind {
     LinkEnded,
     LinkNotSaved,
     OtherVault,
+    KeyChangeUnfinished,
 }
 
 class SyncException(
@@ -135,6 +136,7 @@ fun Throwable.toSyncErrorKind(): SyncErrorKind = when (this) {
     is uniffi.sesame_mobile.SyncFailure.LinkEnded -> SyncErrorKind.LinkEnded
     is uniffi.sesame_mobile.SyncFailure.LinkNotSaved -> SyncErrorKind.LinkNotSaved
     is uniffi.sesame_mobile.SyncFailure.OtherVault -> SyncErrorKind.OtherVault
+    is uniffi.sesame_mobile.SyncFailure.KeyChangeUnfinished -> SyncErrorKind.KeyChangeUnfinished
     is app.usesesame.android.vault.VaultException ->
         if (kind == app.usesesame.android.vault.VaultErrorKind.Locked) {
             SyncErrorKind.Locked

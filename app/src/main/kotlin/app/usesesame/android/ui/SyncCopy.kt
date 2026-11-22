@@ -118,6 +118,9 @@ object SyncCopy {
     const val KEY_TITLE = "A device was removed"
     const val KEY_BODY =
         "Another device was removed from the synced vault, so the vault has a new key. Enter the master password to take the new key on this phone."
+    const val KEY_UNFINISHED_TITLE = "Finish the key change"
+    const val KEY_UNFINISHED_BODY =
+        "A change of the vault key on this phone was not finished, and the new recovery kit has not been shown yet. Sesame kept the kit. Enter the master password to finish the change and see the kit."
     const val TAKE_KEY = "Take the new key"
     const val TAKING_KEY = "Taking the new key"
     const val NEW_KEY_NOTICE = "The new key is active on this phone."
@@ -290,6 +293,7 @@ object SyncCopy {
         SyncErrorKind.LinkEnded -> LINK_ENDED_BODY
         SyncErrorKind.LinkNotSaved -> LINK_NOT_SAVED
         SyncErrorKind.OtherVault -> OTHER_VAULT_BODY
+        SyncErrorKind.KeyChangeUnfinished -> KEY_UNFINISHED_BODY
     }
 
     fun joinError(error: Throwable): String =

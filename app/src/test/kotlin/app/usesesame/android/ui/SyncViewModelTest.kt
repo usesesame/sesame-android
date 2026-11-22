@@ -469,6 +469,50 @@ class SyncViewModelTest {
     }
 
     @Test
+    fun resettingSyncWithAnUnshownKitLeadsToFinishingTheKeyChange() {
+        openedJoined()
+        model.requestUnlink()
+        gateway.failure = uniffi.sesame_mobile.SyncFailure.KeyChangeUnfinished()
+        model.unlink()
+        settle()
+        val stage = model.stage as SyncStage.NeedsNewKey
+        assertTrue(stage.unfinished)
+        assertEquals(1, gateway.unlinkCalls)
+
+        gateway.failure = null
+        val password = "fictional-otter-meadow-42".toByteArray()
+        model.takeNewKey(password)
+        settle()
+        val kit = model.stage as SyncStage.ShowKit
+        assertEquals("HJKLM-NPQRS-TUVWX-YZ234-56789", String(kit.kit, Charsets.UTF_8))
+    }
+
+    @Test
+    fun leavingSyncWithAnUnshownKitLeadsToFinishingTheKeyChange() {
+        openedJoined()
+        model.requestLeave()
+        gateway.leaveFailure = uniffi.sesame_mobile.SyncFailure.KeyChangeUnfinished()
+        model.leave("fictional-otter-meadow-42".toByteArray())
+        settle()
+        val stage = model.stage as SyncStage.NeedsNewKey
+        assertTrue(stage.unfinished)
+        assertEquals(1, gateway.leaveCalls)
+    }
+
+    @Test
+    fun anUnfinishedKeyChangeIsOfferedAgainWhenSyncIsOpenedLater() {
+        openedJoined()
+        model.requestUnlink()
+        gateway.failure = uniffi.sesame_mobile.SyncFailure.KeyChangeUnfinished()
+        model.unlink()
+        settle()
+        model.leave()
+        gateway.failure = null
+        open()
+        assertTrue(model.stage is SyncStage.NeedsNewKey)
+    }
+
+    @Test
     fun aDroppedLoadIsRestartedWhenSettingsIsShown() {
         unlock()
         joinedLocal()

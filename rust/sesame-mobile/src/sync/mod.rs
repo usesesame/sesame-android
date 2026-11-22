@@ -33,6 +33,7 @@ const SERVICE_RESPONSE_LIMIT: i64 = 64 * 1024;
 pub(crate) const SYNC_TOO_LARGE_MESSAGE: &str =
     "This vault is too large to sync. Remove large attachments to make it smaller, then try again.";
 pub(crate) const SYNC_LINK_ENDED_MESSAGE: &str = "This phone is no longer linked to your Sesame account. Link it again in Sync with a new one-time code.";
+const SYNC_KEY_CHANGE_UNFINISHED_MESSAGE: &str = "A vault key change on this phone is not finished, and its new recovery kit has not been shown yet. Sesame kept the kit. Finish the key change to see it.";
 pub(crate) const SYNC_OTHER_VAULT_MESSAGE: &str = "The vault on this phone is not the vault this phone joined in Sync, so Sesame stopped syncing and sent nothing. Remove Sync on this phone and join again to sync this vault.";
 pub(crate) const SYNC_LINK_NOT_SAVED_MESSAGE: &str = "The server accepted the one-time code, but Sesame could not save the link on this phone, so nothing was kept. Get a new code and link again.";
 
@@ -187,6 +188,7 @@ pub enum SyncFailure {
     LinkEnded,
     LinkNotSaved,
     OtherVault,
+    KeyChangeUnfinished,
 }
 
 impl SyncFailure {
@@ -231,6 +233,7 @@ impl fmt::Display for SyncFailure {
             Self::LinkEnded => SYNC_LINK_ENDED_MESSAGE,
             Self::LinkNotSaved => SYNC_LINK_NOT_SAVED_MESSAGE,
             Self::OtherVault => SYNC_OTHER_VAULT_MESSAGE,
+            Self::KeyChangeUnfinished => SYNC_KEY_CHANGE_UNFINISHED_MESSAGE,
         })
     }
 }
@@ -589,6 +592,7 @@ impl SyncService {
     }
 
     pub fn unlink(&self) -> Result<bool, SyncFailure> {
+        key::refuse_while_kit_unseen(&self.inner)?;
         link::unlink(&self.inner)
     }
 
@@ -664,6 +668,7 @@ impl SyncService {
         session: Arc<VaultSession>,
         master_password: Vec<u8>,
     ) -> Result<bool, SyncFailure> {
+        key::refuse_while_kit_unseen(&self.inner)?;
         leave::leave(&self.inner, &session, &master_password)
     }
 }

@@ -80,6 +80,7 @@ sealed interface SyncStage {
     data class NeedsNewKey(
         val working: Boolean = false,
         val passwordError: String? = null,
+        val unfinished: Boolean = false,
     ) : SyncStage
 
     data class ShowKit(
@@ -516,7 +517,9 @@ class SyncViewModel(
                 onSuccess = { reload(SyncCopy.LEFT) },
                 onFailure = {
                     val problem = problemOrNull(it)
-                    if (problem != null) {
+                    if (it.toSyncErrorKind() == SyncErrorKind.KeyChangeUnfinished) {
+                        stage = SyncStage.NeedsNewKey(unfinished = true)
+                    } else if (problem != null) {
                         stage = problem
                     } else {
                         val shown = stage as? SyncStage.Leave ?: return@leave
@@ -549,7 +552,11 @@ class SyncViewModel(
                 onSuccess = { reload(SyncCopy.UNLINKED) },
                 onFailure = {
                     val shown = stage as? SyncStage.Unlink ?: return@unlink
-                    stage = shown.copy(working = false, error = SyncCopy.errorMessage(it))
+                    stage = if (it.toSyncErrorKind() == SyncErrorKind.KeyChangeUnfinished) {
+                        SyncStage.NeedsNewKey(unfinished = true)
+                    } else {
+                        shown.copy(working = false, error = SyncCopy.errorMessage(it))
+                    }
                 },
             )
         }

@@ -290,6 +290,8 @@ class SyncController(
                     }
                 } else if (delivered.exceptionOrNull()?.toSyncErrorKind() == SyncErrorKind.IdentityLost) {
                     synchronized(monitor) { blocker = SyncBlocker.IdentityLost }
+                } else if (delivered.exceptionOrNull()?.toSyncErrorKind() == SyncErrorKind.KeyChangeUnfinished) {
+                    synchronized(monitor) { blocker = SyncBlocker.NeedsNewKey }
                 }
                 onDone(delivered)
             }
@@ -324,6 +326,8 @@ class SyncController(
                         blocker = SyncBlocker.None
                         lastRun = null
                     }
+                } else if (delivered.exceptionOrNull()?.toSyncErrorKind() == SyncErrorKind.KeyChangeUnfinished) {
+                    synchronized(monitor) { blocker = SyncBlocker.NeedsNewKey }
                 }
                 onDone(delivered)
             }

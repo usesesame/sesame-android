@@ -83,6 +83,25 @@ fn pending_adoption(
     Ok(usable)
 }
 
+pub(crate) fn refuse_while_kit_unseen(inner: &Inner) -> Result<(), SyncFailure> {
+    let path = journal_path(&inner.dir);
+    if !sesame_sync::rekey_journal::is_pending(&path) {
+        return Ok(());
+    }
+    match require_key(&inner.dir, &inner.protector, KeyUse::Read) {
+        Ok(()) => {}
+        Err(SyncFailure::IdentityLost) => return Ok(()),
+        Err(other) => return Err(other),
+    }
+    let adapter = ProtectionAdapter::new(Arc::clone(&inner.protector));
+    match Journal::load_with(&path, &adapter) {
+        Ok(journal) if journal.purpose == Purpose::Adoption && journal.recovery_kit().is_some() => {
+            Err(SyncFailure::KeyChangeUnfinished)
+        }
+        _ => Ok(()),
+    }
+}
+
 fn save_journal(inner: &Inner, journal: &Journal) -> Result<(), SyncFailure> {
     require_key(&inner.dir, &inner.protector, KeyUse::Write)?;
     let adapter = ProtectionAdapter::new(Arc::clone(&inner.protector));
