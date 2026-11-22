@@ -4,6 +4,7 @@ use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use base64::Engine;
 use serde_json::json;
 use sesame_core::crypto::{encrypt_bytes, serialize_payload};
+use sesame_core::loader::{Credential, VaultLoader};
 use sesame_core::types::VaultPayload;
 use sesame_sync::devicelist::{DeviceList, DeviceListEntry};
 use sesame_sync::engine::{
@@ -395,6 +396,10 @@ fn the_newcomer_joins_with_the_right_code_and_adopts_the_synced_vault() {
     .expect("state");
     assert!(state.pending_join.is_none());
     assert_eq!(state.activated_epoch, 1);
+    let check = crate::sync::key_check::load(inner(&service)).expect("key check");
+    assert!(session
+        .with_core(|core| Ok(check.describes_vault(&state.vault_id, 1, core.vault_ref()?)))
+        .expect("vault"));
     assert!(conflict_copies(&service).is_empty());
     assert_eq!(join_copies(&session).len(), 1);
     assert!(status
@@ -690,6 +695,71 @@ fn joining_with_an_empty_phone_vault_still_keeps_a_copy() {
         .sync_list_conflict_backups(Arc::clone(&session))
         .expect("conflict backups")
         .is_empty());
+}
+
+#[test]
+fn the_copy_kept_by_a_join_of_the_same_vault_restores_under_the_joined_key() {
+    let world = JoinWorld::new();
+    let code = world.lock().expect("world").code.clone();
+    let (service, _server, _pause) = joined_service(&world);
+    service
+        .link_official("a".repeat(32), "Android phone".to_string())
+        .expect("linked");
+    let (session, directory) = local_session();
+    session
+        .with_core(|core| {
+            let mut changed = core.open_payload()?.clone();
+            changed.vault_id = Some(VAULT_ID.to_string());
+            changed.vault_name = "Fictional phone copy under an older key".to_string();
+            core.commit(changed)
+        })
+        .expect("same vault id");
+    service
+        .join_with_code(
+            Arc::clone(&session),
+            code,
+            "Android phone".to_string(),
+            PASSWORD.as_bytes().to_vec(),
+            None,
+        )
+        .expect("joined");
+    let copies = join_copies(&session);
+    assert_eq!(copies.len(), 1);
+    let inspection = session
+        .inspect_safety_copy(copies[0].name.clone(), PASSWORD.as_bytes().to_vec())
+        .expect("the master password opens the copy");
+    assert_eq!(
+        inspection.vault_name,
+        "Fictional phone copy under an older key"
+    );
+    session
+        .replace_from_backup(inspection.token, inspection.case)
+        .expect("restored");
+    let restored = VaultLoader::load(
+        &std::fs::read(directory.path("vault.sesame")).expect("vault"),
+        Credential::MasterPassword(PASSWORD),
+    )
+    .expect("opens with the master password");
+    assert_eq!(*restored.key, world.lock().expect("world").vault_key);
+    assert_eq!(
+        restored.payload.vault_name,
+        "Fictional phone copy under an older key"
+    );
+    let reopened = VaultSession::unlock_with_sync(
+        directory
+            .path("vault.sesame")
+            .to_string_lossy()
+            .into_owned(),
+        PASSWORD.as_bytes().to_vec(),
+        Arc::clone(&service),
+    )
+    .expect("unlocked with Sync");
+    assert!(reopened
+        .with_core(|core| Ok(crate::sync::transfer::seals_with_current_key(
+            inner(&service),
+            core.vault_ref()?
+        )))
+        .expect("checked"));
 }
 
 #[test]

@@ -14,7 +14,8 @@ use crate::sync::link::connect;
 use crate::sync::protector::load_identity;
 use crate::sync::transfer::{
     decrypt_remote_payload, fetch_remote, load_state, mobile_error, refresh, require_active,
-    run_failure, save_state, session_failure, upload, Remote, RunError,
+    require_joined_vault, run_failure, save_state, session_failure, upload, JoinedVault, Remote,
+    RunError,
 };
 use crate::sync::{
     Inner, SyncConflictBackup, SyncConflictChoice, SyncConflictDetails, SyncConflictResolution,
@@ -181,6 +182,8 @@ pub(crate) fn resolve_conflict(
     let client = connect(inner)?;
     let refreshed = refresh(&client, &state).map_err(run_failure)?;
     require_active(inner, &refreshed, &state).map_err(run_failure)?;
+    let joined = JoinedVault::load(inner, &state);
+    require_joined_vault(session, &joined).map_err(run_failure)?;
     let remote = fetch_remote(&client, &refreshed).map_err(run_failure)?;
     let expected_epoch = session_epoch(session)?;
     let written = write_backups(inner, session, &state, &remote).map_err(run_failure)?;
@@ -219,7 +222,7 @@ pub(crate) fn resolve_conflict(
         SyncConflictChoice::OtherDevice => {
             let digest = crate::sync::transfer::apply_remote(
                 session,
-                &state.vault_id,
+                &joined,
                 expected_epoch,
                 written.remote_payload,
             )

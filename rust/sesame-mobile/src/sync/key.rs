@@ -292,6 +292,12 @@ pub(crate) fn take_new_key(
             .map_err(|problem| inner.refused_to_failure(problem))?;
     }
     install_journal_key(inner, session, &journal, secret, expected_epoch)?;
+    crate::sync::key_check::record(
+        inner,
+        &journal.vault_id,
+        journal.epoch_after,
+        &Zeroizing::new(journal.key()),
+    )?;
     state.entries = refreshed.update.entries.clone();
     state.activated_epoch = journal.epoch_after;
     if let [_, Some(digest)] = journal.adoption_digests() {

@@ -160,6 +160,9 @@ object SyncCopy {
     const val OTHER_VAULT_TITLE = "Sync paused on this phone"
     const val OTHER_VAULT_BODY =
         "The vault on this phone is not the vault this phone joined in Sync, so Sesame stopped syncing and sent nothing. The vault on this phone stays as it is. Remove Sync and join again to sync this vault, or restore the synced vault from Backups and unlock again."
+    const val OTHER_KEY_TITLE = "Sync paused on this phone"
+    const val OTHER_KEY_BODY =
+        "The vault on this phone is not sealed with the Sync key the other devices use, so Sesame stopped syncing and sent nothing. The vault on this phone stays as it is. Remove Sync and start again, then join with a new code. Sesame keeps this phone's vault under Safety copies in Backups when you join, and restoring it from there brings its items back under the current key."
     const val INTERNAL_TITLE = "Sync stopped"
     const val INTERNAL_BODY = "Sesame could not finish the Sync action, so try again."
     const val TRY_AGAIN = "Try again"
@@ -243,6 +246,7 @@ object SyncCopy {
         SyncProblemKind.TooLarge -> TOO_LARGE_TITLE
         SyncProblemKind.LinkEnded -> LINK_ENDED_TITLE
         SyncProblemKind.OtherVault -> OTHER_VAULT_TITLE
+        SyncProblemKind.OtherKey -> OTHER_KEY_TITLE
     }
 
     fun problemBody(kind: SyncProblemKind): String = when (kind) {
@@ -257,6 +261,7 @@ object SyncCopy {
         SyncProblemKind.TooLarge -> TOO_LARGE_BODY
         SyncProblemKind.LinkEnded -> LINK_ENDED_BODY
         SyncProblemKind.OtherVault -> OTHER_VAULT_BODY
+        SyncProblemKind.OtherKey -> OTHER_KEY_BODY
     }
 
     fun retryIn(seconds: ULong?): String? = when {
@@ -267,7 +272,11 @@ object SyncCopy {
     }
 
     fun problemAction(kind: SyncProblemKind): String = when (kind) {
-        SyncProblemKind.IdentityLost, SyncProblemKind.Removed, SyncProblemKind.OtherVault -> RESET_SYNC
+        SyncProblemKind.IdentityLost,
+        SyncProblemKind.Removed,
+        SyncProblemKind.OtherVault,
+        SyncProblemKind.OtherKey,
+        -> RESET_SYNC
         else -> TRY_AGAIN
     }
 
@@ -294,6 +303,7 @@ object SyncCopy {
         SyncErrorKind.LinkNotSaved -> LINK_NOT_SAVED
         SyncErrorKind.OtherVault -> OTHER_VAULT_BODY
         SyncErrorKind.KeyChangeUnfinished -> KEY_UNFINISHED_BODY
+        SyncErrorKind.OtherKey -> OTHER_KEY_BODY
     }
 
     fun joinError(error: Throwable): String =

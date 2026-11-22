@@ -8,7 +8,7 @@ use sesame_core::{UnlockedVault, UpgradeDigests};
 use sesame_sync::state::{digest_describes, SyncState};
 
 use crate::sync::protector::ProtectionAdapter;
-use crate::sync::transfer::{save_state, RunError};
+use crate::sync::transfer::{save_state, JoinedVault, RunError, VaultFit};
 use crate::sync::Inner;
 
 pub(crate) fn upgrade_path(dir: &Path) -> PathBuf {
@@ -93,14 +93,15 @@ pub(crate) fn vault_has_local_changes(
 pub(crate) fn settle(
     inner: &Inner,
     state: &SyncState,
+    joined: &JoinedVault,
     vault: &mut UnlockedVault,
 ) -> Result<Option<SyncState>, RunError> {
     if vault.format_upgrade_pending() {
         return Ok(None);
     }
-    let joined = crate::sync::transfer::is_joined_vault(&state.vault_id, vault)
+    let fit = crate::sync::transfer::is_joined_vault(joined, vault)
         .map_err(|_| RunError::Storage("Sesame could not read the vault for Sync.".to_string()))?;
-    if !joined {
+    if fit != VaultFit::Joined {
         return Ok(None);
     }
     let adopted = match digest_to_adopt(state, vault)
@@ -132,5 +133,6 @@ pub(crate) fn settle_after_unlock(inner: &Inner, vault: &mut UnlockedVault) {
     if state.pending_join.is_some() {
         return;
     }
-    let _ = settle(inner, &state, vault);
+    let joined = JoinedVault::load(inner, &state);
+    let _ = settle(inner, &state, &joined, vault);
 }

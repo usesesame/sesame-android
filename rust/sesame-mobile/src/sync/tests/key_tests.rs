@@ -257,6 +257,8 @@ fn install_state(service: &Arc<crate::sync::SyncService>, world: &KeyWorld, dige
         &adapter,
     )
     .expect("state");
+    crate::sync::key_check::record(inner(service), &world.vault_id, 1, &world.old_key)
+        .expect("key check");
 }
 
 fn key_service(
@@ -965,4 +967,273 @@ fn a_wrong_master_password_saves_no_key_change() {
         .is_err());
     assert!(!journal_pending(&prepared.service));
     assert_eq!(vault_folder(&prepared.directory), before);
+}
+
+fn restarted(
+    service: &Arc<crate::sync::SyncService>,
+    server: &Arc<FakeServer>,
+    protector: &Arc<FakeProtector>,
+    world: &Arc<Mutex<KeyWorld>>,
+) -> Arc<crate::sync::SyncService> {
+    let keys = world.lock().expect("world").keys.clone();
+    crate::sync::SyncService::build(
+        inner(service).dir.to_string_lossy().into_owned(),
+        "0.1.0".to_string(),
+        super::fake::OFFICIAL_URL.to_string(),
+        keys.public_key(),
+        Arc::clone(server) as Arc<dyn crate::sync::SyncTransport>,
+        Arc::clone(protector) as Arc<dyn crate::sync::SyncDeviceProtector>,
+        RecordingPause::new(),
+    )
+    .expect("service after a restart")
+}
+
+fn reopen(
+    directory: &crate::test_support::TestDir,
+    service: &Arc<crate::sync::SyncService>,
+) -> Arc<VaultSession> {
+    VaultSession::unlock_with_sync(
+        directory
+            .path("vault.sesame")
+            .to_string_lossy()
+            .into_owned(),
+        PASSWORD.as_bytes().to_vec(),
+        Arc::clone(service),
+    )
+    .expect("unlocked with Sync")
+}
+
+fn rename(session: &Arc<VaultSession>, name: &str) {
+    session
+        .with_core(|core| {
+            let mut changed = core.open_payload()?.clone();
+            changed.vault_name = name.to_string();
+            core.commit(changed)
+        })
+        .expect("edit");
+}
+
+fn keep_copy(directory: &crate::test_support::TestDir) -> String {
+    let backups = directory.path("backups");
+    std::fs::create_dir_all(&backups).expect("backups");
+    let name = "sesame-before-restore-1700000000-fictional.sesame".to_string();
+    std::fs::copy(directory.path("vault.sesame"), backups.join(&name)).expect("copy");
+    name
+}
+
+fn file_key(path: &std::path::Path) -> [u8; 32] {
+    let opened = VaultLoader::load(
+        &std::fs::read(path).expect("vault"),
+        Credential::MasterPassword(PASSWORD),
+    )
+    .expect("opens with the master password");
+    let mut key = [0u8; 32];
+    key.copy_from_slice(&*opened.key);
+    key
+}
+
+fn snapshots_sealed_with(server: &Arc<FakeServer>, after: usize, key: &[u8; 32]) -> Vec<bool> {
+    server.requests()[after..]
+        .iter()
+        .filter(|request| request.method == "POST" && request.endpoint() == "/v1/sync/snapshots")
+        .map(|request| {
+            let body: serde_json::Value = serde_json::from_slice(&request.body).expect("body");
+            let header: Header = serde_json::from_value(body["header"].clone()).expect("header");
+            let blob = sesame_core::types::CipherBlob {
+                nonce: header.nonce.clone(),
+                ciphertext: body["ciphertext"].as_str().expect("ciphertext").to_string(),
+            };
+            VaultLoader::open_snapshot(header.version, key, &blob, &header.aad()).is_ok()
+        })
+        .collect()
+}
+
+struct KeyChanged {
+    world: Arc<Mutex<KeyWorld>>,
+    service: Arc<crate::sync::SyncService>,
+    server: Arc<FakeServer>,
+    protector: Arc<FakeProtector>,
+    session: Arc<VaultSession>,
+    directory: crate::test_support::TestDir,
+    copy: String,
+    before_change: Vec<u8>,
+}
+
+fn key_changed_with_a_copy_from_before(attach_sync: bool) -> KeyChanged {
+    let world = KeyWorld::new();
+    let (service, server, protector) = key_service(&world);
+    service
+        .link_official("a".repeat(32), "Android phone".to_string())
+        .expect("linked");
+    let (unlocked, directory) = local_session();
+    install_state(
+        &service,
+        &world.lock().expect("world"),
+        local_digest(&unlocked),
+    );
+    let session = if attach_sync {
+        unlocked.lock();
+        reopen(&directory, &service)
+    } else {
+        unlocked
+    };
+    rename(&session, "Fictional vault before the key change");
+    let copy = keep_copy(&directory);
+    let before_change = std::fs::read(directory.path("vault.sesame")).expect("vault");
+    service
+        .sync_take_new_key(Arc::clone(&session), PASSWORD.as_bytes().to_vec())
+        .expect("key taken");
+    assert_eq!(session_key(&session), NEW_KEY);
+    rename(&session, "Fictional vault after the key change");
+    KeyChanged {
+        world,
+        service,
+        server,
+        protector,
+        session,
+        directory,
+        copy,
+        before_change,
+    }
+}
+
+fn restore_copy(run: &KeyChanged) -> crate::backups::ReplaceOutcome {
+    let inspection = run
+        .session
+        .inspect_safety_copy(run.copy.clone(), PASSWORD.as_bytes().to_vec())
+        .expect("inspected");
+    assert_eq!(
+        inspection.case,
+        crate::backups::ReplaceCase::SameVaultChangedOnPhone
+    );
+    run.session
+        .replace_from_backup(inspection.token, inspection.case)
+        .expect("replaced")
+}
+
+#[test]
+fn restoring_a_copy_from_before_the_key_change_reseals_it_under_the_new_key() {
+    let run = key_changed_with_a_copy_from_before(true);
+
+    let outcome = restore_copy(&run);
+
+    assert_eq!(file_key(&run.directory.path("vault.sesame")), NEW_KEY);
+    let restored = reopen(&run.directory, &run.service);
+    assert_eq!(
+        restored.vault_name().expect("name"),
+        "Fictional vault before the key change"
+    );
+    let safety = run.directory.path("backups").join(&outcome.safety_copy);
+    assert_eq!(file_key(&safety), NEW_KEY);
+    let kept = VaultLoader::load(
+        &std::fs::read(&safety).expect("safety copy"),
+        Credential::MasterPassword(PASSWORD),
+    )
+    .expect("safety copy opens");
+    assert_eq!(
+        kept.payload.vault_name,
+        "Fictional vault after the key change"
+    );
+}
+
+#[test]
+fn a_resealed_copy_is_uploaded_under_the_new_key_after_a_restart() {
+    let run = key_changed_with_a_copy_from_before(true);
+    restore_copy(&run);
+    let service = restarted(&run.service, &run.server, &run.protector, &run.world);
+    let session = reopen(&run.directory, &service);
+    rename(&session, "Fictional edit after restoring");
+    let before = run.server.requests().len();
+
+    let _ = service.sync_now(Arc::clone(&session));
+
+    assert_eq!(
+        snapshots_sealed_with(&run.server, before, &NEW_KEY),
+        vec![true]
+    );
+    let old_key = run.world.lock().expect("world").old_key;
+    assert_eq!(
+        snapshots_sealed_with(&run.server, before, &old_key),
+        vec![false]
+    );
+}
+
+#[test]
+fn a_copy_from_before_the_key_change_restored_without_sync_pauses_sync_after_a_restart() {
+    let run = key_changed_with_a_copy_from_before(false);
+    restore_copy(&run);
+    let old_key = run.world.lock().expect("world").old_key;
+    assert_eq!(file_key(&run.directory.path("vault.sesame")), old_key);
+    let state_before = state_of(&run.service);
+    let service = restarted(&run.service, &run.server, &run.protector, &run.world);
+    let session = reopen(&run.directory, &service);
+    rename(&session, "Fictional edit after restoring");
+    let before = run.server.requests().len();
+
+    let status = service.sync_now(Arc::clone(&session)).expect("sync");
+
+    assert_eq!(status.outcome, SyncOutcome::OtherKey);
+    assert_eq!(
+        status.alarm.as_deref(),
+        Some(crate::sync::SYNC_OTHER_KEY_MESSAGE)
+    );
+    assert!(snapshots_sealed_with(&run.server, before, &old_key).is_empty());
+    assert!(!run.server.requests()[before..]
+        .iter()
+        .any(|request| request.endpoint().starts_with("/v1/sync/")));
+    assert_eq!(state_of(&service), state_before);
+}
+
+#[test]
+fn a_previous_vault_file_from_before_the_key_change_put_back_pauses_sync() {
+    let run = key_changed_with_a_copy_from_before(true);
+    let previous = run.directory.path("vault.sesame.prev");
+    assert_eq!(file_key(&previous), NEW_KEY);
+    std::fs::write(&previous, &run.before_change).expect("older previous file");
+    run.session.lock();
+    std::fs::copy(&previous, run.directory.path("vault.sesame")).expect("put back");
+    let service = restarted(&run.service, &run.server, &run.protector, &run.world);
+    let session = reopen(&run.directory, &service);
+    rename(&session, "Fictional edit after putting the old file back");
+    let before = run.server.requests().len();
+
+    let status = service.sync_now(Arc::clone(&session)).expect("sync");
+
+    assert_eq!(status.outcome, SyncOutcome::OtherKey);
+    let old_key = run.world.lock().expect("world").old_key;
+    assert!(snapshots_sealed_with(&run.server, before, &old_key).is_empty());
+}
+
+#[test]
+fn a_conflict_copy_restored_after_the_key_change_is_uploaded_under_the_new_key() {
+    let world = KeyWorld::new();
+    let (service, server, _protector) = key_service(&world);
+    service
+        .link_official("a".repeat(32), "Android phone".to_string())
+        .expect("linked");
+    let (session, _directory) = local_session();
+    install_state(
+        &service,
+        &world.lock().expect("world"),
+        local_digest(&session),
+    );
+    conflict_copy(&service, &session, "Fictional conflict copy");
+    service
+        .sync_take_new_key(Arc::clone(&session), PASSWORD.as_bytes().to_vec())
+        .expect("key taken");
+    let listed = service
+        .sync_list_conflict_backups(Arc::clone(&session))
+        .expect("backups");
+    service
+        .sync_restore_conflict_backup(Arc::clone(&session), listed[0].name.clone())
+        .expect("restored");
+    let before = server.requests().len();
+
+    let _ = service.sync_now(Arc::clone(&session));
+
+    assert_eq!(
+        session.vault_name().expect("name"),
+        "Fictional conflict copy"
+    );
+    assert_eq!(snapshots_sealed_with(&server, before, &NEW_KEY), vec![true]);
 }

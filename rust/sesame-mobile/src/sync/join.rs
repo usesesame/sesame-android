@@ -515,6 +515,7 @@ fn complete_join(
             MAX_RESPONSE_BYTES as i64,
         )
         .map_err(|problem| failure(inner, problem))?;
+    crate::sync::key_check::record(inner, &pending.vault_id, package.vault_epoch, &key)?;
     let recovery_kit = adopt(
         session,
         expected_epoch,

@@ -1,8 +1,11 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+use sesame_core::api::OpenedVault;
 use sesame_core::backup::snapshot_vault_revision;
+use sesame_core::crypto::{bytes_match, decrypt_bytes, encrypt_bytes};
 use sesame_core::loader::{Credential, LoadFailure, VaultLoader};
+use sesame_core::types::{CipherBlob, VaultPayload};
 use sesame_core::{
     apply_restored_vault_file, atomic_replace, prepare_backup_for_restore, random_id,
     unix_timestamp, PreparedRestore, UnlockedVault, MAX_VAULT_FILE_BYTES,
@@ -25,6 +28,8 @@ const MAX_VAULT_ID_CHARACTERS: usize = 128;
 const MAX_SAFETY_NAME_BYTES: usize = 128;
 const MAX_SAFETY_COPIES_LISTED: usize = 200;
 const MIGRATION_PREFIX: &str = "Sesame authenticated vault format";
+const RESTORE_SAFETY_REASON: &str = "restore";
+const RESEALED_RESTORE_AAD: &[u8] = b"sesame-android-restore-under-the-sync-key-v1";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, uniffi::Enum)]
 pub enum ReplaceCase {
@@ -76,6 +81,7 @@ pub(crate) struct PendingRestore {
     case: ReplaceCase,
     prepared: PreparedRestore,
     phone: PhoneStamp,
+    resealed: Option<CipherBlob>,
 }
 
 #[derive(PartialEq, Eq)]
@@ -217,6 +223,7 @@ struct AuthenticatedBackup {
     login_count: usize,
     setup_complete: bool,
     vault_id: Option<String>,
+    opened: OpenedVault,
 }
 
 fn check_backup_size(content: &[u8]) -> Result<(), MobileError> {
@@ -235,7 +242,26 @@ fn authenticate_backup(content: &[u8], secret: &str) -> Result<AuthenticatedBack
         login_count: opened.payload.entries.len(),
         setup_complete: opened.file.setup_complete,
         vault_id: opened.payload.vault_id.clone(),
+        opened,
     })
+}
+
+fn reseal_under_phone_key(
+    vault: &UnlockedVault,
+    opened: &OpenedVault,
+) -> Result<Option<CipherBlob>, MobileError> {
+    let same_key = vault
+        .expose_vault_key(|key| Ok(bytes_match(key, &*opened.key)))
+        .map_err(|_| MobileError::Internal)?;
+    if same_key {
+        return Ok(None);
+    }
+    let bytes =
+        Zeroizing::new(serde_json::to_vec(&opened.payload).map_err(|_| MobileError::Internal)?);
+    vault
+        .expose_vault_key(|key| encrypt_bytes(key, &bytes, RESEALED_RESTORE_AAD))
+        .map(Some)
+        .map_err(|_| MobileError::Internal)
 }
 
 fn phone_stamp(vault: &sesame_core::UnlockedVault) -> Result<PhoneStamp, MobileError> {
@@ -498,6 +524,12 @@ impl SessionCore {
         let same_vault =
             payload.vault_id.is_some() && prepared.vault_id() == payload.vault_id.as_deref();
         drop(payload);
+        let resealed = if same_vault {
+            reseal_under_phone_key(self.vault_ref()?, &authenticated.opened)?
+        } else {
+            None
+        };
+        drop(authenticated.opened);
         let case = match (same_vault, changed_on_phone) {
             (false, _) => ReplaceCase::DifferentVault,
             (true, true) => ReplaceCase::SameVaultChangedOnPhone,
@@ -522,6 +554,7 @@ impl SessionCore {
             case,
             prepared,
             phone,
+            resealed,
         });
         Ok(inspection)
     }
@@ -557,18 +590,49 @@ impl SessionCore {
         if current != pending.phone {
             return Err(MobileError::BackupStale);
         }
-        let installed = apply_restored_vault_file(&path, &pending.prepared)
-            .map_err(|_| MobileError::StorageFailed)?;
-        let _ = std::fs::remove_file(previous_path(&path));
-        let _ = write_baseline(
-            &path,
-            pending.prepared.vault_id(),
-            pending.prepared.revision(),
-        );
+        let safety_copy = match self.payload_for_sync_key(&pending)? {
+            Some(payload) => {
+                let safety_copy =
+                    keep_verified_safety_copy(self.vault_ref()?, RESTORE_SAFETY_REASON)?;
+                self.commit(payload)?;
+                let revision = self.open_payload()?.revision;
+                let _ = std::fs::remove_file(previous_path(&path));
+                let _ = write_baseline(&path, pending.prepared.vault_id(), revision);
+                safety_copy
+            }
+            None => {
+                let installed = apply_restored_vault_file(&path, &pending.prepared)
+                    .map_err(|_| MobileError::StorageFailed)?;
+                let _ = std::fs::remove_file(previous_path(&path));
+                let _ = write_baseline(
+                    &path,
+                    pending.prepared.vault_id(),
+                    pending.prepared.revision(),
+                );
+                installed.safety_backup_name.unwrap_or_default()
+            }
+        };
         self.lock();
-        Ok(ReplaceOutcome {
-            safety_copy: installed.safety_backup_name.unwrap_or_default(),
-        })
+        Ok(ReplaceOutcome { safety_copy })
+    }
+
+    fn payload_for_sync_key(
+        &self,
+        pending: &PendingRestore,
+    ) -> Result<Option<VaultPayload>, MobileError> {
+        let (Some(resealed), Some(sync)) = (pending.resealed.as_ref(), self.sync.as_ref()) else {
+            return Ok(None);
+        };
+        let vault = self.vault_ref()?;
+        if !crate::sync::transfer::seals_with_current_key(sync, vault) {
+            return Ok(None);
+        }
+        let bytes = vault
+            .expose_vault_key(|key| decrypt_bytes(key, resealed, RESEALED_RESTORE_AAD))
+            .map_err(|_| MobileError::Internal)?;
+        serde_json::from_slice(&bytes)
+            .map(Some)
+            .map_err(|_| MobileError::Internal)
     }
 
     pub(crate) fn cancel_replace(&mut self) {

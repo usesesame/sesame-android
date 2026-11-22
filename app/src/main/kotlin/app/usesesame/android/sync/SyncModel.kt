@@ -24,6 +24,7 @@ enum class SyncErrorKind {
     LinkNotSaved,
     OtherVault,
     KeyChangeUnfinished,
+    OtherKey,
 }
 
 class SyncException(
@@ -38,6 +39,7 @@ enum class SyncBlocker {
     IdentityLost,
     Removed,
     OtherVault,
+    OtherKey,
 }
 
 data class SyncOverview(
@@ -113,6 +115,7 @@ fun SyncOutcome.blocker(): SyncBlocker = when (this) {
     SyncOutcome.IDENTITY_LOST -> SyncBlocker.IdentityLost
     SyncOutcome.LEFT_OR_REMOVED -> SyncBlocker.Removed
     SyncOutcome.OTHER_VAULT -> SyncBlocker.OtherVault
+    SyncOutcome.OTHER_KEY -> SyncBlocker.OtherKey
     else -> SyncBlocker.None
 }
 
@@ -137,6 +140,7 @@ fun Throwable.toSyncErrorKind(): SyncErrorKind = when (this) {
     is uniffi.sesame_mobile.SyncFailure.LinkNotSaved -> SyncErrorKind.LinkNotSaved
     is uniffi.sesame_mobile.SyncFailure.OtherVault -> SyncErrorKind.OtherVault
     is uniffi.sesame_mobile.SyncFailure.KeyChangeUnfinished -> SyncErrorKind.KeyChangeUnfinished
+    is uniffi.sesame_mobile.SyncFailure.OtherKey -> SyncErrorKind.OtherKey
     is app.usesesame.android.vault.VaultException ->
         if (kind == app.usesesame.android.vault.VaultErrorKind.Locked) {
             SyncErrorKind.Locked

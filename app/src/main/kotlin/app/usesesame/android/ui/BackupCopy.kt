@@ -50,7 +50,7 @@ object BackupCopy {
     const val SETUP_UNFINISHED =
         "This backup's recovery kit setup is not finished. Sesame will ask you to finish it after you unlock."
     const val AFTER_REPLACE =
-        "Sesame locks when the vault is replaced. Unlock it with the backup's master password."
+        "Sesame locks when the vault is replaced. Unlock it with the backup's master password. If this phone syncs this vault and the backup was made under an older Sync key, Sesame keeps this phone's master password and recovery kit, so unlock with this phone's master password instead."
     const val SAME_VAULT = "This backup is of this vault, and this phone has no changes since its copy was stored."
     const val OLDER = "The backup is older than the phone's copy, so replacing goes back to an earlier state."
     const val SAME_REVISION = "It matches the phone's copy."

@@ -336,7 +336,7 @@ class SyncController(
 
     fun onUnlocked() {
         val blocked = synchronized(monitor) {
-            if (blocker == SyncBlocker.OtherVault) blocker = SyncBlocker.None
+            if (blocker == SyncBlocker.OtherVault || blocker == SyncBlocker.OtherKey) blocker = SyncBlocker.None
             closed || blocker != SyncBlocker.None
         }
         if (blocked) return

@@ -61,6 +61,19 @@ class SyncCopyTest {
         assertEquals(SyncErrorKind.LinkEnded, uniffi.sesame_mobile.SyncFailure.LinkEnded().toSyncErrorKind())
         assertEquals(SyncErrorKind.LinkNotSaved, uniffi.sesame_mobile.SyncFailure.LinkNotSaved().toSyncErrorKind())
         assertEquals(SyncErrorKind.OtherVault, uniffi.sesame_mobile.SyncFailure.OtherVault().toSyncErrorKind())
+        assertEquals(SyncErrorKind.OtherKey, uniffi.sesame_mobile.SyncFailure.OtherKey().toSyncErrorKind())
+    }
+
+    @Test
+    fun aVaultWithAnotherKeySaysNothingWasSentAndHowToKeepItsItems() {
+        assertEquals(SyncCopy.RESET_SYNC, SyncCopy.problemAction(SyncProblemKind.OtherKey))
+        assertEquals(SyncCopy.OTHER_KEY_TITLE, SyncCopy.problemTitle(SyncProblemKind.OtherKey))
+        assertEquals(SyncCopy.OTHER_KEY_BODY, SyncCopy.problemBody(SyncProblemKind.OtherKey))
+        assertTrue(SyncCopy.OTHER_KEY_BODY.contains("sent nothing"))
+        assertTrue(SyncCopy.OTHER_KEY_BODY.contains(SyncCopy.RESET_SYNC))
+        assertTrue(SyncCopy.OTHER_KEY_BODY.contains("Safety copies in Backups"))
+        assertEquals(SyncCopy.OTHER_KEY_BODY, SyncCopy.errorMessage(uniffi.sesame_mobile.SyncFailure.OtherKey()))
+        plain(SyncCopy.OTHER_KEY_BODY)
     }
 
     @Test

@@ -3,12 +3,13 @@ mod files;
 mod http;
 mod join;
 mod key;
+pub(crate) mod key_check;
 mod leave;
 mod link;
 mod protector;
 pub(crate) mod removal;
 mod retirement;
-mod transfer;
+pub(crate) mod transfer;
 pub(crate) mod upgrade;
 
 use std::fmt;
@@ -36,6 +37,7 @@ pub(crate) const SYNC_TOO_LARGE_MESSAGE: &str =
 pub(crate) const SYNC_LINK_ENDED_MESSAGE: &str = "This phone is no longer linked to your Sesame account. Link it again in Sync with a new one-time code.";
 const SYNC_KEY_CHANGE_UNFINISHED_MESSAGE: &str = "A vault key change on this phone is not finished, and its new recovery kit has not been shown yet. Sesame kept the kit. Finish the key change to see it.";
 pub(crate) const SYNC_OTHER_VAULT_MESSAGE: &str = "The vault on this phone is not the vault this phone joined in Sync, so Sesame stopped syncing and sent nothing. Remove Sync on this phone and join again to sync this vault.";
+pub(crate) const SYNC_OTHER_KEY_MESSAGE: &str = "The vault on this phone is not sealed with the Sync key the other devices use, so Sesame stopped syncing and sent nothing. The vault on this phone stays as it is. Remove Sync on this phone and join again, then restore this phone's copy from Backups under Safety copies to bring its items back.";
 pub(crate) const SYNC_LINK_NOT_SAVED_MESSAGE: &str = "The server accepted the one-time code, but Sesame could not save the link on this phone, so nothing was kept. Get a new code and link again.";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, uniffi::Enum)]
@@ -55,6 +57,7 @@ pub enum SyncOutcome {
     TooLarge,
     LinkEnded,
     OtherVault,
+    OtherKey,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
@@ -197,6 +200,7 @@ pub enum SyncFailure {
     LinkNotSaved,
     OtherVault,
     KeyChangeUnfinished,
+    OtherKey,
 }
 
 impl SyncFailure {
@@ -242,6 +246,7 @@ impl fmt::Display for SyncFailure {
             Self::LinkNotSaved => SYNC_LINK_NOT_SAVED_MESSAGE,
             Self::OtherVault => SYNC_OTHER_VAULT_MESSAGE,
             Self::KeyChangeUnfinished => SYNC_KEY_CHANGE_UNFINISHED_MESSAGE,
+            Self::OtherKey => SYNC_OTHER_KEY_MESSAGE,
         })
     }
 }
@@ -424,6 +429,10 @@ pub struct SyncService {
 impl SyncService {
     pub(crate) fn inner(&self) -> &Inner {
         &self.inner
+    }
+
+    pub(crate) fn shared_inner(&self) -> Arc<Inner> {
+        Arc::clone(&self.inner)
     }
 
     fn build(
@@ -637,6 +646,10 @@ impl SyncService {
         keep_recovery_kit: Option<Vec<u8>>,
     ) -> Result<SyncJoinStatus, SyncFailure> {
         self.inner.join_cancel.store(false, Ordering::SeqCst);
+        let _ = session.with_core(|core| {
+            core.sync = Some(self.shared_inner());
+            Ok(())
+        });
         let master_password = Zeroizing::new(master_password);
         let keep_recovery_kit = keep_recovery_kit.map(Zeroizing::new);
         join::join_with_code(

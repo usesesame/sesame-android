@@ -223,6 +223,29 @@ class SyncControllerTest {
     }
 
     @Test
+    fun aVaultWithAnotherKeyPausesAutomaticChecksUntilTheNextUnlock() {
+        unlock()
+        joined()
+        gateway.runStatus = status(SyncOutcome.OTHER_KEY)
+        controller.onUnlocked()
+        scheduler.advance(2_000)
+        scheduler.settle()
+        assertEquals(SyncBlocker.OtherKey, controller.blocker())
+
+        controller.onVaultSaved()
+        scheduler.advance(2_000)
+        scheduler.settle()
+        assertEquals(1, gateway.syncCalls)
+
+        gateway.runStatus = status(SyncOutcome.UP_TO_DATE)
+        controller.onUnlocked()
+        scheduler.advance(2_000)
+        scheduler.settle()
+        assertEquals(2, gateway.syncCalls)
+        assertEquals(SyncBlocker.None, controller.blocker())
+    }
+
+    @Test
     fun aRemovalBlocksTheNextAutomaticCheck() {
         unlock()
         joined()

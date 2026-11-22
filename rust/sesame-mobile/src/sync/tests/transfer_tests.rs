@@ -305,6 +305,8 @@ pub(super) fn install_state(
         &adapter,
     )
     .expect("state");
+    crate::sync::key_check::record(inner(service), &world.vault_id, 1, &world.vault_key)
+        .expect("key check");
 }
 
 pub(super) fn routine(
@@ -1025,6 +1027,149 @@ fn an_upload_of_a_different_vault_is_refused_where_it_is_sealed() {
     assert_eq!(snapshot_posts(&server), 0);
     assert_eq!(state_of(&service).pending_upload, None);
     assert!(head_opens_with_the_synced_key(&world));
+}
+
+fn no_sync_requests(server: &Arc<FakeServer>, after: usize) -> bool {
+    !server.requests()[after..]
+        .iter()
+        .any(|request| request.endpoint().starts_with("/v1/sync/"))
+}
+
+#[test]
+fn a_joined_phone_without_a_key_check_pauses_sync_and_uploads_nothing() {
+    let Joined {
+        world,
+        service,
+        server,
+        session,
+        ..
+    } = joined_world();
+    std::fs::remove_file(crate::sync::key_check::key_check_path(&inner(&service).dir))
+        .expect("key check removed");
+    rename(&session, "Fictional edit with no key check");
+    let before = server.requests().len();
+
+    let status = service.sync_now(Arc::clone(&session)).expect("sync");
+
+    assert_eq!(status.outcome, SyncOutcome::OtherKey);
+    assert!(no_sync_requests(&server, before));
+    assert!(head_opens_with_the_synced_key(&world));
+}
+
+#[test]
+fn a_damaged_key_check_pauses_sync_and_uploads_nothing() {
+    let Joined {
+        service,
+        server,
+        session,
+        ..
+    } = joined_world();
+    let path = crate::sync::key_check::key_check_path(&inner(&service).dir);
+    let mut stored = std::fs::read(&path).expect("key check");
+    let last = stored.len() - 2;
+    stored[last] ^= 1;
+    std::fs::write(&path, stored).expect("damaged");
+    rename(&session, "Fictional edit with a damaged key check");
+    let before = server.requests().len();
+
+    let status = service.sync_now(Arc::clone(&session)).expect("sync");
+
+    assert_eq!(status.outcome, SyncOutcome::OtherKey);
+    assert!(no_sync_requests(&server, before));
+}
+
+#[test]
+fn changing_the_master_password_on_a_synced_phone_pauses_sync_and_uploads_nothing() {
+    let directory = crate::test_support::TestDir::new();
+    let created = crate::setup::create_vault(
+        directory
+            .path("vault.sesame")
+            .to_string_lossy()
+            .into_owned(),
+        "Fictional synced vault".to_string(),
+        PASSWORD.as_bytes().to_vec(),
+    )
+    .expect("created");
+    let session = created.session;
+    session
+        .complete_recovery_setup(created.recovery_kit.clone())
+        .expect("finished");
+    let key = session
+        .with_core(|core| {
+            core.vault_ref()?
+                .expose_vault_key(|key| Ok(*key))
+                .map_err(|_| crate::error::MobileError::Internal)
+        })
+        .expect("key");
+    let world = RoutineWorld::for_vault(key, session.vault_id().expect("id").expect("id"));
+    let payload = session
+        .with_core(|core| Ok(core.open_payload()?.clone()))
+        .expect("payload");
+    world.lock().expect("world").add_payload(&payload);
+    let (service, server, _protector) = routine(&world);
+    service
+        .link_official("a".repeat(32), "Android phone".to_string())
+        .expect("linked");
+    install_state(
+        &service,
+        &world.lock().expect("world"),
+        local_digest(&session),
+    );
+    session
+        .change_master_password(
+            Some(PASSWORD.as_bytes().to_vec()),
+            Some(created.recovery_kit.clone()),
+            b"fictional-heron-lantern-77".to_vec(),
+        )
+        .expect("password changed");
+    let before = server.requests().len();
+
+    let status = service.sync_now(Arc::clone(&session)).expect("sync");
+
+    assert_eq!(status.outcome, SyncOutcome::OtherKey);
+    assert!(no_sync_requests(&server, before));
+    assert_eq!(world.lock().expect("world").current, 1);
+    assert!(head_opens_with_the_synced_key(&world));
+}
+
+#[test]
+fn the_key_check_holds_the_vault_id_the_epoch_and_a_digest_but_never_the_key() {
+    let Joined { world, service, .. } = joined_world();
+    let stored =
+        std::fs::read(crate::sync::key_check::key_check_path(&inner(&service).dir)).expect("file");
+    let key = world.lock().expect("world").vault_key;
+    assert!(!stored.windows(key.len()).any(|window| window == key));
+    assert!(!String::from_utf8_lossy(&stored).contains(&URL_SAFE_NO_PAD.encode(key)));
+    let body = inner(&service)
+        .protector
+        .unprotect(stored)
+        .expect("opens with the device key");
+    let record: serde_json::Value = serde_json::from_slice(&body).expect("record");
+    let mut fields: Vec<&str> = record
+        .as_object()
+        .expect("object")
+        .keys()
+        .map(String::as_str)
+        .collect();
+    fields.sort_unstable();
+    assert_eq!(fields, vec!["check", "epoch", "vaultId"]);
+    assert_eq!(
+        record["vaultId"],
+        json!(world.lock().expect("world").vault_id)
+    );
+    assert_eq!(record["epoch"], json!(1));
+    assert_eq!(record["check"].as_str().expect("check").len(), 43);
+}
+
+#[test]
+fn removing_sync_removes_the_key_check() {
+    let Joined { service, .. } = joined_world();
+    let path = crate::sync::key_check::key_check_path(&inner(&service).dir);
+    assert!(path.exists());
+
+    service.unlink().expect("unlinked");
+
+    assert!(!path.exists());
 }
 
 #[test]

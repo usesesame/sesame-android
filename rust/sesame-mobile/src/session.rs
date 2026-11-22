@@ -60,6 +60,7 @@ pub(crate) struct SessionCore {
     presence: Presence,
     pub(crate) pending_restore: Option<PendingRestore>,
     pub(crate) pending_import: Option<PendingImport>,
+    pub(crate) sync: Option<Arc<crate::sync::Inner>>,
 }
 
 fn new_ticket() -> Result<String, MobileError> {
@@ -226,6 +227,7 @@ impl SessionCore {
             presence,
             pending_restore: None,
             pending_import: None,
+            sync: None,
         })
     }
 
@@ -627,12 +629,13 @@ impl VaultSession {
         sync: Arc<crate::sync::SyncService>,
     ) -> Result<Arc<Self>, MobileError> {
         let master_password = Zeroizing::new(master_password);
-        let core = SessionCore::open_with_sync(
+        let mut core = SessionCore::open_with_sync(
             Instant::now(),
             &path,
             &master_password,
             Some(sync.inner()),
         )?;
+        core.sync = Some(sync.shared_inner());
         Ok(Self::from_core(core))
     }
 
@@ -651,11 +654,9 @@ impl VaultSession {
         sync: Arc<crate::sync::SyncService>,
     ) -> Result<Arc<Self>, MobileError> {
         let kit = Zeroizing::new(recovery_kit);
-        Ok(Self::from_core(SessionCore::open_recovery(
-            &path,
-            &kit,
-            Some(sync.inner()),
-        )?))
+        let mut core = SessionCore::open_recovery(&path, &kit, Some(sync.inner()))?;
+        core.sync = Some(sync.shared_inner());
+        Ok(Self::from_core(core))
     }
 
     pub fn is_locked(&self) -> bool {
