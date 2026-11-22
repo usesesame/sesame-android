@@ -2,6 +2,7 @@ package app.usesesame.android.clipboard
 
 import app.usesesame.android.session.IdleScheduler
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -75,6 +76,18 @@ class ClipboardClearGuaranteeTest {
     }
 
     @Test
+    fun anAlarmLaterThanTheBlindClearLimitLeavesTheRecordAndArmsAnotherCheck() {
+        val rig = Rig()
+        rig.clipboard.copy("fictional-secret")
+        rig.port.focused = false
+        rig.now += CLIPBOARD_CLEAR_MS + LATE_CLEAR_LIMIT_MS + 1
+        rig.clipboard.settle()
+        assertEquals("fictional-secret", rig.port.text)
+        assertNotNull(rig.store.clip)
+        assertEquals(rig.now + CLIPBOARD_RETRY_MS, rig.alarm.scheduledAt)
+    }
+
+    @Test
     fun aBootCountThatCannotBeReadAtSettleNeverMakesSesameForgetTheCopy() {
         val rig = Rig()
         rig.clipboard.copy("fictional-secret")
@@ -121,6 +134,33 @@ class ClipboardClearGuaranteeTest {
         rig.port.focused = true
         rig.clipboard.settle()
         assertNull("The blind clear changed nothing, the record is gone, and the secret stays.", rig.port.text)
+    }
+
+    @Test
+    fun aBlindClearOnlyHappensBetweenTheDeadlineAndTheLateLimit() {
+        fun anotherAppsCopyIsClearedAfter(ms: Long): Boolean {
+            val rig = Rig()
+            rig.clipboard.copy("fictional-secret")
+            rig.port.focused = false
+            rig.port.anotherAppCopies("fictional-other-app-text")
+            rig.now += ms
+            rig.clipboard.settle()
+            return rig.port.text == null
+        }
+        assertFalse(anotherAppsCopyIsClearedAfter(CLIPBOARD_CLEAR_MS - 1))
+        assertTrue(anotherAppsCopyIsClearedAfter(CLIPBOARD_CLEAR_MS))
+        assertTrue(anotherAppsCopyIsClearedAfter(CLIPBOARD_CLEAR_MS + LATE_CLEAR_LIMIT_MS))
+        assertFalse(anotherAppsCopyIsClearedAfter(CLIPBOARD_CLEAR_MS + LATE_CLEAR_LIMIT_MS + 1))
+    }
+
+    @Test
+    fun aCopyFromAnotherAppThatSesameCanReadIsNeverCleared() {
+        val rig = Rig()
+        rig.clipboard.copy("fictional-secret")
+        rig.port.anotherAppCopies("fictional-other-app-text")
+        rig.now += CLIPBOARD_CLEAR_MS
+        rig.clipboard.settle()
+        assertEquals("fictional-other-app-text", rig.port.text)
     }
 
     @Test
@@ -273,5 +313,32 @@ class ClipboardClearGuaranteeTest {
         rig.clipboard.settle()
         assertNull(rig.store.clip)
         assertNull(rig.alarm.scheduledAt)
+    }
+
+    @Test
+    fun aLateAlarmArmsAnotherCheckAndTheNextReadableCheckClearsTheCopy() {
+        val rig = Rig()
+        rig.clipboard.copy("fictional-secret")
+        rig.port.focused = false
+        rig.now += CLIPBOARD_CLEAR_MS + LATE_CLEAR_LIMIT_MS + 1
+        rig.clipboard.settle()
+        assertEquals("fictional-secret", rig.port.text)
+        assertEquals(rig.now + CLIPBOARD_RETRY_MS, rig.alarm.scheduledAt)
+        rig.port.focused = true
+        rig.now += CLIPBOARD_RETRY_MS
+        rig.clipboard.settle()
+        assertNull(rig.port.text)
+        assertNull(rig.store.clip)
+        assertNull(rig.alarm.scheduledAt)
+    }
+
+    @Test
+    fun anAlarmThatDozeDelayedByNineMinutesStillClearsTheCopy() {
+        val rig = Rig()
+        rig.clipboard.copy("fictional-secret")
+        rig.port.focused = false
+        rig.now += CLIPBOARD_CLEAR_MS + 9L * 60 * 1000
+        rig.clipboard.settle()
+        assertNull(rig.port.text)
     }
 }

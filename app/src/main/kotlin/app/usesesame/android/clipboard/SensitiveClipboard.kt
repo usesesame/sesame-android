@@ -3,7 +3,7 @@ package app.usesesame.android.clipboard
 import app.usesesame.android.session.IdleScheduler
 
 const val CLIPBOARD_CLEAR_MS: Long = 30_000
-const val LATE_CLEAR_LIMIT_MS: Long = 2L * 60 * 1000
+const val LATE_CLEAR_LIMIT_MS: Long = 10L * 60 * 1000
 const val CLIPBOARD_RETRY_MS: Long = 5L * 60 * 1000
 const val CLIPBOARD_RECORD_LIFETIME_MS: Long = 60L * 60 * 1000
 const val BOOT_UNKNOWN: Long = -1
@@ -42,7 +42,6 @@ sealed interface ClipStep {
     data object Nothing : ClipStep
     data object Clear : ClipStep
     data object Forget : ClipStep
-    data object Keep : ClipStep
     data object BlindClear : ClipStep
     data class Arm(val at: Long) : ClipStep
 }
@@ -65,12 +64,9 @@ object ClipClearRule {
             }
             ClipReading.Unreadable -> when {
                 !expired -> ClipStep.Arm(pending.deadline)
-                pending.blindCleared -> when {
-                    now - pending.deadline > CLIPBOARD_RECORD_LIFETIME_MS -> ClipStep.Forget
-                    else -> ClipStep.Arm(now + CLIPBOARD_RETRY_MS)
-                }
-                now - pending.deadline <= LATE_CLEAR_LIMIT_MS -> ClipStep.BlindClear
-                else -> ClipStep.Keep
+                now - pending.deadline > CLIPBOARD_RECORD_LIFETIME_MS -> ClipStep.Forget
+                pending.blindCleared || now - pending.deadline > LATE_CLEAR_LIMIT_MS -> ClipStep.Arm(now + CLIPBOARD_RETRY_MS)
+                else -> ClipStep.BlindClear
             }
         }
     }
@@ -129,10 +125,6 @@ class SensitiveClipboard(
                 arm(clock() + CLIPBOARD_RETRY_MS)
             }
             ClipStep.Forget -> forget()
-            ClipStep.Keep -> {
-                scheduler.cancel()
-                alarm.cancel()
-            }
             is ClipStep.Arm -> arm(step.at)
         }
     }

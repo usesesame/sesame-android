@@ -18,12 +18,12 @@ import org.junit.Test
 import org.junit.runner.RunWith
 
 private const val SETTLE_WAIT_MS = 60_000L
-private const val IDLE_WAIT_MS = 4L * 60 * 1000
+private const val IDLE_WAIT_MS = 11L * 60 * 1000
 private const val UI_WAIT_MS = 10_000L
 private const val POLL_MS = 100L
 
 @RunWith(AndroidJUnit4::class)
-class ClipboardRecheck2ProbeTest {
+class DozeClipboardClearTest {
     private val instrumentation = InstrumentationRegistry.getInstrumentation()
     private val context: Context = instrumentation.targetContext
     private val manager = context.getSystemService(ClipboardManager::class.java)
@@ -45,19 +45,20 @@ class ClipboardRecheck2ProbeTest {
     }
 
     @Test
-    fun probeN2TheBootCountIsReadableOnThisDevice() {
+    fun theBootCountIsReadableOnThisDevice() {
         val boot = Settings.Global.getInt(context.contentResolver, Settings.Global.BOOT_COUNT, -1)
         assertTrue("The boot count reads as $boot, so the reboot check compares -1 with -1.", boot > 0)
     }
 
     @Test
-    fun probeN1ASecondAlarmInDeepIdleSettlesTheCopyWithinTheLateLimit() {
+    fun aSecondAlarmInDeepIdleSettlesTheCopyWithinTheLateLimit() {
         copyInProbeProcessAndKillIt()
         assertTrue(
             "The first alarm did not settle the copy.",
-            waitUntil(SETTLE_WAIT_MS) { !record.exists() },
+            waitUntil(SETTLE_WAIT_MS) { record.isGoneOrMarkedAsBlindCleared() },
         )
         manager.clearPrimaryClip()
+        record.delete()
 
         shell("dumpsys battery unplug")
         shell("dumpsys deviceidle enable deep")
@@ -67,11 +68,11 @@ class ClipboardRecheck2ProbeTest {
         val state = shell("dumpsys deviceidle get deep").trim()
         assertTrue("The device did not enter deep idle. It reports: $state", state.contains("IDLE"))
 
-        val settled = waitUntil(IDLE_WAIT_MS) { !record.exists() }
+        val settled = waitUntil(IDLE_WAIT_MS) { record.isGoneOrMarkedAsBlindCleared() }
         val after = SystemClock.elapsedRealtime() - copiedAt
         assertTrue(
             "The alarm did not settle the copy in deep idle after $after ms. " +
-                "The record is kept and the secret stays on the clipboard until Sesame is in front.",
+                "The secret stays on the clipboard until Sesame is in front.",
             settled && after <= CLIPBOARD_PROBE_CLEAR_MS + LATE_CLEAR_LIMIT_MS + 10_000L,
         )
     }
