@@ -53,8 +53,21 @@ object RequesterRules {
         else -> null
     }
 
+    private val directionControls = setOf(
+        '\u061c', '\u200e', '\u200f',
+        '\u202a', '\u202b', '\u202c', '\u202d', '\u202e',
+        '\u2066', '\u2067', '\u2068', '\u2069',
+    )
+
+    fun displayText(raw: String): String = raw.filter {
+        !it.isISOControl() &&
+            it !in directionControls &&
+            Character.getType(it) != Character.LINE_SEPARATOR.toInt() &&
+            Character.getType(it) != Character.PARAGRAPH_SEPARATOR.toInt()
+    }
+
     fun displayLabel(rawLabel: String, packageName: String): String {
-        val cleaned = rawLabel.filter { !it.isISOControl() }.trim().take(MAX_LABEL_LENGTH)
+        val cleaned = displayText(rawLabel).trim().take(MAX_LABEL_LENGTH)
         return cleaned.ifEmpty { packageName }
     }
 

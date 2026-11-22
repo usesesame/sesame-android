@@ -79,4 +79,13 @@ class RequesterRulesTest {
         assertEquals("a.b", RequesterRules.displayLabel("\u0000\n", "a.b"))
         assertEquals(64, RequesterRules.displayLabel("x".repeat(200), "a.b").length)
     }
+
+    @Test
+    fun labelsDropDirectionControlsAndLineSeparators() {
+        val controls = "\u061c\u200e\u200f\u202a\u202b\u202c\u202d\u202e\u2066\u2067\u2068\u2069\u2028\u2029\u0085"
+        assertEquals("BankSesame", RequesterRules.displayLabel("Bank${controls}Sesame", "a.b"))
+        assertEquals("Bank Sesame", RequesterRules.displayLabel("Bank\u202e\u2066 Sesame", "a.b"))
+        assertEquals("a.b", RequesterRules.displayLabel(controls, "a.b"))
+        assertEquals("Exämple 日本語", RequesterRules.displayLabel("Exämple 日本語", "a.b"))
+    }
 }

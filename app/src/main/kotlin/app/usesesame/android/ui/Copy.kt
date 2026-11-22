@@ -3,6 +3,7 @@ package app.usesesame.android.ui
 import app.usesesame.android.autofill.FillRefusal
 import app.usesesame.android.autofill.RefusalReason
 import app.usesesame.android.autofill.Requester
+import app.usesesame.android.autofill.RequesterRules
 import app.usesesame.android.generator.Separator
 import app.usesesame.android.generator.Strength
 import app.usesesame.android.vault.ItemKind
@@ -434,12 +435,14 @@ object Copy {
 
     fun fillTitle(appLabel: String) = "Fill in $appLabel"
 
-    fun fillName(requester: Requester) = requester.site?.host ?: requester.label
+    fun fillName(requester: Requester) =
+        requester.site?.let { RequesterRules.displayText(it.host) } ?: requester.label
 
     fun fillDetail(requester: Requester) =
-        requester.site?.let { "${it.origin} in ${requester.label}" } ?: requester.target.packageName
+        requester.site?.let { "${RequesterRules.displayText(it.origin)} in ${requester.label}" }
+            ?: requester.target.packageName
 
-    fun noLoginForSite(host: String) = "Sesame has no login saved for $host."
+    fun noLoginForSite(host: String) = "Sesame has no login saved for ${RequesterRules.displayText(host)}."
 
     fun confirmTitle(username: String, appLabel: String) = "Fill $username into $appLabel?"
 

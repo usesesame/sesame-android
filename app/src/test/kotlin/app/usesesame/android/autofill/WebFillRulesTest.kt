@@ -419,4 +419,15 @@ class WebFillRulesTest {
         assertFalse(message.contains(" - "))
     }
 
+    @Test
+    fun theSiteShownOnScreenCarriesNoDirectionControlOrLineSeparator() {
+        val web = Requester(
+            FillTarget("com.android.chrome", listOf(chromeDigest), "https://northwind.test"),
+            "Chrome",
+            WebSite("https://north\u202ewind.test\u2028", "north\u202ewind.\u2066test\u2029"),
+        )
+        assertEquals("northwind.test", Copy.fillName(web))
+        assertEquals("https://northwind.test in Chrome", Copy.fillDetail(web))
+        assertEquals("Sesame has no login saved for northwind.test.", Copy.noLoginForSite("north\u202ewind.test\u2028"))
+    }
 }
