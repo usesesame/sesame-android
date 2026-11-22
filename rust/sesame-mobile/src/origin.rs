@@ -154,8 +154,18 @@ pub(crate) fn login_match(
     if entry.match_rule == MatchRule::Never || !credential_fields_valid(entry) {
         return None;
     }
-    let saved = NormalizedOrigin::from_saved_url(&entry.url)?;
-    origin_match_kind(&saved, requested)
+    let main = NormalizedOrigin::from_saved_url(&entry.url)
+        .and_then(|saved| origin_match_kind(&saved, requested));
+    if entry.match_rule != MatchRule::Site {
+        return main;
+    }
+    entry
+        .urls
+        .iter()
+        .filter_map(|url| NormalizedOrigin::from_saved_url(url))
+        .filter_map(|saved| origin_match_kind(&saved, requested))
+        .chain(main)
+        .min()
 }
 
 fn credential_fields_valid(entry: &VaultEntry) -> bool {
@@ -500,12 +510,180 @@ mod tests {
         assert_eq!(login_match(&long_name, &requested("northwind.test")), None);
     }
 
+    fn with_extra(main: &str, extra: &[&str]) -> VaultEntry {
+        let mut login = entry(main, MatchRule::Site);
+        login.urls = extra.iter().map(|url| url.to_string()).collect();
+        login
+    }
+
     #[test]
-    fn other_saved_addresses_are_not_used() {
-        let mut login = entry("https://northwind.test", MatchRule::Site);
-        login.urls = vec!["https://accounts.northwind-id.test".to_string()];
+    fn an_exact_rule_login_uses_only_its_main_address() {
+        let mut login = with_extra(
+            "https://northwind.test",
+            &["https://accounts.northwind-id.test/sign-in"],
+        );
         assert_eq!(
             login_match(&login, &requested("accounts.northwind-id.test")),
+            Some(OriginMatchKind::Exact)
+        );
+        login.match_rule = MatchRule::Exact;
+        assert_eq!(
+            login_match(&login, &requested("accounts.northwind-id.test")),
+            None
+        );
+        assert_eq!(
+            login_match(&login, &requested("northwind.test")),
+            Some(OriginMatchKind::Exact)
+        );
+    }
+
+    #[test]
+    fn an_extra_address_matches_like_the_main_address() {
+        let login = with_extra(
+            "https://northwind.test",
+            &[
+                "https://accounts.northwind-id.test/sign-in",
+                "https://www.shop.example.test",
+            ],
+        );
+        assert_eq!(
+            login_match(&login, &requested("accounts.northwind-id.test")),
+            Some(OriginMatchKind::Exact)
+        );
+        assert_eq!(
+            login_match(&login, &requested("shop.example.test")),
+            Some(OriginMatchKind::WwwAlias)
+        );
+        assert_eq!(
+            login_match(&login, &requested("northwind.test")),
+            Some(OriginMatchKind::Exact)
+        );
+    }
+
+    #[test]
+    fn the_best_match_among_all_addresses_is_reported() {
+        let login = with_extra("https://www.northwind.test", &["https://northwind.test"]);
+        assert_eq!(
+            login_match(&login, &requested("northwind.test")),
+            Some(OriginMatchKind::Exact)
+        );
+    }
+
+    #[test]
+    fn a_page_that_matches_no_saved_address_never_matches() {
+        let login = with_extra(
+            "https://northwind.test",
+            &["https://accounts.northwind-id.test"],
+        );
+        for domain in [
+            "login.northwind.test",
+            "northwind-id.test",
+            "login.accounts.northwind-id.test",
+            "192.0.2.10",
+        ] {
+            assert_eq!(login_match(&login, &requested(domain)), None, "{domain}");
+        }
+        assert_eq!(
+            login_match(&login, &requested("accounts.northwind-id.test")),
+            Some(OriginMatchKind::Exact)
+        );
+    }
+
+    #[test]
+    fn a_look_alike_of_an_extra_address_never_matches() {
+        let login = with_extra(
+            "https://northwind.test",
+            &["https://accounts.northwind-id.test"],
+        );
+        for domain in [
+            "accounts.northwind-id.test.evil.test",
+            "accounts-northwind-id.test",
+            "accounts.northwind-ld.test",
+            "accöunts.northwind-id.test",
+            "www.www.accounts.northwind-id.test",
+            "evilaccounts.northwind-id.test",
+        ] {
+            assert_eq!(login_match(&login, &requested(domain)), None, "{domain}");
+        }
+        assert_eq!(
+            login_match(&login, &requested("www.accounts.northwind-id.test")),
+            Some(OriginMatchKind::WwwAlias)
+        );
+    }
+
+    #[test]
+    fn a_plain_http_or_other_port_extra_address_never_matches_an_https_page() {
+        let login = with_extra(
+            "https://northwind.test",
+            &[
+                "http://accounts.northwind-id.test",
+                "https://accounts.northwind-id.test:8443",
+                "https://portal.northwind-id.test",
+            ],
+        );
+        assert_eq!(
+            login_match(&login, &requested("accounts.northwind-id.test")),
+            None
+        );
+        assert_eq!(
+            login_match(&login, &requested("portal.northwind-id.test")),
+            Some(OriginMatchKind::Exact)
+        );
+    }
+
+    #[test]
+    fn a_malformed_extra_address_is_skipped_and_the_others_still_match() {
+        let login = with_extra(
+            "https://northwind.test",
+            &[
+                "",
+                "not a url",
+                "//accounts.northwind-id.test",
+                "https://river:secret@accounts.northwind-id.test",
+                "https://accounts.northwind-id.test.",
+                "https://accounts.northwind-id.test",
+            ],
+        );
+        assert_eq!(
+            login_match(&login, &requested("accounts.northwind-id.test")),
+            Some(OriginMatchKind::Exact)
+        );
+        assert_eq!(
+            login_match(&login, &requested("northwind.test")),
+            Some(OriginMatchKind::Exact)
+        );
+    }
+
+    #[test]
+    fn the_never_rule_skips_every_address() {
+        let mut login = with_extra(
+            "https://northwind.test",
+            &["https://accounts.northwind-id.test"],
+        );
+        assert_eq!(
+            login_match(&login, &requested("accounts.northwind-id.test")),
+            Some(OriginMatchKind::Exact)
+        );
+        login.match_rule = MatchRule::Never;
+        assert_eq!(
+            login_match(&login, &requested("accounts.northwind-id.test")),
+            None
+        );
+        assert_eq!(login_match(&login, &requested("northwind.test")), None);
+    }
+
+    #[test]
+    fn an_extra_address_does_not_widen_to_its_subdomains() {
+        let login = with_extra(
+            "https://northwind.test",
+            &["https://accounts.northwind-id.test"],
+        );
+        assert_eq!(
+            login_match(&login, &requested("accounts.northwind-id.test")),
+            Some(OriginMatchKind::Exact)
+        );
+        assert_eq!(
+            login_match(&login, &requested("sso.northwind-id.test")),
             None
         );
     }

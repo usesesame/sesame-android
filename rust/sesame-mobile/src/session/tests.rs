@@ -1244,6 +1244,156 @@ fn a_web_ticket_is_refused_when_the_login_moves_to_another_site() {
     ));
 }
 
+fn with_extra_addresses(core: &mut SessionCore, extra: &[&str]) {
+    let extra: Vec<String> = extra.iter().map(|url| url.to_string()).collect();
+    edit_payload(core, |payload| {
+        payload.entries[0].urls = extra;
+        payload.entries[0].match_rule = MatchRule::Site;
+    });
+}
+
+#[test]
+fn a_web_target_lists_a_login_saved_with_a_matching_extra_address() {
+    let directory = TestDir::new();
+    let mut core = unlocked_core(&directory);
+    with_extra_addresses(
+        &mut core,
+        &[
+            "not a url",
+            "http://plain.example.test",
+            "https://accounts.northwind-id.test/sign-in",
+        ],
+    );
+    assert_eq!(
+        login_ids(
+            core.logins_for(&browser("https://accounts.northwind-id.test"))
+                .expect("for extra address")
+        ),
+        vec![first_id()]
+    );
+    for origin in [
+        "https://sso.northwind-id.test",
+        "https://accounts.northwind-id.test.evil.test",
+        "https://plain.example.test",
+    ] {
+        assert!(
+            core.logins_for(&browser(origin))
+                .expect("for site")
+                .is_empty(),
+            "{origin}"
+        );
+    }
+    assert_eq!(
+        login_ids(
+            core.logins_for(&browser("https://login.example.test"))
+                .expect("for main address")
+        ),
+        vec![first_id()]
+    );
+}
+
+#[test]
+fn a_never_login_is_not_listed_or_released_for_an_extra_address() {
+    let directory = TestDir::new();
+    let mut core = unlocked_core(&directory);
+    with_extra_addresses(&mut core, &["https://accounts.northwind-id.test"]);
+    let page = browser("https://accounts.northwind-id.test");
+    assert_eq!(
+        login_ids(core.logins_for(&page).expect("listed")),
+        vec![first_id()]
+    );
+    edit_payload(&mut core, |payload| {
+        payload.entries[0].match_rule = MatchRule::Never;
+    });
+    assert!(core.logins_for(&page).expect("listed").is_empty());
+    assert!(matches!(
+        core.begin_release(Instant::now(), &first_id(), &page),
+        Err(MobileError::ReleaseRefused)
+    ));
+}
+
+#[test]
+fn an_exact_rule_login_is_not_listed_or_released_for_an_extra_address() {
+    let directory = TestDir::new();
+    let mut core = unlocked_core(&directory);
+    with_extra_addresses(&mut core, &["https://accounts.northwind-id.test"]);
+    let page = browser("https://accounts.northwind-id.test");
+    assert_eq!(
+        login_ids(core.logins_for(&page).expect("listed")),
+        vec![first_id()]
+    );
+    edit_payload(&mut core, |payload| {
+        payload.entries[0].match_rule = MatchRule::Exact;
+    });
+    assert!(core.logins_for(&page).expect("listed").is_empty());
+    assert!(matches!(
+        core.begin_release(Instant::now(), &first_id(), &page),
+        Err(MobileError::ReleaseRefused)
+    ));
+}
+
+#[test]
+fn a_login_is_released_to_a_page_that_matches_an_extra_address_only() {
+    let directory = TestDir::new();
+    let mut core = unlocked_core(&directory);
+    with_extra_addresses(&mut core, &["https://accounts.northwind-id.test"]);
+    let now = Instant::now();
+    let extra = browser("https://accounts.northwind-id.test");
+    let ticket = core
+        .begin_release(now, &first_id(), &extra)
+        .expect("ticket");
+    let released = core.redeem(now, &ticket, &extra).expect("released");
+    assert_eq!(released.password, FIXTURE_FIRST_PASSWORD.as_bytes());
+    for origin in [
+        "https://evil.test",
+        "https://accounts.northwind-id.test.evil.test",
+        "https://sso.northwind-id.test",
+    ] {
+        assert!(matches!(
+            core.begin_release(now, &first_id(), &browser(origin)),
+            Err(MobileError::ReleaseRefused)
+        ));
+    }
+}
+
+#[test]
+fn a_ticket_for_an_extra_address_is_bound_to_that_page() {
+    let directory = TestDir::new();
+    let mut core = unlocked_core(&directory);
+    with_extra_addresses(&mut core, &["https://accounts.northwind-id.test"]);
+    let now = Instant::now();
+    let extra = browser("https://accounts.northwind-id.test");
+    let main = browser("https://login.example.test");
+    let ticket = core
+        .begin_release(now, &first_id(), &extra)
+        .expect("ticket");
+    assert!(matches!(
+        core.redeem(now, &ticket, &main),
+        Err(MobileError::ReleaseRefused)
+    ));
+}
+
+#[test]
+fn a_ticket_is_refused_after_the_matching_extra_address_is_removed() {
+    let directory = TestDir::new();
+    let mut core = unlocked_core(&directory);
+    with_extra_addresses(&mut core, &["https://accounts.northwind-id.test"]);
+    let now = Instant::now();
+    let extra = browser("https://accounts.northwind-id.test");
+    let ticket = core
+        .begin_release(now, &first_id(), &extra)
+        .expect("ticket");
+    with_extra_addresses(&mut core, &[]);
+    assert!(matches!(
+        core.redeem(now, &ticket, &extra),
+        Err(MobileError::ReleaseRefused)
+    ));
+    assert!(matches!(
+        core.begin_release(now, &first_id(), &extra),
+        Err(MobileError::ReleaseRefused)
+    ));
+}
+
 #[test]
 fn the_session_lists_logins_for_a_web_target() {
     let directory = TestDir::new();
