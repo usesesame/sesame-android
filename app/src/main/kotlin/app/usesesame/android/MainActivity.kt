@@ -156,7 +156,14 @@ private fun MainRoot() {
 
     val passwordChange: PasswordChangeViewModel = viewModel(
         factory = viewModelFactory {
-            initializer { PasswordChangeViewModel(app.repository, app.sessions, HandlerSearchScheduler()) }
+            initializer {
+                PasswordChangeViewModel(
+                    app.repository,
+                    app.sessions,
+                    HandlerSearchScheduler(),
+                    inSync = app.sync::isJoined,
+                )
+            }
         },
     )
     val pcLink: PcLinkViewModel = viewModel(

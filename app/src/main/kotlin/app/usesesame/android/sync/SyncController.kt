@@ -36,6 +36,10 @@ class SyncController(
 
     fun blocker(): SyncBlocker = synchronized(monitor) { blocker }
 
+    fun isJoined(): Boolean = runCatching {
+        gateway.localStatus().let { it.enrolled && it.joined }
+    }.getOrDefault(false)
+
     fun load(onDone: (Result<SyncOverview>) -> Unit) {
         val token = authority.snapshot()
         scheduler.runInBackground {
