@@ -640,8 +640,30 @@ impl VaultSession {
         &self,
         operation: impl FnOnce(&mut SessionCore) -> Result<T, MobileError>,
     ) -> Result<T, MobileError> {
+        #[cfg(test)]
+        run_before_lock();
         let mut core = self.core.lock().map_err(|_| MobileError::Internal)?;
         operation(&mut core)
+    }
+}
+
+#[cfg(test)]
+thread_local! {
+    pub(crate) static BEFORE_LOCK: std::cell::RefCell<Option<Box<dyn FnMut()>>> =
+        const { std::cell::RefCell::new(None) };
+}
+
+#[cfg(test)]
+fn run_before_lock() {
+    let taken = BEFORE_LOCK.with(|slot| slot.borrow_mut().take());
+    if let Some(mut hook) = taken {
+        hook();
+        BEFORE_LOCK.with(|slot| {
+            let mut slot = slot.borrow_mut();
+            if slot.is_none() {
+                *slot = Some(hook);
+            }
+        });
     }
 }
 

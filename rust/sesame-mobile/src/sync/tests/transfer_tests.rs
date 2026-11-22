@@ -1858,3 +1858,203 @@ fn a_conflict_over_a_snapshot_that_does_not_authenticate_writes_no_copy_and_send
         assert_eq!(state_of(&run.service).pending_upload, None);
     }
 }
+
+const EDIT_AT_A_LOCK: &str = "Fictional edit made just before a session lock";
+
+struct LockedPull {
+    service: Arc<crate::sync::SyncService>,
+    server: Arc<FakeServer>,
+    session: Arc<VaultSession>,
+    fired: bool,
+    first: Result<crate::sync::SyncRunStatus, SyncFailure>,
+    _directory: crate::test_support::TestDir,
+}
+
+fn pull_with_an_edit_before_lock(nth: usize) -> LockedPull {
+    let world = RoutineWorld::new();
+    let mut payload = fixture_payload();
+    world.lock().expect("world").add_payload(&payload);
+    payload.vault_name = "Fictional pulled vault".to_string();
+    payload.revision += 1;
+    world.lock().expect("world").add_payload(&payload);
+    let (service, server, _protector) = routine(&world);
+    service
+        .link_official("a".repeat(32), "Android phone".to_string())
+        .expect("linked");
+    let (session, directory) = local_session();
+    install_state(
+        &service,
+        &world.lock().expect("world"),
+        local_digest(&session),
+    );
+    let calls = std::rc::Rc::new(std::cell::Cell::new(0usize));
+    let fired = std::rc::Rc::new(std::cell::Cell::new(false));
+    {
+        let calls = std::rc::Rc::clone(&calls);
+        let fired = std::rc::Rc::clone(&fired);
+        let editor = Arc::clone(&session);
+        crate::session::BEFORE_LOCK.with(|slot| {
+            *slot.borrow_mut() = Some(Box::new(move || {
+                calls.set(calls.get() + 1);
+                if calls.get() == nth {
+                    fired.set(true);
+                    rename(&editor, EDIT_AT_A_LOCK);
+                }
+            }));
+        });
+    }
+    let first = service.sync_now(Arc::clone(&session));
+    crate::session::BEFORE_LOCK.with(|slot| *slot.borrow_mut() = None);
+    LockedPull {
+        service,
+        server,
+        session,
+        fired: fired.get(),
+        first,
+        _directory: directory,
+    }
+}
+
+#[test]
+fn no_edit_is_lost_when_it_lands_before_any_session_lock_of_a_pull() {
+    let mut fired_runs = 0;
+    for nth in 1..=30 {
+        let pull = pull_with_an_edit_before_lock(nth);
+        if !pull.fired {
+            continue;
+        }
+        fired_runs += 1;
+        assert_eq!(
+            pull.session.vault_name().expect("name"),
+            EDIT_AT_A_LOCK,
+            "edit lost by the first run, before lock {nth}, result {:?}",
+            pull.first
+        );
+        assert_eq!(snapshot_posts(&pull.server), 0, "lock {nth}");
+        let second = pull.service.sync_now(Arc::clone(&pull.session));
+        assert_eq!(
+            pull.session.vault_name().expect("name"),
+            EDIT_AT_A_LOCK,
+            "edit lost by the second run, before lock {nth}, result {second:?}"
+        );
+        assert!(
+            matches!(&second, Ok(status) if status.outcome != SyncOutcome::Pulled),
+            "lock {nth}: {second:?}"
+        );
+    }
+    assert!(fired_runs >= 5, "the hook fired in only {fired_runs} runs");
+}
+
+const EDIT_AT_A_RESOLUTION_LOCK: &str = "Fictional edit made during a resolution";
+
+fn backup_vault_names(service: &Arc<crate::sync::SyncService>) -> Vec<String> {
+    let directory = sesame_sync::conflict_backup::backup_dir(&inner(service).dir);
+    let key = fixture_key();
+    std::fs::read_dir(&directory)
+        .map(|entries| {
+            entries
+                .flatten()
+                .filter_map(|entry| {
+                    sesame_sync::conflict_backup::read_verified(&entry.path(), &key)
+                        .ok()
+                        .map(|copy| copy.payload.payload().vault_name.clone())
+                })
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+fn resolve_with_an_edit_before_lock(
+    choice: SyncConflictChoice,
+    nth: usize,
+) -> (bool, Option<SyncFailure>, ConflictRun) {
+    let run = conflicted();
+    let calls = std::rc::Rc::new(std::cell::Cell::new(0usize));
+    let fired = std::rc::Rc::new(std::cell::Cell::new(false));
+    {
+        let calls = std::rc::Rc::clone(&calls);
+        let fired = std::rc::Rc::clone(&fired);
+        let editor = Arc::clone(&run.session);
+        crate::session::BEFORE_LOCK.with(|slot| {
+            *slot.borrow_mut() = Some(Box::new(move || {
+                calls.set(calls.get() + 1);
+                if calls.get() == nth {
+                    fired.set(true);
+                    rename(&editor, EDIT_AT_A_RESOLUTION_LOCK);
+                }
+            }));
+        });
+    }
+    let outcome = run
+        .service
+        .sync_resolve_conflict(Arc::clone(&run.session), choice);
+    crate::session::BEFORE_LOCK.with(|slot| *slot.borrow_mut() = None);
+    (fired.get(), outcome.err(), run)
+}
+
+#[test]
+fn an_edit_made_during_a_resolution_is_kept_or_copied_at_every_session_lock() {
+    let mut fired_runs = 0;
+    for nth in 1..=30 {
+        let (fired, error, run) =
+            resolve_with_an_edit_before_lock(SyncConflictChoice::OtherDevice, nth);
+        if !fired {
+            continue;
+        }
+        fired_runs += 1;
+        let name = run.session.vault_name().expect("name");
+        let kept = name == EDIT_AT_A_RESOLUTION_LOCK;
+        let copied = backup_vault_names(&run.service)
+            .iter()
+            .any(|copy| copy == EDIT_AT_A_RESOLUTION_LOCK);
+        assert!(
+            kept || copied,
+            "edit lost before lock {nth}: vault {name:?}, error {error:?}"
+        );
+    }
+    assert!(fired_runs >= 4, "the hook fired in only {fired_runs} runs");
+}
+
+#[test]
+fn keeping_this_device_never_replaces_the_local_vault_at_any_session_lock() {
+    let mut fired_runs = 0;
+    for nth in 1..=30 {
+        let (fired, error, run) =
+            resolve_with_an_edit_before_lock(SyncConflictChoice::ThisDevice, nth);
+        if !fired {
+            continue;
+        }
+        fired_runs += 1;
+        assert_eq!(
+            run.session.vault_name().expect("name"),
+            EDIT_AT_A_RESOLUTION_LOCK,
+            "lock {nth}, error {error:?}"
+        );
+    }
+    assert!(fired_runs >= 4, "the hook fired in only {fired_runs} runs");
+}
+
+#[test]
+fn a_different_vault_writes_no_recovery_copy_before_it_is_refused() {
+    for choice in [
+        SyncConflictChoice::ThisDevice,
+        SyncConflictChoice::OtherDevice,
+    ] {
+        let run = conflicted();
+        run.session
+            .with_core(|core| {
+                let mut changed = core.open_payload()?.clone();
+                changed.vault_id = Some("fictional-other-vault-id".to_string());
+                core.commit(changed)
+            })
+            .expect("vault replaced under the same key");
+        let before = backup_count(&run.service);
+
+        let result = run
+            .service
+            .sync_resolve_conflict(Arc::clone(&run.session), choice);
+
+        assert!(matches!(result, Err(SyncFailure::OtherVault)), "{result:?}");
+        assert_eq!(backup_count(&run.service), before);
+    }
+}
