@@ -215,6 +215,20 @@ class SyncCopyTest {
     }
 
     @Test
+    fun theOtherKeyTextSaysARestoreReplacesTheWholeVault() {
+        listOf(
+            SyncCopy.problemBody(SyncProblemKind.OtherKey),
+            SyncCopy.errorMessage(SyncException(SyncErrorKind.OtherKey)),
+        ).forEach { text ->
+            plain(text)
+            assertTrue(text, text.contains("replaces the whole vault on this phone"))
+            assertTrue(text, text.contains("does not add its items to the joined vault"))
+            assertTrue(text, text.contains("replaces the vault on the other devices"))
+            assertFalse(text, text.contains("brings its items back"))
+        }
+    }
+
+    @Test
     fun theUnconfirmedKitMessageIsPlainAndSaysTheKitComesBack() {
         plain(SyncCopy.KIT_NOT_CONFIRMED)
         assertTrue(SyncCopy.KIT_NOT_CONFIRMED.contains("shows it again"))

@@ -1584,3 +1584,14 @@ fn a_kit_cut_off_after_the_vault_was_rewritten_is_shown_again_without_the_server
     confirm_kit(&run.prepared.service, &run.prepared.session);
     assert!(run.prepared.service.unlink().is_ok());
 }
+
+#[test]
+fn the_other_key_message_says_a_restore_replaces_the_whole_vault() {
+    let message = crate::sync::SYNC_OTHER_KEY_MESSAGE;
+
+    assert!(message.contains("replaces the whole vault on this phone"));
+    assert!(message.contains("does not add its items to the joined vault"));
+    assert!(message.contains("replaces the vault on the other devices"));
+    assert!(!message.contains("bring its items back"));
+    assert_eq!(SyncFailure::OtherKey.to_string(), message);
+}

@@ -166,7 +166,7 @@ object SyncCopy {
         "The vault on this phone is not the vault this phone joined in Sync, so Sesame stopped syncing and sent nothing. The vault on this phone stays as it is. Remove Sync and join again to sync this vault, or restore the synced vault from Backups and unlock again."
     const val OTHER_KEY_TITLE = "Sync paused on this phone"
     const val OTHER_KEY_BODY =
-        "The vault on this phone is not sealed with the Sync key the other devices use, so Sesame stopped syncing and sent nothing. The vault on this phone stays as it is. Remove Sync and start again, then join with a new code. Sesame keeps this phone's vault under Safety copies in Backups when you join, and restoring it from there brings its items back under the current key."
+        "The vault on this phone is not sealed with the Sync key the other devices use, so Sesame stopped syncing and sent nothing. The vault on this phone stays as it is. Remove Sync and start again, then join with a new code. Sesame keeps this phone's vault under Safety copies in Backups when you join. Restoring that copy replaces the whole vault on this phone and does not add its items to the joined vault, and the next Sync check then replaces the vault on the other devices with that copy."
     const val INTERNAL_TITLE = "Sync stopped"
     const val INTERNAL_BODY = "Sesame could not finish the Sync action, so try again."
     const val TRY_AGAIN = "Try again"
