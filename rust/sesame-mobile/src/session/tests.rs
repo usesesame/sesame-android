@@ -161,7 +161,7 @@ fn a_wrong_password_a_damaged_file_and_a_missing_file_fail_differently() {
         missing.to_string_lossy().into_owned(),
         FIXTURE_PASSWORD.as_bytes().to_vec(),
     );
-    assert!(matches!(result, Err(MobileError::UnlockFailed)));
+    assert!(matches!(result, Err(MobileError::VaultUnreadable)));
 
     let garbage = directory.path("garbage.sesame");
     std::fs::write(&garbage, b"not a vault").expect("garbage file");
@@ -1044,6 +1044,56 @@ fn a_damaged_vault_reads_as_damaged_with_a_recovery_kit_too() {
     assert_eq!(
         std::fs::read(&path).expect("vault file"),
         &bytes[..bytes.len() / 2]
+    );
+}
+
+#[test]
+fn a_vault_file_that_cannot_be_read_says_so_and_not_a_wrong_password() {
+    let directory = TestDir::new();
+    let path = directory.path("vault.sesame");
+    std::fs::create_dir(&path).expect("directory in place of the file");
+    let path = path.to_string_lossy().into_owned();
+
+    let password = VaultSession::unlock(path.clone(), FIXTURE_PASSWORD.as_bytes().to_vec());
+    let wrong = VaultSession::unlock(path.clone(), b"fictional wrong password".to_vec());
+    let recovery = VaultSession::unlock_recovery(path, b"AAAAA-AAAAA-AAAAA-AAAAA-AAAAA".to_vec());
+
+    assert!(matches!(password, Err(MobileError::VaultUnreadable)));
+    assert!(matches!(wrong, Err(MobileError::VaultUnreadable)));
+    assert!(matches!(recovery, Err(MobileError::VaultUnreadable)));
+    assert_eq!(
+        MobileError::VaultUnreadable.to_string(),
+        "Sesame could not read the vault file."
+    );
+}
+
+struct IndexingFails;
+
+impl IndexingFails {
+    fn begin() -> Self {
+        INDEXING_FAILS.with(|flag| flag.set(true));
+        Self
+    }
+}
+
+impl Drop for IndexingFails {
+    fn drop(&mut self) {
+        INDEXING_FAILS.with(|flag| flag.set(false));
+    }
+}
+
+#[test]
+fn a_payload_that_opens_with_the_right_password_but_cannot_be_indexed_reads_as_damaged() {
+    let directory = TestDir::new();
+    let _failing = IndexingFails::begin();
+
+    assert_eq!(
+        unlock_bytes(&directory, fixture_bytes(), FIXTURE_PASSWORD.as_bytes()),
+        Some(MobileError::VaultDamaged)
+    );
+    assert_eq!(
+        unlock_bytes(&directory, fixture_bytes(), b"fictional wrong password"),
+        Some(MobileError::UnlockFailed)
     );
 }
 

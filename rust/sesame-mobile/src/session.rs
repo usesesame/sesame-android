@@ -121,11 +121,31 @@ fn unlock_refusal(failure: LoadFailure, refused: MobileError) -> MobileError {
         | LoadFailure::UnsupportedFormat { .. }
         | LoadFailure::UnsafeKdf
         | LoadFailure::SizeLimit => MobileError::VaultDamaged,
-        LoadFailure::WrongPassword
-        | LoadFailure::WrongRecoveryKit
-        | LoadFailure::WrongSecret
-        | LoadFailure::LocalIo => refused,
+        LoadFailure::LocalIo => MobileError::VaultUnreadable,
+        LoadFailure::WrongPassword | LoadFailure::WrongRecoveryKit | LoadFailure::WrongSecret => {
+            refused
+        }
     }
+}
+
+#[cfg(test)]
+thread_local! {
+    pub(crate) static INDEXING_FAILS: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+fn index_vault(
+    path: PathBuf,
+    opened: &sesame_core::api::OpenedVault,
+) -> Result<UnlockedVault, MobileError> {
+    #[cfg(test)]
+    let built = if INDEXING_FAILS.with(std::cell::Cell::get) {
+        Err("The test made indexing fail.".to_string())
+    } else {
+        UnlockedVault::from_opened(path, opened)
+    };
+    #[cfg(not(test))]
+    let built = UnlockedVault::from_opened(path, opened);
+    built.map_err(|_| MobileError::VaultDamaged)
 }
 
 fn save_format_upgrade(vault: &mut UnlockedVault) -> Result<(), MobileError> {
@@ -156,8 +176,7 @@ pub(crate) fn unlock_file(
     drop(bytes);
     let opened =
         VaultLoader::open(&file, credential).map_err(|failure| unlock_refusal(failure, refused))?;
-    let mut vault = UnlockedVault::from_opened(path.to_path_buf(), &opened)
-        .map_err(|_| MobileError::UnlockFailed)?;
+    let mut vault = index_vault(path.to_path_buf(), &opened)?;
     crate::sync::upgrade::remember(&mut vault, &file, &opened);
     drop(file);
     if let Some(inner) = sync {

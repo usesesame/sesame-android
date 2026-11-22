@@ -28,13 +28,29 @@ class CopyTest {
     }
 
     @Test
-    fun aDamagedVaultSaysSoAndPointsAtTheSafetyCopiesInsteadOfThePassword() {
+    fun aDamagedVaultSaysSoAndClaimsOnlyWhatSesameKnows() {
         val message = Copy.errorMessage(VaultErrorKind.VaultDamaged)
         assertEquals(Copy.VAULT_DAMAGED, message)
-        assertTrue(message.contains("damaged"))
-        assertTrue(message.contains("safety copies"))
+        assertTrue(message.contains("damaged or in a form Sesame cannot use"))
+        assertTrue(message.contains("did not change the file"))
         assertFalse(message == Copy.errorMessage(VaultErrorKind.UnlockFailed))
         assertFalse(message.contains("with that password"))
+        assertFalse(message.contains("no master password"))
+        assertFalse(message.contains("recovery kit can open"))
+        assertFalse(message.contains("still there"))
+        assertFalse(message.contains("(") || message.contains(")"))
+        assertFalse(message.contains("\u2014") || message.contains("\u2013") || message.contains(" - "))
+    }
+
+    @Test
+    fun aVaultFileThatCannotBeReadSaysSoAndIsNotAWrongPassword() {
+        val message = Copy.errorMessage(VaultErrorKind.VaultUnreadable)
+        assertEquals(Copy.VAULT_UNREADABLE, message)
+        assertTrue(message.contains("could not read the vault file"))
+        assertTrue(message.contains("did not change the file"))
+        assertFalse(message == Copy.errorMessage(VaultErrorKind.UnlockFailed))
+        assertFalse(message == Copy.errorMessage(VaultErrorKind.VaultDamaged))
+        assertFalse(message.contains("damaged"))
         assertFalse(message.contains("(") || message.contains(")"))
         assertFalse(message.contains("\u2014") || message.contains("\u2013") || message.contains(" - "))
     }
