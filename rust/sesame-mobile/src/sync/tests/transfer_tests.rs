@@ -2058,3 +2058,130 @@ fn a_different_vault_writes_no_recovery_copy_before_it_is_refused() {
         assert_eq!(backup_count(&run.service), before);
     }
 }
+
+const SECOND_REVISION_NAME: &str = "Fictional second revision";
+
+fn killed_between_the_vault_commit_and_the_state_save(
+    edit_local: impl FnOnce(&mut VaultPayload),
+) -> ConflictRun {
+    let world = RoutineWorld::new();
+    let mut remote = fixture_payload();
+    world.lock().expect("world").add_payload(&remote);
+    remote.vault_name = SECOND_REVISION_NAME.to_string();
+    remote.revision += 1;
+    world.lock().expect("world").add_payload(&remote);
+    let (service, server, protector) = routine(&world);
+    service
+        .link_official("a".repeat(32), "Android phone".to_string())
+        .expect("linked");
+    let (session, directory) = local_session();
+    install_state(
+        &service,
+        &world.lock().expect("world"),
+        local_digest(&session),
+    );
+    session
+        .with_core(|core| {
+            let mut committed = core.open_payload()?.clone();
+            committed.vault_name = SECOND_REVISION_NAME.to_string();
+            edit_local(&mut committed);
+            core.commit(committed)
+        })
+        .expect("the vault commit that landed before the kill");
+    ConflictRun {
+        world,
+        service,
+        server,
+        protector,
+        session,
+        directory,
+    }
+}
+
+#[test]
+fn a_vault_with_the_same_changes_as_the_newer_snapshot_is_settled_without_asking() {
+    let run = killed_between_the_vault_commit_and_the_state_save(|_| {});
+    assert_eq!(state_of(&run.service).head_revision(), 1);
+
+    let status = run
+        .service
+        .sync_now(Arc::clone(&run.session))
+        .expect("sync");
+
+    assert_eq!(status.outcome, SyncOutcome::Pulled);
+    assert_eq!(
+        run.session.vault_name().expect("name"),
+        SECOND_REVISION_NAME
+    );
+    assert_eq!(state_of(&run.service).head_revision(), 2);
+    assert_eq!(snapshot_posts(&run.server), 0);
+    assert_eq!(backup_count(&run.service), 0);
+    let next = run
+        .service
+        .sync_now(Arc::clone(&run.session))
+        .expect("sync");
+    assert_eq!(next.outcome, SyncOutcome::UpToDate);
+}
+
+#[test]
+fn a_vault_that_differs_from_the_newer_snapshot_only_in_use_times_keeps_its_use_times() {
+    let run = killed_between_the_vault_commit_and_the_state_save(|payload| {
+        payload.entries[0].last_used_at = Some(1_900_000_000);
+    });
+    let used_at = |session: &Arc<VaultSession>| {
+        session
+            .with_core(|core| Ok(core.open_payload()?.entries[0].last_used_at))
+            .expect("payload")
+    };
+    assert_eq!(used_at(&run.session), Some(1_900_000_000));
+
+    let status = run
+        .service
+        .sync_now(Arc::clone(&run.session))
+        .expect("sync");
+
+    assert_eq!(status.outcome, SyncOutcome::Pulled);
+    assert_eq!(used_at(&run.session), Some(1_900_000_000));
+    assert_eq!(snapshot_posts(&run.server), 0);
+}
+
+#[test]
+fn a_vault_that_differs_from_the_newer_snapshot_in_one_item_stays_a_conflict() {
+    let run = killed_between_the_vault_commit_and_the_state_save(|payload| {
+        payload.entries[0].title = "Fictional retitled login".to_string();
+    });
+
+    let status = run
+        .service
+        .sync_now(Arc::clone(&run.session))
+        .expect("sync");
+
+    assert_eq!(status.outcome, SyncOutcome::Conflict);
+    let title = run
+        .session
+        .with_core(|core| Ok(core.open_payload()?.entries[0].title.clone()))
+        .expect("payload");
+    assert_eq!(title, "Fictional retitled login");
+    assert_eq!(state_of(&run.service).head_revision(), 1);
+    assert_eq!(snapshot_posts(&run.server), 0);
+    assert_eq!(backup_count(&run.service), 0);
+}
+
+#[test]
+fn an_edit_made_after_the_same_changes_were_found_is_kept_and_asked_about() {
+    let run = killed_between_the_vault_commit_and_the_state_save(|_| {});
+    let editor = Arc::clone(&run.session);
+    crate::sync::transfer::AFTER_LOCAL_DECISION.with(|slot| {
+        *slot.borrow_mut() = Some(Box::new(move || rename(&editor, EDIT_DURING_PULL)));
+    });
+
+    let first = run.service.sync_now(Arc::clone(&run.session));
+    let second = run.service.sync_now(Arc::clone(&run.session));
+
+    assert_eq!(first, Err(SyncFailure::VaultChanged));
+    assert_eq!(run.session.vault_name().expect("name"), EDIT_DURING_PULL);
+    assert_eq!(second.expect("sync").outcome, SyncOutcome::Conflict);
+    assert_eq!(run.session.vault_name().expect("name"), EDIT_DURING_PULL);
+    assert_eq!(state_of(&run.service).head_revision(), 1);
+    assert_eq!(snapshot_posts(&run.server), 0);
+}

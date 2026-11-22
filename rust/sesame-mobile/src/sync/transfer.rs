@@ -729,14 +729,50 @@ pub(crate) fn upload(
 
 fn conflict(
     inner: &Inner,
-    client: &Call,
     state: &mut sesame_sync::state::SyncState,
     refreshed: &Refreshed,
 ) -> Result<(), RunError> {
-    fetch_remote(client, refreshed)?;
     state.entries = refreshed.update.entries.clone();
     save_state(inner, state)?;
     Ok(())
+}
+
+fn has_same_changes_as_local(
+    session: &VaultSession,
+    remote: &VaultPayload,
+    expected_epoch: u64,
+) -> Result<bool, RunError> {
+    session
+        .with_core(|core| {
+            core.require_sync_epoch(expected_epoch)?;
+            let local = core.open_payload()?;
+            let local_digest = change_digest(&local).map_err(|_| MobileError::Internal)?;
+            let remote_digest = change_digest(remote).map_err(|_| MobileError::Internal)?;
+            Ok(local_digest == remote_digest)
+        })
+        .map_err(mobile_error)
+}
+
+fn pull_remote(
+    inner: &Inner,
+    session: &VaultSession,
+    state: &mut sesame_sync::state::SyncState,
+    refreshed: &Refreshed,
+    remote: &Remote,
+    payload: VaultPayload,
+    expected_epoch: u64,
+) -> Result<(), RunError> {
+    let digest = apply_remote(
+        session,
+        &JoinedVault::load(inner, state),
+        expected_epoch,
+        payload,
+    )?;
+    state.entries = refreshed.update.entries.clone();
+    state.head = Some(remote.header.clone());
+    state.payload_digest = digest;
+    state.receipt = refreshed.update.receipt.clone();
+    save_state(inner, state)
 }
 
 fn post_checkpoint(
@@ -936,26 +972,38 @@ fn run_transfer(
                     TransferRun::Pushed
                 }
                 UploadDecision::Conflict { .. } => {
-                    conflict(inner, client, state, &refreshed)?;
-                    TransferRun::Conflict
+                    let remote = fetch_remote(client, &refreshed)?;
+                    let (_bytes, payload) = decrypt_remote(session, &remote)?;
+                    if has_same_changes_as_local(session, &payload, local.epoch)? {
+                        pull_remote(
+                            inner,
+                            session,
+                            state,
+                            &refreshed,
+                            &remote,
+                            payload,
+                            local.epoch,
+                        )?;
+                        TransferRun::Pulled
+                    } else {
+                        conflict(inner, state, &refreshed)?;
+                        TransferRun::Conflict
+                    }
                 }
             }
         }
         sesame_sync::flow::TransferChoice::Download { .. } => {
-            let expected_epoch = local.epoch;
             let remote = fetch_remote(client, &refreshed)?;
             let (_bytes, payload) = decrypt_remote(session, &remote)?;
-            let digest = apply_remote(
+            pull_remote(
+                inner,
                 session,
-                &JoinedVault::load(inner, state),
-                expected_epoch,
+                state,
+                &refreshed,
+                &remote,
                 payload,
+                local.epoch,
             )?;
-            state.entries = refreshed.update.entries.clone();
-            state.head = Some(remote.header.clone());
-            state.payload_digest = digest;
-            state.receipt = refreshed.update.receipt.clone();
-            save_state(inner, state)?;
             TransferRun::Pulled
         }
         sesame_sync::flow::TransferChoice::AlreadyCurrent => TransferRun::UpToDate,
