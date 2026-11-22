@@ -51,6 +51,7 @@ class CopyTest {
             FillRefusal.TooComplex,
             FillRefusal.UnknownWebsite,
             FillRefusal.NotARecognisedBrowser,
+            FillRefusal.BrowserSignerNotListed,
         ) +
             RefusalReason.entries.map { FillRefusal.UnsafeRequester(it) }
         refusals.forEach { assertTrue(Copy.refusalMessage(it).endsWith(".")) }

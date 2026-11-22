@@ -10,6 +10,7 @@ sealed interface FillRefusal {
     data class UnsafeRequester(val reason: RefusalReason) : FillRefusal
     data object UnknownWebsite : FillRefusal
     data object NotARecognisedBrowser : FillRefusal
+    data object BrowserSignerNotListed : FillRefusal
 }
 
 sealed interface FillContextResult {
@@ -55,12 +56,16 @@ object FillRules {
             is RequesterResult.Allowed -> requester.requester
         }
         val app = Requester(allowed.target.copy(webOrigin = null), allowed.label)
-        if (!KnownBrowsers.isBrowser(app.target, browsers)) {
-            return if (found.hasWebContent) {
-                FillDecision.Refused(FillRefusal.NotARecognisedBrowser)
-            } else {
-                FillDecision.Ready(app, found.username, found.password)
-            }
+        when (KnownBrowsers.standing(app.target, browsers)) {
+            BrowserStanding.ListedWithAnotherSigner ->
+                return FillDecision.Refused(FillRefusal.BrowserSignerNotListed)
+            BrowserStanding.NotListed ->
+                return if (found.hasWebContent) {
+                    FillDecision.Refused(FillRefusal.NotARecognisedBrowser)
+                } else {
+                    FillDecision.Ready(app, found.username, found.password)
+                }
+            BrowserStanding.Recognised -> Unit
         }
         val page = found.page ?: return FillDecision.Refused(FillRefusal.UnknownWebsite)
         val scheme = page.scheme ?: return FillDecision.Refused(FillRefusal.UnknownWebsite)

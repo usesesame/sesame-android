@@ -617,5 +617,7 @@ object Copy {
             "Sesame fills passwords in a browser only on https websites it can identify, and this page did not give a usable address."
         FillRefusal.NotARecognisedBrowser ->
             "This app is not a recognised browser, so Sesame does not fill passwords on web pages that it shows."
+        FillRefusal.BrowserSignerNotListed ->
+            "This app has the name of a recognised browser but is not signed like it, so Sesame does not fill passwords here."
     }
 }

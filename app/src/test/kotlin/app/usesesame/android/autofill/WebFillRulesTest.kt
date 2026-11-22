@@ -370,4 +370,53 @@ class WebFillRulesTest {
         assertFalse(message.contains(" - "))
     }
 
+    @Test
+    fun aListedBrowserPackageWithAnotherSignerIsRefusedAndNotFilledAsAnApp() {
+        val claims = listOf(
+            requester("com.android.chrome", listOf(otherDigest), "Chrome"),
+            requester("com.android.chrome", listOf(chromeDigest, otherDigest), "Chrome"),
+            requester("com.android.chrome", emptyList(), "Chrome"),
+            requester("org.mozilla.firefox", listOf(otherDigest), "Firefox"),
+            requester("com.brave.browser", listOf(chromeDigest), "Brave"),
+        )
+        val pages = listOf(
+            form(field(2, passwordField, domain = "northwind.test")),
+            form(noPage),
+        )
+        for (claim in claims) {
+            for (parsed in pages) {
+                val decision = refusedWithoutAskingAboutTheDomain(claim, parsed)
+                assertEquals(FillDecision.Refused(FillRefusal.BrowserSignerNotListed), decision)
+            }
+        }
+    }
+
+    @Test
+    fun aBrowserStandingNamesWhetherItsPackageAndSignersAreListed() {
+        assertEquals(
+            BrowserStanding.Recognised,
+            KnownBrowsers.standing(FillTarget("com.android.chrome", listOf(chromeDigest))),
+        )
+        assertEquals(
+            BrowserStanding.ListedWithAnotherSigner,
+            KnownBrowsers.standing(FillTarget("com.android.chrome", listOf(otherDigest))),
+        )
+        assertEquals(
+            BrowserStanding.ListedWithAnotherSigner,
+            KnownBrowsers.standing(FillTarget("com.android.chrome", emptyList())),
+        )
+        assertEquals(
+            BrowserStanding.NotListed,
+            KnownBrowsers.standing(FillTarget("test.example.app", listOf(chromeDigest))),
+        )
+    }
+
+    @Test
+    fun theUnverifiedBrowserRefusalIsAPlainSentence() {
+        val message = Copy.refusalMessage(FillRefusal.BrowserSignerNotListed)
+        assertTrue(message.endsWith("."))
+        assertFalse(message.contains("("))
+        assertFalse(message.contains(" - "))
+    }
+
 }
