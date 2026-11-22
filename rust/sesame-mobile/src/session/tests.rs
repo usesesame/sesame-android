@@ -1422,6 +1422,54 @@ fn the_session_lists_logins_for_a_web_target() {
     );
 }
 
+fn set_never_fill(core: &mut SessionCore) {
+    edit_payload(core, |payload| {
+        payload.entries[0].match_rule = MatchRule::Never;
+    });
+}
+
+#[test]
+fn a_never_fill_login_is_not_listed_for_an_app_target() {
+    let directory = TestDir::new();
+    let mut core = unlocked_core(&directory);
+    set_never_fill(&mut core);
+    let listed = login_ids(core.logins_for(&app()).expect("for app"));
+    assert!(
+        !listed.contains(&first_id()),
+        "the login set to Never fill was offered to an app: {listed:?}"
+    );
+}
+
+#[test]
+fn a_never_fill_login_is_not_released_to_an_app_target() {
+    let directory = TestDir::new();
+    let mut core = unlocked_core(&directory);
+    set_never_fill(&mut core);
+    let now = Instant::now();
+    let released = core
+        .begin_release(now, &first_id(), &app())
+        .and_then(|ticket| core.redeem(now, &ticket, &app()));
+    assert!(
+        released.is_err(),
+        "the login set to Never fill was released to an app"
+    );
+}
+
+#[test]
+fn a_login_set_to_never_fill_while_an_app_release_is_pending_is_not_released() {
+    let directory = TestDir::new();
+    let mut core = unlocked_core(&directory);
+    let now = Instant::now();
+    let ticket = core
+        .begin_release(now, &first_id(), &app())
+        .expect("ticket");
+    set_never_fill(&mut core);
+    assert!(matches!(
+        core.redeem(now, &ticket, &app()),
+        Err(MobileError::ReleaseRefused)
+    ));
+}
+
 #[test]
 fn a_login_is_not_released_to_an_ip_page_through_an_extra_address() {
     let directory = TestDir::new();

@@ -7,7 +7,7 @@ use sesame_core::loader::{Credential, LoadFailure, VaultLoader};
 use sesame_core::pending_import::PendingImport;
 use sesame_core::record_store::OpenedPayload;
 use sesame_core::storage::{commit_payload_change, persist_session};
-use sesame_core::types::{Folder, TaggedItem, VaultPayload};
+use sesame_core::types::{Folder, MatchRule, TaggedItem, VaultEntry, VaultPayload};
 use sesame_core::{fill_secret, UnlockedVault};
 use zeroize::Zeroizing;
 
@@ -69,12 +69,23 @@ fn new_ticket() -> Result<String, MobileError> {
     Ok(bytes.iter().map(|byte| format!("{byte:02x}")).collect())
 }
 
-fn login_allowed_on(vault: &UnlockedVault, item_id: &str, origin: &NormalizedOrigin) -> bool {
+fn login_fillable_for(entry: &VaultEntry, origin: Option<&NormalizedOrigin>) -> bool {
+    match origin {
+        Some(origin) => login_match(entry, origin).is_some(),
+        None => entry.match_rule != MatchRule::Never,
+    }
+}
+
+fn login_allowed_for(
+    vault: &UnlockedVault,
+    item_id: &str,
+    origin: Option<&NormalizedOrigin>,
+) -> bool {
     vault
         .open_item(item_id)
         .ok()
         .is_some_and(|item| match &*item {
-            TaggedItem::Login(entry) => login_match(entry, origin).is_some(),
+            TaggedItem::Login(entry) => login_fillable_for(entry, origin),
             _ => false,
         })
 }
@@ -293,6 +304,13 @@ impl SessionCore {
     }
 
     pub(crate) fn logins(&self) -> Result<Vec<LoginSummary>, MobileError> {
+        self.login_summaries(|_| true)
+    }
+
+    fn login_summaries(
+        &self,
+        keep: impl Fn(&VaultEntry) -> bool,
+    ) -> Result<Vec<LoginSummary>, MobileError> {
         let vault = self.vault()?;
         let mut logins = Vec::new();
         for summary in vault.snapshot().entries {
@@ -300,6 +318,9 @@ impl SessionCore {
                 .open_item(&summary.id)
                 .map_err(|_| MobileError::Internal)?;
             if let TaggedItem::Login(entry) = &*item {
+                if !keep(entry) {
+                    continue;
+                }
                 logins.push(LoginSummary {
                     id: entry.id.clone(),
                     title: entry.title.clone(),
@@ -315,7 +336,7 @@ impl SessionCore {
     pub(crate) fn logins_for(&self, target: &FillTarget) -> Result<Vec<LoginSummary>, MobileError> {
         let target = CanonicalTarget::new(target).ok_or(MobileError::InvalidInput)?;
         let Some(origin) = &target.web_origin else {
-            return self.logins();
+            return self.login_summaries(|entry| login_fillable_for(entry, None));
         };
         let vault = self.vault()?;
         let mut matches = Vec::new();
@@ -374,10 +395,8 @@ impl SessionCore {
         let vault = self.vault.as_ref().ok_or(MobileError::Locked)?;
         let target = CanonicalTarget::new(target).ok_or(MobileError::InvalidInput)?;
         let revision = login_revision(vault, item_id).ok_or(MobileError::ItemNotFound)?;
-        if let Some(origin) = &target.web_origin {
-            if !login_allowed_on(vault, item_id, origin) {
-                return Err(MobileError::ReleaseRefused);
-            }
+        if !login_allowed_for(vault, item_id, target.web_origin.as_ref()) {
+            return Err(MobileError::ReleaseRefused);
         }
         self.pending.retain(|_, pending| pending.deadline > now);
         if self.pending.len() >= MAX_PENDING_TICKETS {
@@ -421,16 +440,10 @@ impl SessionCore {
         let item = vault
             .open_item(&pending.item_id)
             .map_err(|_| MobileError::ReleaseRefused)?;
-        let allowed_here = |entry: &sesame_core::types::VaultEntry| {
-            pending
-                .target
-                .web_origin
-                .as_ref()
-                .is_none_or(|origin| login_match(entry, origin).is_some())
-        };
         match &*item {
             TaggedItem::Login(entry)
-                if entry.revision == pending.revision && allowed_here(entry) =>
+                if entry.revision == pending.revision
+                    && login_fillable_for(entry, pending.target.web_origin.as_ref()) =>
             {
                 Ok(ReleasedLogin {
                     username: entry.username.as_bytes().to_vec(),
