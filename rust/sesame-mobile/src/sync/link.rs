@@ -1,5 +1,3 @@
-use std::sync::Arc;
-
 use sesame_core::types::{
     DesktopLinkResponse, DesktopServiceStatusResponse, ServiceConnectionFile,
 };
@@ -268,6 +266,7 @@ pub(crate) fn link_official(
     let document = official_document(inner)?;
     require_linking_enabled(&document, &inner.app_version, sesame_sync::ANDROID_PLATFORM)
         .map_err(|_| SyncFailure::Incompatible)?;
+    inner.retirement.reopen_when_idle(&inner.coordinator);
     require_key(&inner.dir, &inner.protector, KeyUse::Write)?;
     let linked = link_request(inner, inner.official_address.as_str(), &code, &name)?;
     let token = linked.access_token.as_bytes().to_vec();
@@ -339,6 +338,7 @@ pub(crate) fn link_custom_server(
     if info.fingerprint != confirmed {
         return Err(SyncFailure::ServerRefused);
     }
+    inner.retirement.reopen_when_idle(&inner.coordinator);
     require_key(&inner.dir, &inner.protector, KeyUse::Write)?;
     let linked = link_request(inner, parsed.address.as_str(), &code, &name)?;
     let bound = bind_token(&parsed.address, &linked.access_token);
@@ -378,7 +378,7 @@ pub(crate) fn connect(inner: &Inner) -> Result<Call, SyncFailure> {
                 token,
                 inner.official_key.clone(),
                 true,
-                Arc::clone(&inner.transport),
+                inner.run_transport(),
             ))
         }
         Target::Custom { address, pin } => {
@@ -390,7 +390,7 @@ pub(crate) fn connect(inner: &Inner) -> Result<Call, SyncFailure> {
                 token,
                 pin.capability_public_key,
                 false,
-                Arc::clone(&inner.transport),
+                inner.run_transport(),
             ))
         }
     }

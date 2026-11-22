@@ -717,7 +717,7 @@ fn post_checkpoint(
         at: now,
     });
     let _ = save_state(inner, state);
-    let _ = write_meta(&inner.dir, now);
+    let _ = write_meta(inner, now);
     true
 }
 
@@ -890,7 +890,7 @@ fn run_transfer(
         sesame_sync::flow::TransferChoice::AlreadyCurrent => TransferRun::UpToDate,
     };
     post_checkpoint(inner, client, identity, state);
-    let _ = write_meta(&inner.dir, unix_timestamp());
+    let _ = write_meta(inner, unix_timestamp());
     Ok((run, refreshed.peer_confirmed_at))
 }
 

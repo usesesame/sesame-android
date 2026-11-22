@@ -1049,9 +1049,35 @@ fn keeping_this_phone_in_a_conflict_never_uploads_a_different_vault() {
     assert!(head_opens_with_the_synced_key(&run.world));
 }
 
+struct Hold {
+    method: &'static str,
+    endpoint: &'static str,
+    entered: std::sync::mpsc::Sender<()>,
+    release: std::sync::mpsc::Receiver<()>,
+}
+
 struct Reachable {
     server: Arc<FakeServer>,
     down: std::sync::atomic::AtomicBool,
+    hold: Mutex<Option<Hold>>,
+}
+
+impl Reachable {
+    fn hold_next(
+        &self,
+        method: &'static str,
+        endpoint: &'static str,
+    ) -> (std::sync::mpsc::Receiver<()>, std::sync::mpsc::Sender<()>) {
+        let (entered, entry) = std::sync::mpsc::channel();
+        let (release, held) = std::sync::mpsc::channel();
+        *self.hold.lock().expect("hold") = Some(Hold {
+            method,
+            endpoint,
+            entered,
+            release: held,
+        });
+        (entry, release)
+    }
 }
 
 impl crate::sync::SyncTransport for Reachable {
@@ -1062,7 +1088,21 @@ impl crate::sync::SyncTransport for Reachable {
         if self.down.load(std::sync::atomic::Ordering::SeqCst) {
             return Err(crate::sync::SyncTransportError::Offline);
         }
-        self.server.execute(request)
+        let holds = self
+            .hold
+            .lock()
+            .expect("hold")
+            .as_ref()
+            .is_some_and(|hold| {
+                request.method == hold.method && request.url.ends_with(hold.endpoint)
+            });
+        let reply = self.server.execute(request);
+        if holds {
+            let hold = self.hold.lock().expect("hold").take().expect("hold");
+            hold.entered.send(()).expect("entered");
+            hold.release.recv().expect("released");
+        }
+        reply
     }
 }
 
@@ -1092,6 +1132,7 @@ fn removal_run_with(extra_pause: Option<Arc<ReleasingPause>>) -> RemovalRun {
     let transport = Arc::new(Reachable {
         server: Arc::clone(&server),
         down: std::sync::atomic::AtomicBool::new(false),
+        hold: Mutex::new(None),
     });
     let protector = FakeProtector::new();
     let pause = RecordingPause::new();
@@ -1360,6 +1401,126 @@ fn a_wrong_password_returns_no_leave_result_and_sends_no_leave() {
     assert_eq!(result, Err(crate::error::MobileError::PasswordIncorrect));
     assert!(!posted(&run.server, "POST", "/v1/sync/devices/remove"));
     assert!(!posted(&run.server, "DELETE", "/v1/desktop/connection"));
+    assert!(!inner(&run.service).retirement.is_retired());
+}
+
+fn late_run_held_at(
+    method: &'static str,
+    endpoint: &'static str,
+) -> (
+    RemovalRun,
+    std::thread::JoinHandle<()>,
+    std::sync::mpsc::Sender<()>,
+) {
+    let run = removal_run();
+    let (entered, release) = run.transport.hold_next(method, endpoint);
+    let late = {
+        let service = Arc::clone(&run.service);
+        let session = Arc::clone(&run.session);
+        std::thread::spawn(move || {
+            let _ = service.sync_now(session);
+        })
+    };
+    entered
+        .recv_timeout(std::time::Duration::from_secs(30))
+        .expect("the run reached the held request");
+    (run, late, release)
+}
+
+#[test]
+fn a_sync_run_that_outlives_the_wait_writes_no_file_after_the_removal_finished() {
+    let (run, late, release) = late_run_held_at("POST", "/v1/sync/checkpoints");
+
+    run.session
+        .delete_local_vault(PASSWORD.as_bytes().to_vec(), Some(Arc::clone(&run.service)))
+        .expect("removed");
+    assert_eq!(run.pause.slept().len(), 480);
+    assert_eq!(sync_files(&run.service), 0);
+    let created = run
+        .protector
+        .created
+        .load(std::sync::atomic::Ordering::SeqCst);
+
+    release.send(()).expect("released");
+    late.join().expect("the late run ended");
+
+    assert_eq!(sync_files(&run.service), 0);
+    assert!(!files::state_path(&inner(&run.service).dir).exists());
+    assert!(!files::meta_path(&inner(&run.service).dir).exists());
+    assert_eq!(
+        run.protector
+            .created
+            .load(std::sync::atomic::Ordering::SeqCst),
+        created
+    );
+    assert!(!run.protector.has_key());
+}
+
+#[test]
+fn a_sync_run_that_outlives_the_wait_sends_nothing_after_the_removal_finished() {
+    let (run, late, release) = late_run_held_at("GET", "/v1/sync/state");
+
+    run.session
+        .delete_local_vault(PASSWORD.as_bytes().to_vec(), Some(Arc::clone(&run.service)))
+        .expect("removed");
+    let sent = run.server.requests().len();
+
+    release.send(()).expect("released");
+    late.join().expect("the late run ended");
+
+    assert_eq!(run.server.requests().len(), sent);
+}
+
+#[test]
+fn a_finished_removal_refuses_every_later_sync_write() {
+    let run = removal_run();
+    let state = state_of(&run.service);
+    run.session
+        .delete_local_vault(PASSWORD.as_bytes().to_vec(), Some(Arc::clone(&run.service)))
+        .expect("removed");
+
+    assert!(crate::sync::transfer::save_state(inner(&run.service), &state).is_err());
+    assert!(files::write_meta(inner(&run.service), 1).is_err());
+    assert!(inner(&run.service).protector.protect(vec![1]).is_err());
+    assert!(inner(&run.service).protector.create_key().is_err());
+    assert_eq!(sync_files(&run.service), 0);
+}
+
+#[test]
+fn linking_again_after_a_removal_lets_sync_write_again() {
+    let run = removal_run();
+    run.session
+        .delete_local_vault(PASSWORD.as_bytes().to_vec(), Some(Arc::clone(&run.service)))
+        .expect("removed");
+
+    run.service
+        .link_official("b".repeat(32), "Android phone".to_string())
+        .expect("linked again");
+
+    assert!(run.service.local_status().enrolled);
+    assert!(!inner(&run.service).retirement.is_retired());
+    assert!(files::write_meta(inner(&run.service), 1).is_ok());
+}
+
+#[test]
+fn linking_while_a_late_run_still_holds_sync_keeps_the_removal_final() {
+    let run = removal_run();
+    let held = inner(&run.service)
+        .coordinator
+        .begin_manual()
+        .expect("held");
+    run.session
+        .delete_local_vault(PASSWORD.as_bytes().to_vec(), Some(Arc::clone(&run.service)))
+        .expect("removed");
+
+    let linked = run
+        .service
+        .link_official("b".repeat(32), "Android phone".to_string());
+
+    assert!(linked.is_err());
+    assert!(inner(&run.service).retirement.is_retired());
+    assert_eq!(sync_files(&run.service), 0);
+    drop(held);
 }
 
 fn rename(session: &Arc<VaultSession>, name: &str) {

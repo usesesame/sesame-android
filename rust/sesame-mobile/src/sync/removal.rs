@@ -45,6 +45,7 @@ pub(crate) fn begin<'a>(
 
 impl Removal<'_> {
     pub(crate) fn finish(self) -> Result<SyncLeaveResult, SyncFailure> {
+        self.inner.retirement.retire();
         let _ = crate::sync::link::unlink(self.inner);
         let wiped = files::remove_everything(&self.inner.dir);
         let key_deleted = self.inner.protector.delete_key().is_ok();

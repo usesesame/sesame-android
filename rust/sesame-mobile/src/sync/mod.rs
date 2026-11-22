@@ -7,6 +7,7 @@ mod leave;
 mod link;
 mod protector;
 pub(crate) mod removal;
+mod retirement;
 mod transfer;
 pub(crate) mod upgrade;
 
@@ -357,6 +358,7 @@ pub(crate) struct Inner {
     pub(crate) coordinator: Coordinator,
     pub(crate) join_cancel: AtomicBool,
     pub(crate) pause: Arc<dyn Pause>,
+    pub(crate) retirement: Arc<retirement::Retirement>,
     #[cfg(feature = "e2e")]
     pub(crate) e2e: bool,
 }
@@ -372,6 +374,13 @@ pub(crate) fn skips_capabilities(_inner: &Inner) -> bool {
 }
 
 impl Inner {
+    pub(crate) fn run_transport(&self) -> Arc<dyn SyncTransport> {
+        Arc::new(retirement::RetirableTransport {
+            inner: Arc::clone(&self.transport),
+            retirement: Arc::clone(&self.retirement),
+        })
+    }
+
     pub(crate) fn official_pin(
         &self,
     ) -> Result<sesame_sync::server_trust::CustomServerPin, SyncFailure> {
@@ -445,6 +454,11 @@ impl SyncService {
         if sesame_sync::version::parse(&app_version).is_none() {
             return Err(SyncFailure::InvalidInput);
         }
+        let retirement = Arc::new(retirement::Retirement::default());
+        let protector: Arc<dyn SyncDeviceProtector> = Arc::new(retirement::RetirableProtector {
+            inner: protector,
+            retirement: Arc::clone(&retirement),
+        });
         Ok(Arc::new(Self {
             inner: Arc::new(Inner {
                 dir,
@@ -456,6 +470,7 @@ impl SyncService {
                 coordinator: Coordinator::new(),
                 join_cancel: AtomicBool::new(false),
                 pause,
+                retirement,
                 #[cfg(feature = "e2e")]
                 e2e: false,
             }),
@@ -505,6 +520,11 @@ impl SyncService {
             return Err(SyncFailure::InvalidInput);
         }
         let name = link::validate_device_name(&connection.device_name)?;
+        let retirement = Arc::new(retirement::Retirement::default());
+        let protector: Arc<dyn SyncDeviceProtector> = Arc::new(retirement::RetirableProtector {
+            inner: protector,
+            retirement: Arc::clone(&retirement),
+        });
         let service = Arc::new(Self {
             inner: Arc::new(Inner {
                 dir,
@@ -516,6 +536,7 @@ impl SyncService {
                 coordinator: Coordinator::new(),
                 join_cancel: AtomicBool::new(false),
                 pause: Arc::new(ThreadPause),
+                retirement,
                 e2e: true,
             }),
         });
