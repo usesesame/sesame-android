@@ -747,19 +747,43 @@ impl VaultSession {
         &self,
         master_password: Vec<u8>,
         sync: Option<Arc<crate::sync::SyncService>>,
-    ) -> Result<crate::sync::SyncLeaveResult, MobileError> {
+    ) -> Result<crate::sync::RemovalOutcome, MobileError> {
         let master_password = Zeroizing::new(master_password);
+        let vault_file = self.with_core(|core| {
+            core.confirm_local_vault_removal(&master_password)?;
+            core.vault_path()
+        })?;
         let Some(sync) = sync else {
-            return self
-                .with_core(|core| core.delete_local_vault(&master_password))
-                .map(|()| crate::sync::SyncLeaveResult::NotInSync);
+            return Ok(self.remove_vault_last(
+                &master_password,
+                &vault_file,
+                crate::sync::SyncLeaveResult::NotInSync,
+            ));
         };
-        self.with_core(|core| core.confirm_local_vault_removal(&master_password))?;
         let removal = crate::sync::removal::begin(sync.inner(), self, &master_password);
-        let deleted = self.with_core(|core| core.delete_local_vault(&master_password));
-        let forgotten = removal.finish();
-        deleted?;
-        forgotten.map_err(|_| MobileError::StorageFailed)
+        if !removal.wipe() {
+            return Ok(crate::sync::RemovalOutcome {
+                sync: removal.leave(),
+                vault: crate::sync::VaultRemoval::SyncNotWiped,
+            });
+        }
+        Ok(self.remove_vault_last(&master_password, &vault_file, removal.leave()))
+    }
+}
+
+impl VaultSession {
+    fn remove_vault_last(
+        &self,
+        master_password: &[u8],
+        vault_file: &std::path::Path,
+        sync: crate::sync::SyncLeaveResult,
+    ) -> crate::sync::RemovalOutcome {
+        let vault = match self.with_core(|core| core.delete_local_vault(master_password)) {
+            Ok(()) => crate::sync::VaultRemoval::Removed,
+            Err(_) if vault_file.exists() => crate::sync::VaultRemoval::Kept,
+            Err(_) => crate::sync::VaultRemoval::LeftoverFiles,
+        };
+        crate::sync::RemovalOutcome { sync, vault }
     }
 }
 

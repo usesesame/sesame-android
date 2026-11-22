@@ -584,28 +584,36 @@ pub(crate) fn refresh_connection_status(
     })
 }
 
-pub(crate) fn unlink(inner: &Inner) -> Result<bool, SyncFailure> {
-    let stored = read_connection(inner)?;
-    let revoked = match stored {
-        Some(stored) => {
-            let pinned = match &stored.target {
-                Target::Official { .. } => true,
-                Target::Custom { address, pin } => pinned_document(inner, address, pin).is_ok(),
-            };
-            let base_url = stored.target.base_url().to_string();
-            pinned
-                && crate::sync::http::send_token(
-                    &inner.transport,
-                    "DELETE",
-                    format!("{base_url}/v1/desktop/connection"),
-                    &stored.token,
-                    None,
-                    SERVICE_RESPONSE_LIMIT,
-                )
-                .is_ok()
-        }
-        None => true,
+fn revoke_stored(inner: &Inner, stored: Option<StoredConnection>) -> bool {
+    let Some(stored) = stored else {
+        return true;
     };
+    let pinned = match &stored.target {
+        Target::Official { .. } => true,
+        Target::Custom { address, pin } => pinned_document(inner, address, pin).is_ok(),
+    };
+    let base_url = stored.target.base_url().to_string();
+    pinned
+        && crate::sync::http::send_token(
+            &inner.transport,
+            "DELETE",
+            format!("{base_url}/v1/desktop/connection"),
+            &stored.token,
+            None,
+            SERVICE_RESPONSE_LIMIT,
+        )
+        .is_ok()
+}
+
+pub(crate) fn revoke_connection(inner: &Inner) -> bool {
+    match read_connection(inner) {
+        Ok(stored) => revoke_stored(inner, stored),
+        Err(_) => false,
+    }
+}
+
+pub(crate) fn unlink(inner: &Inner) -> Result<bool, SyncFailure> {
+    let revoked = revoke_stored(inner, read_connection(inner)?);
     remove_connection(inner)?;
     crate::sync::files::remove_state(&inner.dir)?;
     crate::sync::files::remove_identity(&inner.dir)?;

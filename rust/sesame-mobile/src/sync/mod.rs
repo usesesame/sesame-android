@@ -125,6 +125,20 @@ pub enum SyncLeaveResult {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, uniffi::Enum)]
+pub enum VaultRemoval {
+    Removed,
+    Kept,
+    LeftoverFiles,
+    SyncNotWiped,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, uniffi::Record)]
+pub struct RemovalOutcome {
+    pub sync: SyncLeaveResult,
+    pub vault: VaultRemoval,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, uniffi::Enum)]
 pub enum SyncConflictChoice {
     ThisDevice,
     OtherDevice,
@@ -469,6 +483,10 @@ impl SyncService {
             return Err(SyncFailure::InvalidInput);
         }
         let retirement = Arc::new(retirement::Retirement::default());
+        let transport: Arc<dyn SyncTransport> = Arc::new(retirement::DeadlineTransport {
+            inner: transport,
+            retirement: Arc::clone(&retirement),
+        });
         let protector: Arc<dyn SyncDeviceProtector> = Arc::new(retirement::RetirableProtector {
             inner: protector,
             retirement: Arc::clone(&retirement),
@@ -535,6 +553,10 @@ impl SyncService {
         }
         let name = link::validate_device_name(&connection.device_name)?;
         let retirement = Arc::new(retirement::Retirement::default());
+        let transport: Arc<dyn SyncTransport> = Arc::new(retirement::DeadlineTransport {
+            inner: transport,
+            retirement: Arc::clone(&retirement),
+        });
         let protector: Arc<dyn SyncDeviceProtector> = Arc::new(retirement::RetirableProtector {
             inner: protector,
             retirement: Arc::clone(&retirement),

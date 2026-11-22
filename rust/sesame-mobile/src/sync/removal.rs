@@ -4,7 +4,7 @@ use sesame_sync::coordinator::ManualRun;
 
 use crate::session::VaultSession;
 use crate::sync::leave::Departure;
-use crate::sync::{files, Inner, SyncFailure, SyncLeaveResult};
+use crate::sync::{files, Inner, SyncLeaveResult};
 
 const QUIET_POLL: Duration = Duration::from_millis(250);
 const QUIET_POLLS: u32 = 480;
@@ -31,10 +31,16 @@ pub(crate) fn begin<'a>(
     master_password: &[u8],
 ) -> Removal<'a> {
     let run = wait_for_quiet(inner);
-    let leave = match crate::sync::leave::depart(inner, session, master_password) {
-        Ok((Departure::NotJoined, _)) => SyncLeaveResult::NotInSync,
+    inner.retirement.limit_server_time();
+    let departure = crate::sync::leave::depart(inner, session, master_password);
+    let revoked = crate::sync::link::revoke_connection(inner);
+    inner.retirement.end_server_time();
+    let leave = match departure {
+        Ok((Departure::NotJoined, _)) if revoked => SyncLeaveResult::NotInSync,
         Ok((Departure::ServerKnows, _)) => SyncLeaveResult::Left,
-        Ok((Departure::LocalOnly, _)) | Err(_) => SyncLeaveResult::NotReached,
+        Ok((Departure::NotJoined | Departure::LocalOnly, _)) | Err(_) => {
+            SyncLeaveResult::NotReached
+        }
     };
     Removal {
         inner,
@@ -44,16 +50,20 @@ pub(crate) fn begin<'a>(
 }
 
 impl Removal<'_> {
-    pub(crate) fn finish(self) -> Result<SyncLeaveResult, SyncFailure> {
+    pub(crate) fn leave(&self) -> SyncLeaveResult {
+        self.leave
+    }
+
+    pub(crate) fn wipe_files(&self) -> bool {
         self.inner.retirement.retire();
-        let _ = crate::sync::link::unlink(self.inner);
-        let wiped = files::remove_everything(&self.inner.dir);
-        let key_deleted = self.inner.protector.delete_key().is_ok();
-        wiped?;
-        if key_deleted {
-            Ok(self.leave)
-        } else {
-            Err(SyncFailure::StorageFailed)
-        }
+        files::remove_everything(&self.inner.dir).is_ok()
+    }
+
+    pub(crate) fn delete_key(&self) -> bool {
+        matches!(self.inner.protector.delete_key(), Ok(true))
+    }
+
+    pub(crate) fn wipe(&self) -> bool {
+        self.wipe_files() && self.delete_key()
     }
 }
