@@ -63,6 +63,7 @@ pub(crate) enum RunError {
     IdentityLost,
     Locked,
     Storage(String),
+    SyncedDataUnopenable,
     VaultChanged,
     OtherVault,
     OtherKey,
@@ -92,6 +93,7 @@ impl RunError {
                     .to_string()
             }
             Self::Locked => "Unlock the vault before syncing.".to_string(),
+            Self::SyncedDataUnopenable => SyncFailure::SyncedDataUnopenable.to_string(),
             Self::VaultChanged => {
                 "The vault changed while Sync was working. Try again.".to_string()
             }
@@ -113,6 +115,7 @@ pub(crate) fn run_failure(error: RunError) -> SyncFailure {
         RunError::IdentityLost => SyncFailure::IdentityLost,
         RunError::Locked => SyncFailure::Locked,
         RunError::Storage(_) => SyncFailure::StorageFailed,
+        RunError::SyncedDataUnopenable => SyncFailure::SyncedDataUnopenable,
         RunError::VaultChanged => SyncFailure::VaultChanged,
         RunError::OtherVault => SyncFailure::OtherVault,
         RunError::OtherKey => SyncFailure::OtherKey,
@@ -157,6 +160,7 @@ impl From<SyncFailure> for RunError {
             }
             SyncFailure::IdentityLost => Self::IdentityLost,
             SyncFailure::VaultChanged => Self::VaultChanged,
+            SyncFailure::SyncedDataUnopenable => Self::SyncedDataUnopenable,
             SyncFailure::OtherVault => Self::OtherVault,
             SyncFailure::OtherKey => Self::OtherKey,
             SyncFailure::StorageFailed => {
@@ -553,44 +557,39 @@ fn decrypt_remote(
     remote: &Remote,
 ) -> Result<(Vec<u8>, VaultPayload), RunError> {
     session
-        .with_core(|core| {
-            let vault = core.vault_ref()?;
-            decrypt_remote_payload(vault, remote)
-        })
-        .map_err(mobile_error)
+        .with_core(|core| Ok(decrypt_remote_payload(core.vault_ref()?, remote)))
+        .map_err(mobile_error)?
 }
 
 pub(crate) fn decrypt_remote_payload(
     vault: &sesame_core::UnlockedVault,
     remote: &Remote,
-) -> Result<(Vec<u8>, VaultPayload), MobileError> {
+) -> Result<(Vec<u8>, VaultPayload), RunError> {
     let ciphertext = URL_SAFE_NO_PAD
         .decode(&remote.ciphertext)
-        .map_err(|_| MobileError::Internal)?;
+        .map_err(|_| RunError::SyncedDataUnopenable)?;
     remote
         .header
         .verify_ciphertext(&ciphertext)
-        .map_err(|_| MobileError::Internal)?;
+        .map_err(|_| RunError::SyncedDataUnopenable)?;
     let blob = CipherBlob {
         nonce: remote.header.nonce.clone(),
         ciphertext: remote.ciphertext.clone(),
     };
-    let mut newer = false;
+    let mut refusal = None;
     let authenticated = vault
         .expose_vault_key(|key| {
             VaultLoader::open_snapshot(remote.header.version, key, &blob, &remote.header.aad())
                 .map_err(|failure| {
-                    newer = matches!(failure, LoadFailure::RecoveryRequired { .. });
+                    refusal = Some(if matches!(failure, LoadFailure::RecoveryRequired { .. }) {
+                        mobile_error(MobileError::VaultNewerFormat)
+                    } else {
+                        RunError::SyncedDataUnopenable
+                    });
                     "Sesame could not open the synced vault.".to_string()
                 })
         })
-        .map_err(|_| {
-            if newer {
-                MobileError::VaultNewerFormat
-            } else {
-                MobileError::Internal
-            }
-        })?;
+        .map_err(|_| refusal.unwrap_or_else(|| mobile_error(MobileError::Internal)))?;
     Ok((
         authenticated.bytes().to_vec(),
         (*authenticated.payload()).clone(),
@@ -852,6 +851,7 @@ fn status_for_error(
         RunError::OtherKey => (SyncOutcome::OtherKey, Some(error.message())),
         RunError::Locked => return Err(SyncFailure::Locked),
         RunError::Storage(_) => return Err(SyncFailure::StorageFailed),
+        RunError::SyncedDataUnopenable => return Err(SyncFailure::SyncedDataUnopenable),
         RunError::VaultChanged => return Err(SyncFailure::VaultChanged),
         RunError::Invalid(_) => return Err(SyncFailure::Internal),
     };
@@ -1072,6 +1072,7 @@ pub(crate) fn sync_now(
             ))
         }
         Err(RunError::Storage(_)) => Err(SyncFailure::StorageFailed),
+        Err(RunError::SyncedDataUnopenable) => Err(SyncFailure::SyncedDataUnopenable),
         Err(RunError::VaultChanged) => Err(SyncFailure::VaultChanged),
         Err(RunError::Invalid(_)) => Err(SyncFailure::Internal),
         Err(error) => status_for_error(inner, Some(&state), &error, None),

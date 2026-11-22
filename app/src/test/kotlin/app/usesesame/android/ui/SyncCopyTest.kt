@@ -104,6 +104,19 @@ class SyncCopyTest {
     }
 
     @Test
+    fun syncedDataThatCannotBeOpenedHasItsOwnKindAndIsNotCalledASaveFailure() {
+        val failure = uniffi.sesame_mobile.SyncFailure.SyncedDataUnopenable()
+        assertEquals(SyncErrorKind.SyncedDataUnopenable, failure.toSyncErrorKind())
+        val message = SyncCopy.errorMessage(failure)
+        assertEquals(SyncCopy.SYNCED_DATA_UNOPENABLE, message)
+        assertTrue(message.contains("could not open the synced data"))
+        assertTrue(message.contains("did not change the vault"))
+        assertFalse(message == SyncCopy.errorMessage(uniffi.sesame_mobile.SyncFailure.StorageFailed()))
+        assertFalse(message.contains("save", ignoreCase = true))
+        plain(message)
+    }
+
+    @Test
     fun aLinkThatWasNotSavedSaysTheCodeIsUsedAndNothingWasKept() {
         val message = SyncCopy.errorMessage(uniffi.sesame_mobile.SyncFailure.LinkNotSaved())
         assertEquals(SyncCopy.LINK_NOT_SAVED, message)

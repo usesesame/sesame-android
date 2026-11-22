@@ -58,7 +58,10 @@ fn write_backups(
             let local_bytes = serde_json::to_vec(&*local).map_err(|_| MobileError::Internal)?;
             let local_digest = payload_digest(&local_bytes);
             let local_entries = local.entries.len() as u64;
-            let (remote_bytes, remote_payload) = decrypt_remote_payload(vault, remote)?;
+            let (remote_bytes, remote_payload) = match decrypt_remote_payload(vault, remote) {
+                Ok(opened) => opened,
+                Err(refusal) => return Ok(Err(refusal)),
+            };
             let remote_entries = remote_payload.entries.len() as u64;
             let local_path = write_verified(
                 &directory,
@@ -79,21 +82,21 @@ fn write_backups(
             )
             .map_err(|_| MobileError::StorageFailed)?;
             let pruned = prune_counting(&directory, &[local_path.clone(), remote_path.clone()]);
-            Ok(WrittenBackups {
+            Ok(Ok(WrittenBackups {
                 local_digest,
                 local_entries,
                 remote_entries,
                 remote_payload,
                 recovery_copies: vec![file_name_of(&local_path), file_name_of(&remote_path)],
                 removed_old_copies: u32::try_from(pruned.removed).unwrap_or(u32::MAX),
-            })
+            }))
         })
         .map_err(|error| match error {
             MobileError::StorageFailed => RunError::Storage(
                 "Sesame could not write a recovery copy, so nothing was changed.".to_string(),
             ),
             other => mobile_error(other),
-        })
+        })?
 }
 
 fn load_joined_state(inner: &Inner) -> Result<SyncState, SyncFailure> {
@@ -131,7 +134,10 @@ pub(crate) fn conflict_details(
         .with_core(|core| {
             let vault = core.vault_ref()?;
             let local = vault.open_payload().map_err(|_| MobileError::Internal)?;
-            let (_, remote_payload) = decrypt_remote_payload(vault, &remote)?;
+            let (_, remote_payload) = match decrypt_remote_payload(vault, &remote) {
+                Ok(opened) => opened,
+                Err(refusal) => return Ok(Err(refusal)),
+            };
             let label = refreshed
                 .update
                 .list
@@ -150,7 +156,7 @@ pub(crate) fn conflict_details(
                         .flatten()
                 })
                 .unwrap_or_else(|| OTHER_LABEL.to_string());
-            Ok(SyncConflictDetails {
+            Ok(Ok(SyncConflictDetails {
                 this_device: SyncConflictSide {
                     device_label: LOCAL_LABEL.to_string(),
                     revision: state.head_revision(),
@@ -163,9 +169,10 @@ pub(crate) fn conflict_details(
                     changed_at: remote.accepted_at.clone(),
                     entry_count: remote_payload.entries.len() as u64,
                 },
-            })
+            }))
         })
-        .map_err(session_failure)
+        .map_err(session_failure)?
+        .map_err(run_failure)
 }
 
 pub(crate) fn resolve_conflict(

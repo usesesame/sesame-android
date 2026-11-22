@@ -38,6 +38,7 @@ pub(crate) const SYNC_LINK_ENDED_MESSAGE: &str = "This phone is no longer linked
 const SYNC_KEY_CHANGE_UNFINISHED_MESSAGE: &str = "A vault key change on this phone is not finished, and its new recovery kit has not been shown yet. Sesame kept the kit. Finish the key change to see it.";
 pub(crate) const SYNC_OTHER_VAULT_MESSAGE: &str = "The vault on this phone is not the vault this phone joined in Sync, so Sesame stopped syncing and sent nothing. Remove Sync on this phone and join again to sync this vault.";
 pub(crate) const SYNC_OTHER_KEY_MESSAGE: &str = "The vault on this phone is not sealed with the Sync key the other devices use, so Sesame stopped syncing and sent nothing. The vault on this phone stays as it is. Remove Sync on this phone and join again, then restore this phone's copy from Backups under Safety copies to bring its items back.";
+pub(crate) const SYNC_DATA_UNOPENABLE_MESSAGE: &str = "Sesame could not open the synced data, so it did not change the vault on this phone and sent nothing. Try again later.";
 pub(crate) const SYNC_LINK_NOT_SAVED_MESSAGE: &str = "The server accepted the one-time code, but Sesame could not save the link on this phone, so nothing was kept. Get a new code and link again.";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, uniffi::Enum)]
@@ -201,6 +202,7 @@ pub enum SyncFailure {
     OtherVault,
     KeyChangeUnfinished,
     OtherKey,
+    SyncedDataUnopenable,
 }
 
 impl SyncFailure {
@@ -247,6 +249,7 @@ impl fmt::Display for SyncFailure {
             Self::OtherVault => SYNC_OTHER_VAULT_MESSAGE,
             Self::KeyChangeUnfinished => SYNC_KEY_CHANGE_UNFINISHED_MESSAGE,
             Self::OtherKey => SYNC_OTHER_KEY_MESSAGE,
+            Self::SyncedDataUnopenable => SYNC_DATA_UNOPENABLE_MESSAGE,
         })
     }
 }

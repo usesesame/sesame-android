@@ -25,6 +25,7 @@ enum class SyncErrorKind {
     OtherVault,
     KeyChangeUnfinished,
     OtherKey,
+    SyncedDataUnopenable,
 }
 
 class SyncException(
@@ -141,6 +142,7 @@ fun Throwable.toSyncErrorKind(): SyncErrorKind = when (this) {
     is uniffi.sesame_mobile.SyncFailure.OtherVault -> SyncErrorKind.OtherVault
     is uniffi.sesame_mobile.SyncFailure.KeyChangeUnfinished -> SyncErrorKind.KeyChangeUnfinished
     is uniffi.sesame_mobile.SyncFailure.OtherKey -> SyncErrorKind.OtherKey
+    is uniffi.sesame_mobile.SyncFailure.SyncedDataUnopenable -> SyncErrorKind.SyncedDataUnopenable
     is app.usesesame.android.vault.VaultException ->
         if (kind == app.usesesame.android.vault.VaultErrorKind.Locked) {
             SyncErrorKind.Locked

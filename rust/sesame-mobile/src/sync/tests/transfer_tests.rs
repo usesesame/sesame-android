@@ -1787,3 +1787,74 @@ fn an_edit_made_while_the_snapshot_downloads_is_kept_and_later_conflicts() {
         assert_eq!(snapshot_posts(&pull.server), 0);
     }
 }
+
+fn seal_next_revision_under_another_key(world: &Arc<Mutex<RoutineWorld>>, name: &str) {
+    let mut sealed_elsewhere = world.lock().expect("world");
+    sealed_elsewhere.vault_key = [9u8; 32];
+    let mut next = fixture_payload();
+    next.vault_name = name.to_string();
+    next.revision += 2;
+    sealed_elsewhere.add_payload(&next);
+}
+
+#[test]
+fn a_snapshot_that_does_not_authenticate_says_the_synced_data_could_not_be_opened() {
+    let world = RoutineWorld::new();
+    world.lock().expect("world").add_payload(&fixture_payload());
+    let (service, server, _protector) = routine(&world);
+    service
+        .link_official("a".repeat(32), "Android phone".to_string())
+        .expect("linked");
+    let (session, _directory) = local_session();
+    install_state(
+        &service,
+        &world.lock().expect("world"),
+        local_digest(&session),
+    );
+    seal_next_revision_under_another_key(&world, "Fictional sealed under another key");
+    let digest_before = local_digest(&session);
+
+    let result = service.sync_now(Arc::clone(&session));
+
+    assert_eq!(result, Err(SyncFailure::SyncedDataUnopenable));
+    assert!(SyncFailure::SyncedDataUnopenable
+        .to_string()
+        .contains("could not open the synced data"));
+    assert_ne!(
+        SyncFailure::SyncedDataUnopenable.to_string(),
+        SyncFailure::StorageFailed.to_string()
+    );
+    assert_eq!(local_digest(&session), digest_before);
+    assert_eq!(
+        session.vault_name().expect("name"),
+        crate::fixtures::FIXTURE_VAULT_NAME
+    );
+    assert_eq!(state_of(&service).head_revision(), 1);
+    assert_eq!(snapshot_posts(&server), 0);
+    assert_eq!(backup_count(&service), 0);
+}
+
+#[test]
+fn a_conflict_over_a_snapshot_that_does_not_authenticate_writes_no_copy_and_sends_nothing() {
+    for choice in [
+        SyncConflictChoice::ThisDevice,
+        SyncConflictChoice::OtherDevice,
+    ] {
+        let run = conflicted();
+        seal_next_revision_under_another_key(&run.world, "Fictional sealed under another key");
+        let digest_before = local_digest(&run.session);
+
+        let result = run
+            .service
+            .sync_resolve_conflict(Arc::clone(&run.session), choice);
+        let details = run.service.sync_conflict_details(Arc::clone(&run.session));
+
+        assert_eq!(result.err(), Some(SyncFailure::SyncedDataUnopenable));
+        assert_eq!(details.err(), Some(SyncFailure::SyncedDataUnopenable));
+        assert_eq!(local_digest(&run.session), digest_before);
+        assert_eq!(backup_count(&run.service), 0);
+        assert_eq!(snapshot_posts(&run.server), 0);
+        assert_eq!(state_of(&run.service).head_revision(), 1);
+        assert_eq!(state_of(&run.service).pending_upload, None);
+    }
+}

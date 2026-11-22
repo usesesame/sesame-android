@@ -157,6 +157,8 @@ object SyncCopy {
         "This phone is no longer linked to your Sesame account, so Sync stopped and the vault on this phone was kept. Unlink the account, then link it again with a new one-time code."
     const val LINK_NOT_SAVED =
         "The server accepted the one-time code, but Sesame could not save the link on this phone, so nothing was kept. Get a new code and link again."
+    const val SYNCED_DATA_UNOPENABLE =
+        "Sesame could not open the synced data, so it did not change the vault on this phone and sent nothing. Try again later."
     const val OTHER_VAULT_TITLE = "Sync paused on this phone"
     const val OTHER_VAULT_BODY =
         "The vault on this phone is not the vault this phone joined in Sync, so Sesame stopped syncing and sent nothing. The vault on this phone stays as it is. Remove Sync and join again to sync this vault, or restore the synced vault from Backups and unlock again."
@@ -304,6 +306,7 @@ object SyncCopy {
         SyncErrorKind.OtherVault -> OTHER_VAULT_BODY
         SyncErrorKind.KeyChangeUnfinished -> KEY_UNFINISHED_BODY
         SyncErrorKind.OtherKey -> OTHER_KEY_BODY
+        SyncErrorKind.SyncedDataUnopenable -> SYNCED_DATA_UNOPENABLE
     }
 
     fun joinError(error: Throwable): String =
