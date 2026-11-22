@@ -64,7 +64,8 @@ object ClipClearRule {
             }
             ClipReading.Unreadable -> when {
                 !expired -> ClipStep.Arm(pending.deadline)
-                now - pending.deadline > CLIPBOARD_RECORD_LIFETIME_MS -> ClipStep.Forget
+                now - pending.deadline > CLIPBOARD_RECORD_LIFETIME_MS ->
+                    if (pending.blindCleared) ClipStep.Forget else ClipStep.Clear
                 pending.blindCleared || now - pending.deadline > LATE_CLEAR_LIMIT_MS -> ClipStep.Arm(now + CLIPBOARD_RETRY_MS)
                 else -> ClipStep.BlindClear
             }

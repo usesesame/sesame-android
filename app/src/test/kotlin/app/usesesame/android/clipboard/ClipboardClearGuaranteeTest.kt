@@ -369,14 +369,63 @@ class ClipboardClearGuaranteeTest {
         rig.port.focused = false
         rig.now += CLIPBOARD_CLEAR_MS
         rig.clipboard.settle()
+        rig.port.anotherAppCopies("fictional-other-app-text")
         rig.now = 40_000L + CLIPBOARD_RECORD_LIFETIME_MS
         rig.clipboard.settle()
         assertNotNull(rig.store.clip)
         assertNotNull(rig.alarm.scheduledAt)
         rig.now += 1
         rig.clipboard.settle()
+        assertEquals("fictional-other-app-text", rig.port.text)
         assertNull(rig.store.clip)
         assertNull(rig.alarm.scheduledAt)
+    }
+
+    @Test
+    fun aCopyThatNoWindowEverReadsGetsOneLastBlindClearWhenItsLifetimeEnds() {
+        val rig = Rig()
+        rig.clipboard.copy("fictional-secret")
+        rig.port.focused = false
+        rig.now += CLIPBOARD_CLEAR_MS + LATE_CLEAR_LIMIT_MS + 1
+        rig.clipboard.settle()
+        rig.now = 40_000L + CLIPBOARD_RECORD_LIFETIME_MS
+        rig.clipboard.settle()
+        assertEquals("fictional-secret", rig.port.text)
+        assertNotNull(rig.store.clip)
+        rig.now += 1
+        rig.clipboard.settle()
+        assertNull(rig.port.text)
+        assertNull(rig.store.clip)
+        assertNull(rig.alarm.scheduledAt)
+    }
+
+    @Test
+    fun theLastBlindClearRemovesACopyFromAnotherAppThatSesameNeverRead() {
+        val rig = Rig()
+        rig.clipboard.copy("fictional-secret")
+        rig.port.focused = false
+        rig.now += CLIPBOARD_CLEAR_MS + LATE_CLEAR_LIMIT_MS + 1
+        rig.clipboard.settle()
+        rig.port.anotherAppCopies("fictional-other-app-text")
+        rig.now = 40_000L + CLIPBOARD_RECORD_LIFETIME_MS + 1
+        rig.clipboard.settle()
+        assertNull(rig.port.text)
+        assertNull(rig.store.clip)
+    }
+
+    @Test
+    fun theLastBlindClearNeverTouchesACopyFromAnotherAppThatSesameCanRead() {
+        val rig = Rig()
+        rig.clipboard.copy("fictional-secret")
+        rig.port.focused = false
+        rig.now += CLIPBOARD_CLEAR_MS + LATE_CLEAR_LIMIT_MS + 1
+        rig.clipboard.settle()
+        rig.port.anotherAppCopies("fictional-other-app-text")
+        rig.port.focused = true
+        rig.now = 40_000L + CLIPBOARD_RECORD_LIFETIME_MS + 1
+        rig.clipboard.settle()
+        assertEquals("fictional-other-app-text", rig.port.text)
+        assertNull(rig.store.clip)
     }
 
     @Test

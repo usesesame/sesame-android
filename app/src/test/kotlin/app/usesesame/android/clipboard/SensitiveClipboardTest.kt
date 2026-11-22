@@ -286,15 +286,16 @@ class SensitiveClipboardTest {
     }
 
     @Test
-    fun aRecordKeptPastTheLateLimitIsForgottenOnlyAfterItsLifetime() {
+    fun aRecordKeptPastTheLateLimitIsClearedOnceMoreAndForgottenOnlyAfterItsLifetime() {
         clipboard.copy("fictional-secret")
         port.focused = false
         clock.now = 40_000L + CLIPBOARD_RECORD_LIFETIME_MS
         clipboard.settle()
         assertNotNull(store.clip)
+        assertEquals("fictional-secret", port.text)
         clock.now += 1
         clipboard.settle()
-        assertEquals("fictional-secret", port.text)
+        assertNull(port.text)
         assertNull(store.clip)
         assertNull(alarm.scheduledAt)
     }
@@ -408,7 +409,7 @@ class SensitiveClipboardTest {
         assertEquals(ClipStep.BlindClear, decide(pending, limit, read = unreadable))
         assertEquals(ClipStep.Arm(limit + 1 + 300_000L), decide(pending, limit + 1, read = unreadable))
         assertEquals(ClipStep.Arm(3_901_000L), decide(pending, 3_601_000L, read = unreadable))
-        assertEquals(ClipStep.Forget, decide(pending, 3_601_001L, read = unreadable))
+        assertEquals(ClipStep.Clear, decide(pending, 3_601_001L, read = unreadable))
         val cleared = PendingClip("ours", 1_000L, 3L, blindCleared = true)
         assertEquals(ClipStep.Arm(1_000L), decide(cleared, 999L, read = unreadable))
         assertEquals(ClipStep.Arm(301_000L), decide(cleared, 1_000L, read = unreadable))
