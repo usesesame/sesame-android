@@ -935,26 +935,6 @@ fn a_kit_that_can_no_longer_be_read_is_not_held_back() {
 }
 
 #[test]
-fn a_key_change_still_waiting_for_the_server_keeps_its_kit_too() {
-    let run = interrupted(Activation::Busy);
-    assert!(run
-        .prepared
-        .service
-        .sync_take_new_key(
-            Arc::clone(&run.prepared.session),
-            PASSWORD.as_bytes().to_vec(),
-        )
-        .is_err());
-    assert!(journal_pending(&run.prepared.service));
-    assert_ne!(session_key(&run.prepared.session), NEW_KEY);
-
-    assert_eq!(
-        run.prepared.service.unlink(),
-        Err(SyncFailure::KeyChangeUnfinished)
-    );
-}
-
-#[test]
 fn a_wrong_master_password_saves_no_key_change() {
     let prepared = prepared();
     let before = vault_folder(&prepared.directory);
@@ -1236,4 +1216,112 @@ fn a_conflict_copy_restored_after_the_key_change_is_uploaded_under_the_new_key()
         "Fictional conflict copy"
     );
     assert_eq!(snapshots_sealed_with(&server, before, &NEW_KEY), vec![true]);
+}
+
+#[test]
+fn resetting_sync_is_allowed_while_the_vault_was_never_rewritten() {
+    let run = interrupted(Activation::Busy);
+    let old_key = run.prepared.world.lock().expect("world").old_key;
+    assert!(run
+        .prepared
+        .service
+        .sync_take_new_key(
+            Arc::clone(&run.prepared.session),
+            PASSWORD.as_bytes().to_vec(),
+        )
+        .is_err());
+    assert!(journal_pending(&run.prepared.service));
+    assert_eq!(
+        file_key(&run.prepared.directory.path("vault.sesame")),
+        old_key
+    );
+
+    let reset = run.prepared.service.unlink();
+
+    assert!(
+        reset.is_ok(),
+        "the vault file still opens with the old password and kit, so no kit is unseen, yet Reset Sync returned {reset:?}"
+    );
+}
+
+#[test]
+fn a_removed_phone_with_a_pending_key_change_can_reset_sync() {
+    let world = KeyWorld::new();
+    let keys = world.lock().expect("world").keys.clone();
+    let busy = Arc::new(std::sync::atomic::AtomicBool::new(true));
+    let removed = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let server = FakeServer::new({
+        let world = Arc::clone(&world);
+        let busy = Arc::clone(&busy);
+        let removed = Arc::clone(&removed);
+        move |request| {
+            let endpoint = request.endpoint().split('?').next().unwrap_or_default();
+            if request.method == "POST"
+                && endpoint == "/v1/sync/activate"
+                && busy.load(std::sync::atomic::Ordering::SeqCst)
+            {
+                return FakeReply::json(503, json!({"error":{"code":"sync_unavailable"}}));
+            }
+            let reply = world.lock().expect("world").handle(request);
+            if removed.load(std::sync::atomic::Ordering::SeqCst)
+                && request.method == "GET"
+                && endpoint == "/v1/sync/state"
+            {
+                let mut body: serde_json::Value =
+                    serde_json::from_slice(&reply.body).expect("state body");
+                body["deviceState"] = json!("removed");
+                return FakeReply::json(reply.status, body);
+            }
+            reply
+        }
+    });
+    let service = service(
+        Arc::clone(&server),
+        FakeProtector::new(),
+        RecordingPause::new(),
+        &keys,
+    );
+    service
+        .link_official("a".repeat(32), "Android phone".to_string())
+        .expect("linked");
+    let (session, _directory) = local_session();
+    install_state(
+        &service,
+        &world.lock().expect("world"),
+        local_digest(&session),
+    );
+    assert!(service
+        .sync_take_new_key(Arc::clone(&session), PASSWORD.as_bytes().to_vec())
+        .is_err());
+    assert!(journal_pending(&service));
+    removed.store(true, std::sync::atomic::Ordering::SeqCst);
+
+    let taken = service.sync_take_new_key(Arc::clone(&session), PASSWORD.as_bytes().to_vec());
+    assert!(
+        matches!(taken, Err(SyncFailure::IdentityLost)),
+        "setup: a removed phone cannot take the key"
+    );
+    let reset = service.unlink();
+
+    assert!(
+        reset.is_ok(),
+        "this phone can neither take the key nor remove Sync, Reset Sync returned {reset:?}"
+    );
+}
+
+#[test]
+fn a_vault_that_could_not_be_rewritten_does_not_hold_back_reset() {
+    let run = interrupted(Activation::Accept);
+    let blocker = run.prepared.directory.path("vault.sesame.prev");
+    std::fs::create_dir_all(blocker.join("held")).expect("blocking folder");
+    let result = run.prepared.service.sync_take_new_key(
+        Arc::clone(&run.prepared.session),
+        PASSWORD.as_bytes().to_vec(),
+    );
+    std::fs::remove_dir_all(&blocker).expect("unblocked");
+    assert_eq!(result, Err(SyncFailure::StorageFailed));
+    assert!(journal_pending(&run.prepared.service));
+
+    assert!(run.prepared.service.unlink().is_ok());
+    assert!(!journal_pending(&run.prepared.service));
 }

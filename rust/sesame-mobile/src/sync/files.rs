@@ -14,6 +14,7 @@ use crate::sync::{Inner, SyncDeviceProtector, SyncFailure, SyncLocalStatus};
 
 const CONNECTION_FILE_NAME: &str = "service-connection.json";
 const META_FILE_NAME: &str = "sync-meta.txt";
+const KIT_WRITTEN_FILE_NAME: &str = "sync-kit-written.txt";
 const BOUND_TOKEN_PREFIX: &str = "sesame-server-token-v1\n";
 const MAX_CONNECTION_BYTES: u64 = 64 * 1024;
 
@@ -35,6 +36,27 @@ pub(crate) fn meta_path(dir: &Path) -> PathBuf {
 
 pub(crate) fn journal_path(dir: &Path) -> PathBuf {
     sesame_sync::rekey_journal::journal_path(dir)
+}
+
+fn kit_written_path(dir: &Path) -> PathBuf {
+    dir.join(KIT_WRITTEN_FILE_NAME)
+}
+
+pub(crate) fn mark_kit_written(dir: &Path, package_digest: &str) -> Result<(), SyncFailure> {
+    atomic_replace(&kit_written_path(dir), package_digest.as_bytes())
+        .map_err(|_| SyncFailure::StorageFailed)
+}
+
+pub(crate) fn kit_written(dir: &Path, package_digest: &str) -> bool {
+    std::fs::read(kit_written_path(dir)).is_ok_and(|stored| stored == package_digest.as_bytes())
+}
+
+pub(crate) fn clear_kit_written(dir: &Path) -> Result<(), SyncFailure> {
+    match std::fs::remove_file(kit_written_path(dir)) {
+        Ok(()) => Ok(()),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(_) => Err(SyncFailure::StorageFailed),
+    }
 }
 
 pub(crate) fn read_meta(dir: &Path) -> Option<u64> {
@@ -251,5 +273,7 @@ pub(crate) fn remove_everything(dir: &Path) -> Result<(), SyncFailure> {
 }
 
 pub(crate) fn remove_journal(dir: &Path) -> Result<(), SyncFailure> {
-    sesame_sync::rekey_journal::forget(&journal_path(dir)).map_err(|_| SyncFailure::StorageFailed)
+    sesame_sync::rekey_journal::forget(&journal_path(dir))
+        .map_err(|_| SyncFailure::StorageFailed)?;
+    clear_kit_written(dir)
 }
