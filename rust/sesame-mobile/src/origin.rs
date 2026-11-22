@@ -125,6 +125,7 @@ impl NormalizedOrigin {
 pub(crate) enum OriginMatchKind {
     Exact,
     WwwAlias,
+    Site,
 }
 
 pub(crate) fn origin_match_kind(
@@ -147,6 +148,24 @@ pub(crate) fn origin_match_kind(
     base.contains('.').then_some(OriginMatchKind::WwwAlias)
 }
 
+fn registrable_domain(hostname: &str) -> Option<&str> {
+    if !hostname.contains('.') || hostname.contains(':') {
+        return None;
+    }
+    match Host::parse(hostname) {
+        Ok(Host::Domain(domain)) if domain == hostname => psl::domain_str(hostname),
+        _ => None,
+    }
+}
+
+fn same_site(saved: &NormalizedOrigin, requested: &NormalizedOrigin) -> bool {
+    saved.scheme == requested.scheme
+        && saved.port == requested.port
+        && registrable_domain(&saved.hostname)
+            .zip(registrable_domain(&requested.hostname))
+            .is_some_and(|(saved_site, requested_site)| saved_site == requested_site)
+}
+
 pub(crate) fn login_match(
     entry: &VaultEntry,
     requested: &NormalizedOrigin,
@@ -154,18 +173,19 @@ pub(crate) fn login_match(
     if entry.match_rule == MatchRule::Never || !credential_fields_valid(entry) {
         return None;
     }
-    let main = NormalizedOrigin::from_saved_url(&entry.url)
-        .and_then(|saved| origin_match_kind(&saved, requested));
-    if entry.match_rule != MatchRule::Site {
-        return main;
+    if let Some(kind) = NormalizedOrigin::from_saved_url(&entry.url)
+        .and_then(|saved| origin_match_kind(&saved, requested))
+    {
+        return Some(kind);
     }
-    entry
-        .urls
-        .iter()
+    if entry.match_rule != MatchRule::Site {
+        return None;
+    }
+    std::iter::once(&entry.url)
+        .chain(entry.urls.iter())
         .filter_map(|url| NormalizedOrigin::from_saved_url(url))
-        .filter_map(|saved| origin_match_kind(&saved, requested))
-        .chain(main)
-        .min()
+        .any(|saved| same_site(&saved, requested))
+        .then_some(OriginMatchKind::Site)
 }
 
 fn credential_fields_valid(entry: &VaultEntry) -> bool {
@@ -376,7 +396,7 @@ mod tests {
     }
 
     #[test]
-    fn a_subdomain_or_parent_never_matches_without_the_site_rule_list() {
+    fn a_subdomain_or_parent_matches_only_through_the_site_rule() {
         assert_eq!(
             kind(
                 "https://northwind.test",
@@ -399,7 +419,7 @@ mod tests {
                 MatchRule::Site,
                 "login.northwind.test"
             ),
-            None
+            Some(OriginMatchKind::Site)
         );
         assert_eq!(
             kind(
@@ -524,7 +544,7 @@ mod tests {
         );
         assert_eq!(
             login_match(&login, &requested("accounts.northwind-id.test")),
-            Some(OriginMatchKind::Exact)
+            Some(OriginMatchKind::Site)
         );
         login.match_rule = MatchRule::Exact;
         assert_eq!(
@@ -538,7 +558,7 @@ mod tests {
     }
 
     #[test]
-    fn an_extra_address_matches_like_the_main_address() {
+    fn an_extra_address_matches_its_whole_site() {
         let login = with_extra(
             "https://northwind.test",
             &[
@@ -548,11 +568,11 @@ mod tests {
         );
         assert_eq!(
             login_match(&login, &requested("accounts.northwind-id.test")),
-            Some(OriginMatchKind::Exact)
+            Some(OriginMatchKind::Site)
         );
         assert_eq!(
             login_match(&login, &requested("shop.example.test")),
-            Some(OriginMatchKind::WwwAlias)
+            Some(OriginMatchKind::Site)
         );
         assert_eq!(
             login_match(&login, &requested("northwind.test")),
@@ -561,11 +581,11 @@ mod tests {
     }
 
     #[test]
-    fn the_best_match_among_all_addresses_is_reported() {
+    fn the_main_address_is_matched_before_the_extra_addresses() {
         let login = with_extra("https://www.northwind.test", &["https://northwind.test"]);
         assert_eq!(
             login_match(&login, &requested("northwind.test")),
-            Some(OriginMatchKind::Exact)
+            Some(OriginMatchKind::WwwAlias)
         );
     }
 
@@ -576,16 +596,16 @@ mod tests {
             &["https://accounts.northwind-id.test"],
         );
         for domain in [
-            "login.northwind.test",
-            "northwind-id.test",
-            "login.accounts.northwind-id.test",
+            "northwind-id.example.test",
+            "northwind.test.evil.test",
+            "northwind-test.evil.test",
             "192.0.2.10",
         ] {
             assert_eq!(login_match(&login, &requested(domain)), None, "{domain}");
         }
         assert_eq!(
             login_match(&login, &requested("accounts.northwind-id.test")),
-            Some(OriginMatchKind::Exact)
+            Some(OriginMatchKind::Site)
         );
     }
 
@@ -599,15 +619,14 @@ mod tests {
             "accounts.northwind-id.test.evil.test",
             "accounts-northwind-id.test",
             "accounts.northwind-ld.test",
-            "accöunts.northwind-id.test",
-            "www.www.accounts.northwind-id.test",
-            "evilaccounts.northwind-id.test",
+            "accounts.northwind-id.test.evil.test",
+            "northwind-id.test.evil.test",
         ] {
             assert_eq!(login_match(&login, &requested(domain)), None, "{domain}");
         }
         assert_eq!(
             login_match(&login, &requested("www.accounts.northwind-id.test")),
-            Some(OriginMatchKind::WwwAlias)
+            Some(OriginMatchKind::Site)
         );
     }
 
@@ -618,16 +637,26 @@ mod tests {
             &[
                 "http://accounts.northwind-id.test",
                 "https://accounts.northwind-id.test:8443",
-                "https://portal.northwind-id.test",
             ],
         );
         assert_eq!(
             login_match(&login, &requested("accounts.northwind-id.test")),
             None
         );
+        let with_https = with_extra(
+            "https://northwind.test",
+            &[
+                "http://accounts.northwind-id.test",
+                "https://portal.northwind-id.test",
+            ],
+        );
         assert_eq!(
-            login_match(&login, &requested("portal.northwind-id.test")),
-            Some(OriginMatchKind::Exact)
+            login_match(&with_https, &requested("accounts.northwind-id.test")),
+            Some(OriginMatchKind::Site)
+        );
+        assert_eq!(
+            login_match(&with_https, &requested("portal.northwind-id.test")),
+            Some(OriginMatchKind::Site)
         );
     }
 
@@ -646,11 +675,25 @@ mod tests {
         );
         assert_eq!(
             login_match(&login, &requested("accounts.northwind-id.test")),
-            Some(OriginMatchKind::Exact)
+            Some(OriginMatchKind::Site)
         );
         assert_eq!(
             login_match(&login, &requested("northwind.test")),
             Some(OriginMatchKind::Exact)
+        );
+        let only_malformed = with_extra(
+            "https://northwind.test",
+            &[
+                "",
+                "not a url",
+                "//accounts.northwind-id.test",
+                "https://river:secret@accounts.northwind-id.test",
+                "https://accounts.northwind-id.test.",
+            ],
+        );
+        assert_eq!(
+            login_match(&only_malformed, &requested("accounts.northwind-id.test")),
+            None
         );
     }
 
@@ -662,7 +705,7 @@ mod tests {
         );
         assert_eq!(
             login_match(&login, &requested("accounts.northwind-id.test")),
-            Some(OriginMatchKind::Exact)
+            Some(OriginMatchKind::Site)
         );
         login.match_rule = MatchRule::Never;
         assert_eq!(
@@ -673,17 +716,17 @@ mod tests {
     }
 
     #[test]
-    fn an_extra_address_does_not_widen_to_its_subdomains() {
+    fn an_extra_address_widens_only_within_its_own_site() {
         let login = with_extra(
             "https://northwind.test",
             &["https://accounts.northwind-id.test"],
         );
         assert_eq!(
-            login_match(&login, &requested("accounts.northwind-id.test")),
-            Some(OriginMatchKind::Exact)
+            login_match(&login, &requested("sso.northwind-id.test")),
+            Some(OriginMatchKind::Site)
         );
         assert_eq!(
-            login_match(&login, &requested("sso.northwind-id.test")),
+            login_match(&login, &requested("sso.northwind-sso.test")),
             None
         );
     }
@@ -709,5 +752,173 @@ mod tests {
         let origin = NormalizedOrigin::from_request("https://northwind.test:8443").expect("origin");
         assert_eq!(origin.canonical(), "https://northwind.test:8443");
         assert_eq!(origin.host(), "northwind.test:8443");
+    }
+
+    #[test]
+    fn an_extra_address_on_a_host_without_a_registrable_domain_never_matches() {
+        let cases = [
+            ("https://192.0.2.10/login", "192.0.2.10"),
+            ("https://[2001:db8::1]/login", "[2001:db8::1]"),
+            ("https://intranet/login", "intranet"),
+            ("https://localhost/login", "localhost"),
+            ("https://github.io/login", "github.io"),
+            ("https://co.uk/login", "co.uk"),
+        ];
+        let mut matched = Vec::new();
+        for (extra, page) in cases {
+            let login = with_extra("https://northwind.test", &[extra]);
+            if login_match(&login, &requested(page)).is_some() {
+                matched.push(page);
+            }
+        }
+        assert!(
+            matched.is_empty(),
+            "an extra address on a host without a registrable domain matched {matched:?}"
+        );
+    }
+
+    #[test]
+    fn an_extra_loopback_http_address_never_matches() {
+        let login = with_extra("https://northwind.test", &["http://localhost"]);
+        let page = NormalizedOrigin::from_page("http", "localhost").expect("loopback page");
+        assert_eq!(
+            login_match(&login, &page),
+            None,
+            "an extra address needs a registrable domain to match"
+        );
+    }
+
+    fn origin(value: &str) -> NormalizedOrigin {
+        NormalizedOrigin::from_request(value).expect("origin")
+    }
+
+    fn site_kind(login: &VaultEntry, requested: &str) -> Option<OriginMatchKind> {
+        login_match(login, &origin(requested))
+    }
+
+    fn site_login(url: &str) -> VaultEntry {
+        entry(url, MatchRule::Site)
+    }
+
+    #[test]
+    fn a_sibling_host_matches_only_a_login_whose_rule_is_site() {
+        let site = site_login("https://app.northwind.test");
+        let exact = entry("https://app.northwind.test", MatchRule::Exact);
+        assert_eq!(
+            site_kind(&site, "https://evil.northwind.test"),
+            Some(OriginMatchKind::Site)
+        );
+        assert_eq!(
+            site_kind(&site, "https://northwind.test"),
+            Some(OriginMatchKind::Site)
+        );
+        assert_eq!(site_kind(&exact, "https://evil.northwind.test"), None);
+        assert_eq!(site_kind(&exact, "https://northwind.test"), None);
+        assert_eq!(
+            site_kind(&site, "https://app.northwind.test"),
+            Some(OriginMatchKind::Exact)
+        );
+    }
+
+    #[test]
+    fn a_private_suffix_tenant_never_matches_another_tenant() {
+        let site = site_login("https://alice.github.io");
+        assert_eq!(site_kind(&site, "https://bob.github.io"), None);
+        assert_eq!(site_kind(&site, "https://alice.github.io.evil.test"), None);
+        assert_eq!(
+            site_kind(&site, "https://docs.alice.github.io"),
+            Some(OriginMatchKind::Site)
+        );
+        assert!(!same_site(
+            &origin("https://alice.blogspot.com"),
+            &origin("https://bob.blogspot.com")
+        ));
+    }
+
+    #[test]
+    fn a_public_suffix_host_never_gets_a_site_match() {
+        let saved_suffix = site_login("https://github.io");
+        assert_eq!(site_kind(&saved_suffix, "https://bob.github.io"), None);
+
+        let saved_tenant = site_login("https://shop.example.co.uk");
+        assert_eq!(site_kind(&saved_tenant, "https://co.uk"), None);
+        assert_eq!(site_kind(&saved_tenant, "https://other.co.uk"), None);
+        assert_eq!(
+            site_kind(&saved_tenant, "https://login.example.co.uk"),
+            Some(OriginMatchKind::Site)
+        );
+
+        let saved_top_level = site_login("https://test");
+        assert_eq!(site_kind(&saved_top_level, "https://northwind.test"), None);
+    }
+
+    #[test]
+    fn ip_addresses_localhost_and_single_label_hosts_never_get_a_site_match() {
+        let ipv4 = site_login("https://192.0.2.10");
+        assert_eq!(site_kind(&ipv4, "https://192.0.2.11"), None);
+
+        let ipv6 = site_login("https://[2001:db8::1]");
+        assert_eq!(site_kind(&ipv6, "https://[2001:db8::2]"), None);
+
+        let local = site_login("http://localhost:3000");
+        assert_eq!(site_kind(&local, "https://app.localhost:3000"), None);
+        assert_eq!(
+            site_kind(&local, "http://localhost:3000"),
+            Some(OriginMatchKind::Exact)
+        );
+
+        let single = site_login("https://intranet");
+        assert_eq!(site_kind(&single, "https://wiki.intranet"), None);
+    }
+
+    #[test]
+    fn a_different_port_or_scheme_never_gets_a_site_match() {
+        let site = site_login("https://northwind.test");
+        assert_eq!(site_kind(&site, "https://login.northwind.test:8443"), None);
+
+        let custom_port = site_login("https://northwind.test:8443");
+        assert_eq!(
+            site_kind(&custom_port, "https://login.northwind.test"),
+            None
+        );
+        assert_eq!(
+            site_kind(&custom_port, "https://login.northwind.test:8443"),
+            Some(OriginMatchKind::Site)
+        );
+
+        let plain_http = site_login("http://northwind.test");
+        assert_eq!(site_kind(&plain_http, "https://login.northwind.test"), None);
+        assert!(NormalizedOrigin::from_request("http://login.northwind.test").is_none());
+    }
+
+    #[test]
+    fn a_site_rule_also_covers_the_other_saved_addresses() {
+        let mut site = site_login("https://northwind.test");
+        site.urls = vec!["https://accounts.northwind-id.test/sign-in".to_string()];
+        let mut exact = site.clone();
+        exact.match_rule = MatchRule::Exact;
+        assert_eq!(
+            site_kind(&site, "https://sso.northwind-id.test"),
+            Some(OriginMatchKind::Site)
+        );
+        assert_eq!(site_kind(&exact, "https://sso.northwind-id.test"), None);
+        assert_eq!(
+            site_kind(&exact, "https://accounts.northwind-id.test"),
+            None
+        );
+    }
+
+    #[test]
+    fn a_never_login_matches_no_site() {
+        let mut never = site_login("https://app.northwind.test");
+        never.match_rule = MatchRule::Never;
+        assert_eq!(site_kind(&never, "https://app.northwind.test"), None);
+        assert_eq!(site_kind(&never, "https://evil.northwind.test"), None);
+    }
+
+    #[test]
+    fn a_site_match_ranks_after_an_exact_and_an_alias_match() {
+        assert!(OriginMatchKind::Exact < OriginMatchKind::WwwAlias);
+        assert!(OriginMatchKind::WwwAlias < OriginMatchKind::Site);
     }
 }
