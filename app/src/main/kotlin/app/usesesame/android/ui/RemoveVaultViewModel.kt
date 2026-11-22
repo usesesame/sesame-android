@@ -6,7 +6,8 @@ import androidx.compose.runtime.setValue
 import androidx.lifecycle.ViewModel
 import app.usesesame.android.session.SearchScheduler
 import app.usesesame.android.session.SessionHolder
-import app.usesesame.android.vault.RemovalSyncOutcome
+import app.usesesame.android.vault.RemovalResult
+import app.usesesame.android.vault.VaultRemoval
 import app.usesesame.android.vault.VaultErrorKind
 import app.usesesame.android.vault.VaultException
 
@@ -14,11 +15,13 @@ enum class RemoveVaultStage {
     Confirm,
     Password,
     Removed,
+    Stopped,
 }
 
 class RemoveVaultViewModel(
     private val sessions: SessionHolder,
     private val scheduler: SearchScheduler,
+    private val vaultExists: () -> Boolean,
     private val forgetPcLink: (String?) -> Boolean,
 ) : ViewModel() {
     var stage by mutableStateOf(RemoveVaultStage.Confirm)
@@ -69,28 +72,28 @@ class RemoveVaultViewModel(
         busy = true
         error = null
         scheduler.runInBackground {
+            var vaultId: String? = null
             val outcome = try {
-                val vaultId = sessions.withSession { it.vaultId() }
-                val sync = sessions.withSession { it.deleteLocalVault(password) }
-                if (sync == RemovalSyncOutcome.NotInSync) sessions.lock()
-                runCatching { forgetPcLink(vaultId) }
-                Result.success(sync)
+                vaultId = sessions.withSession { it.vaultId() }
+                val removing = sessions.withSession { it }
+                Result.success(removing.deleteLocalVault(password))
             } catch (failure: Exception) {
                 Result.failure(failure)
             } finally {
                 password.fill(0)
             }
+            val vaultGone = outcome.fold(
+                onSuccess = { it.vault == VaultRemoval.Removed || it.vault == VaultRemoval.LeftoverFiles },
+                onFailure = { !runCatching { vaultExists() }.getOrDefault(true) },
+            )
+            val vaultLocked = vaultGone || outcome.getOrNull()?.vault == VaultRemoval.Kept
+            if (vaultLocked) sessions.lock()
+            if (vaultGone) runCatching { forgetPcLink(vaultId) }
             scheduler.runOnMain {
                 if (closed) return@runOnMain
                 busy = false
                 outcome.fold(
-                    onSuccess = { sync ->
-                        when (sync) {
-                            RemovalSyncOutcome.NotInSync -> done = true
-                            RemovalSyncOutcome.Left -> showRemoved(RemoveVaultCopy.LEFT_SYNC)
-                            RemovalSyncOutcome.NotReached -> showRemoved(RemoveVaultCopy.NOT_REACHED)
-                        }
-                    },
+                    onSuccess = { result -> showResult(result) },
                     onFailure = {
                         val kind = (it as? VaultException)?.kind ?: VaultErrorKind.Internal
                         error = Copy.errorMessage(kind)
@@ -101,20 +104,21 @@ class RemoveVaultViewModel(
     }
 
     fun finish() {
-        if (closed || busy || done || stage != RemoveVaultStage.Removed) return
-        busy = true
-        scheduler.runInBackground {
-            sessions.lock()
-            scheduler.runOnMain {
-                if (closed) return@runOnMain
-                busy = false
-                done = true
-            }
-        }
+        if (closed || busy || done) return
+        if (stage != RemoveVaultStage.Removed && stage != RemoveVaultStage.Stopped) return
+        done = true
     }
 
-    private fun showRemoved(message: String) {
+    private fun showResult(result: RemovalResult) {
+        val message = RemoveVaultCopy.notice(result)
+        if (message == null) {
+            done = true
+            return
+        }
         notice = message
-        stage = RemoveVaultStage.Removed
+        stage = when (result.vault) {
+            VaultRemoval.Removed, VaultRemoval.LeftoverFiles -> RemoveVaultStage.Removed
+            VaultRemoval.Kept, VaultRemoval.SyncNotWiped -> RemoveVaultStage.Stopped
+        }
     }
 }

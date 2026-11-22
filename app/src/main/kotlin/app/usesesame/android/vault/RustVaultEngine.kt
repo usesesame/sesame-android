@@ -109,13 +109,22 @@ private class RustSession(
 
     override fun vaultId(): String? = guarded { session.vaultId() }
 
-    override fun deleteLocalVault(masterPassword: ByteArray): RemovalSyncOutcome = guarded {
+    override fun deleteLocalVault(masterPassword: ByteArray): RemovalResult = guarded {
         try {
-            when (session.deleteLocalVault(masterPassword, syncService())) {
-                SyncLeaveResult.NOT_IN_SYNC -> RemovalSyncOutcome.NotInSync
-                SyncLeaveResult.LEFT -> RemovalSyncOutcome.Left
-                SyncLeaveResult.NOT_REACHED -> RemovalSyncOutcome.NotReached
-            }
+            val outcome = session.deleteLocalVault(masterPassword, syncService())
+            RemovalResult(
+                when (outcome.sync) {
+                    SyncLeaveResult.NOT_IN_SYNC -> RemovalSyncOutcome.NotInSync
+                    SyncLeaveResult.LEFT -> RemovalSyncOutcome.Left
+                    SyncLeaveResult.NOT_REACHED -> RemovalSyncOutcome.NotReached
+                },
+                when (outcome.vault) {
+                    uniffi.sesame_mobile.VaultRemoval.REMOVED -> VaultRemoval.Removed
+                    uniffi.sesame_mobile.VaultRemoval.KEPT -> VaultRemoval.Kept
+                    uniffi.sesame_mobile.VaultRemoval.LEFTOVER_FILES -> VaultRemoval.LeftoverFiles
+                    uniffi.sesame_mobile.VaultRemoval.SYNC_NOT_WIPED -> VaultRemoval.SyncNotWiped
+                },
+            )
         } finally {
             masterPassword.fill(0)
         }

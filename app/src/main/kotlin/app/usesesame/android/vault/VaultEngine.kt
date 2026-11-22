@@ -219,13 +219,17 @@ class VaultException(
 
 enum class RemovalSyncOutcome { NotInSync, Left, NotReached }
 
+enum class VaultRemoval { Removed, Kept, LeftoverFiles, SyncNotWiped }
+
+data class RemovalResult(val sync: RemovalSyncOutcome, val vault: VaultRemoval)
+
 data class RecoveryReplacementStatus(val pending: Boolean, val secondsRemaining: ULong, val ready: Boolean)
 
 interface VaultSessionHandle : AutoCloseable, ImportOps, BackupOps, AttachmentOps {
     fun isLocked(): Boolean
     fun vaultName(): String
     fun vaultId(): String?
-    fun deleteLocalVault(masterPassword: ByteArray): RemovalSyncOutcome
+    fun deleteLocalVault(masterPassword: ByteArray): RemovalResult
     fun setupComplete(): Boolean
     fun resumeRecoverySetup(): ByteArray
     fun completeRecoverySetup(kit: ByteArray)

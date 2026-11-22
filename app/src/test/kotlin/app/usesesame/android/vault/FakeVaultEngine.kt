@@ -166,7 +166,10 @@ class FakeSession(
     var deleteLocalVaultFailure: VaultException? = null
     var deleteLocalVaultCalls = 0
     var removalSyncOutcome = RemovalSyncOutcome.NotInSync
+    var vaultRemoval = VaultRemoval.Removed
     var deletedLocally = false
+    var duringDelete: (() -> Unit)? = null
+    var failAfterDeleting: VaultException? = null
     var locked = false
     var closed = false
     var lockCalls = 0
@@ -263,17 +266,19 @@ class FakeSession(
 
     override fun vaultId() = vaultIdValue
 
-    override fun deleteLocalVault(masterPassword: ByteArray): RemovalSyncOutcome {
+    override fun deleteLocalVault(masterPassword: ByteArray): RemovalResult {
         check(!locked && !closed)
         deleteLocalVaultCalls += 1
         try {
             if (!masterPassword.contentEquals(this.masterPassword)) {
                 throw VaultException(VaultErrorKind.PasswordIncorrect)
             }
+            duringDelete?.invoke()
             deleteLocalVaultFailure?.let { throw it }
-            deletedLocally = true
-            locked = true
-            return removalSyncOutcome
+            if (vaultRemoval != VaultRemoval.SyncNotWiped) locked = true
+            deletedLocally = vaultRemoval == VaultRemoval.Removed || vaultRemoval == VaultRemoval.LeftoverFiles
+            failAfterDeleting?.let { throw it }
+            return RemovalResult(removalSyncOutcome, vaultRemoval)
         } finally {
             masterPassword.fill(0)
         }

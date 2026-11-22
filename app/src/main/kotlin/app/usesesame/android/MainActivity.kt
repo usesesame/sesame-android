@@ -62,6 +62,7 @@ import app.usesesame.android.ui.PasswordChangeViewModel
 import app.usesesame.android.ui.RecoveryReplacementViewModel
 import app.usesesame.android.ui.RecoveryReplacementRoute
 import app.usesesame.android.ui.RemoveVaultRoute
+import app.usesesame.android.ui.RemoveVaultStage
 import app.usesesame.android.ui.RemoveVaultViewModel
 import app.usesesame.android.ui.PasswordScreen
 import app.usesesame.android.ui.PcLinkRoute
@@ -283,7 +284,26 @@ private fun MainRoot() {
         }
     }
 
+    val removeVault: RemoveVaultViewModel = viewModel(
+        factory = viewModelFactory {
+            initializer {
+                RemoveVaultViewModel(app.sessions, HandlerSearchScheduler(), app.repository::hasVault) { vaultId ->
+                    app.pcLink.forgetVault(vaultId)
+                }
+            }
+        },
+    )
+    LaunchedEffect(removeVault.done) { if (removeVault.done) refreshStatus() }
+    val removalResultShown = removeVault.done.not() &&
+        (removeVault.stage == RemoveVaultStage.Removed || removeVault.stage == RemoveVaultStage.Stopped)
+
     when {
+        removalResultShown -> RemoveVaultRoute(
+            model = removeVault,
+            onClose = {},
+            onRemoved = { refreshStatus() },
+        )
+
         pcLinkOpen && !unlocked -> PcLinkRoute(
             model = pcLink,
             onClose = { pcLinkOpen = false },
@@ -327,6 +347,7 @@ private fun MainRoot() {
             pcLink = pcLink,
             autofillSelected = autofillSelected,
             settingsError = settingsError,
+            removeVault = removeVault,
             onVaultRemoved = { refreshStatus() },
             onLock = { app.sessions.lock() },
             onOpenAutofillSettings = { openAutofillSettings() },
@@ -430,6 +451,7 @@ private fun UnlockedRoot(
     pcLink: PcLinkViewModel,
     autofillSelected: Boolean,
     settingsError: String?,
+    removeVault: RemoveVaultViewModel,
     onVaultRemoved: () -> Unit,
     onLock: () -> Unit,
     onOpenAutofillSettings: () -> Unit,
@@ -442,15 +464,6 @@ private fun UnlockedRoot(
     val sync: SyncViewModel = viewModel(
         factory = viewModelFactory {
             initializer { SyncViewModel(app.sync, app.sessions, HandlerSearchScheduler()) }
-        },
-    )
-    val removeVault: RemoveVaultViewModel = viewModel(
-        factory = viewModelFactory {
-            initializer {
-                RemoveVaultViewModel(sessions, HandlerSearchScheduler()) { vaultId ->
-                    app.pcLink.forgetVault(vaultId)
-                }
-            }
         },
     )
     if (appSettingsOpen) {
