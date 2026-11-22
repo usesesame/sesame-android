@@ -1030,15 +1030,22 @@ fn an_upload_of_a_different_vault_is_refused_where_it_is_sealed() {
 #[test]
 fn keeping_this_phone_in_a_conflict_never_uploads_a_different_vault() {
     let run = conflicted();
-    let (other, _other_directory) = another_vault("Fictional replacement vault");
+    run.session
+        .with_core(|core| {
+            let mut changed = core.open_payload()?.clone();
+            changed.vault_id = Some("fictional-other-vault-id".to_string());
+            core.commit(changed)
+        })
+        .expect("vault replaced under the same key");
     let posts = snapshot_posts(&run.server);
 
     let result = run
         .service
-        .sync_resolve_conflict(Arc::clone(&other), SyncConflictChoice::ThisDevice);
+        .sync_resolve_conflict(Arc::clone(&run.session), SyncConflictChoice::ThisDevice);
 
-    assert!(result.is_err());
+    assert!(matches!(result, Err(SyncFailure::OtherVault)));
     assert_eq!(snapshot_posts(&run.server), posts);
+    assert_eq!(state_of(&run.service).pending_upload, None);
     assert!(head_opens_with_the_synced_key(&run.world));
 }
 
@@ -1290,35 +1297,24 @@ fn rename(session: &Arc<VaultSession>, name: &str) {
         .expect("edit");
 }
 
-#[test]
-fn an_edit_committed_right_after_the_no_change_decision_stops_the_pull() {
-    let Joined {
-        service, session, ..
-    } = joined_world();
-    let mut state = state_of(&service);
-    let view = crate::sync::transfer::local_changes(inner(&service), &session, &mut state)
-        .ok()
-        .expect("decided");
-    assert!(!view.changed);
-    rename(&session, "Fictional edit made while Sync decided");
-    let mut pulled = fixture_payload();
-    pulled.vault_name = "Fictional pulled vault".to_string();
-
-    let applied =
-        crate::sync::transfer::apply_remote(&session, &state.vault_id, view.epoch, pulled);
-
-    assert!(matches!(
-        applied,
-        Err(crate::sync::transfer::RunError::VaultChanged)
-    ));
-    assert_eq!(
-        session.vault_name().expect("name"),
-        "Fictional edit made while Sync decided"
-    );
+#[derive(Clone, Copy)]
+enum EditMoment {
+    AfterDecision,
+    DuringDownload,
 }
 
-#[test]
-fn an_edit_made_while_the_snapshot_downloads_is_kept_and_later_conflicts() {
+const EDIT_DURING_PULL: &str = "Fictional edit made during the pull";
+
+struct EditedPull {
+    service: Arc<crate::sync::SyncService>,
+    server: Arc<FakeServer>,
+    session: Arc<VaultSession>,
+    head_before: u64,
+    first: Result<crate::sync::SyncRunStatus, SyncFailure>,
+    _directory: crate::test_support::TestDir,
+}
+
+fn pull_with_an_edit(moment: EditMoment) -> EditedPull {
     let world = RoutineWorld::new();
     let mut payload = fixture_payload();
     world.lock().expect("world").add_payload(&payload);
@@ -1333,7 +1329,7 @@ fn an_edit_made_while_the_snapshot_downloads_is_kept_and_later_conflicts() {
         move |request| {
             if request.method == "GET" && request.endpoint() == "/v1/sync/snapshot" {
                 if let Some(session) = editing.lock().expect("editing").take() {
-                    rename(&session, "Fictional edit made during the download");
+                    rename(&session, EDIT_DURING_PULL);
                 }
             }
             world.lock().expect("world").handle(request)
@@ -1352,26 +1348,61 @@ fn an_edit_made_while_the_snapshot_downloads_is_kept_and_later_conflicts() {
     service
         .link_official("a".repeat(32), "Android phone".to_string())
         .expect("linked");
-    let (session, _directory) = local_session();
+    let (session, directory) = local_session();
     install_state(
         &service,
         &world.lock().expect("world"),
         local_digest(&session),
     );
-    *editing.lock().expect("editing") = Some(Arc::clone(&session));
+    let head_before = state_of(&service).head_revision();
+    match moment {
+        EditMoment::AfterDecision => {
+            let editor = Arc::clone(&session);
+            crate::sync::transfer::AFTER_LOCAL_DECISION.with(|slot| {
+                *slot.borrow_mut() = Some(Box::new(move || rename(&editor, EDIT_DURING_PULL)));
+            });
+        }
+        EditMoment::DuringDownload => {
+            *editing.lock().expect("editing") = Some(Arc::clone(&session));
+        }
+    }
 
     let first = service.sync_now(Arc::clone(&session));
 
-    assert_eq!(first, Err(SyncFailure::VaultChanged));
-    assert_eq!(
-        session.vault_name().expect("name"),
-        "Fictional edit made during the download"
-    );
-    let second = service.sync_now(Arc::clone(&session)).expect("sync");
-    assert_eq!(second.outcome, SyncOutcome::Conflict);
-    assert_eq!(
-        session.vault_name().expect("name"),
-        "Fictional edit made during the download"
-    );
-    assert_eq!(snapshot_posts(&server), 0);
+    assert!(crate::sync::transfer::AFTER_LOCAL_DECISION.with(|slot| slot.borrow().is_none()));
+    EditedPull {
+        service,
+        server,
+        session,
+        head_before,
+        first,
+        _directory: directory,
+    }
+}
+
+#[test]
+fn an_edit_committed_right_after_the_no_change_decision_stops_the_pull() {
+    let pull = pull_with_an_edit(EditMoment::AfterDecision);
+
+    assert_eq!(pull.first, Err(SyncFailure::VaultChanged));
+    assert_eq!(pull.session.vault_name().expect("name"), EDIT_DURING_PULL);
+    assert_eq!(state_of(&pull.service).head_revision(), pull.head_before);
+    assert_eq!(snapshot_posts(&pull.server), 0);
+}
+
+#[test]
+fn an_edit_made_while_the_snapshot_downloads_is_kept_and_later_conflicts() {
+    for moment in [EditMoment::AfterDecision, EditMoment::DuringDownload] {
+        let pull = pull_with_an_edit(moment);
+
+        assert_eq!(pull.first, Err(SyncFailure::VaultChanged));
+        assert_eq!(pull.session.vault_name().expect("name"), EDIT_DURING_PULL);
+        let second = pull
+            .service
+            .sync_now(Arc::clone(&pull.session))
+            .expect("sync");
+        assert_eq!(second.outcome, SyncOutcome::Conflict);
+        assert_eq!(pull.session.vault_name().expect("name"), EDIT_DURING_PULL);
+        assert_eq!(snapshot_posts(&pull.server), 0);
+    }
 }

@@ -35,6 +35,20 @@ use crate::sync::{
 
 const SEAL_OVERHEAD_BYTES: usize = 16;
 
+#[cfg(test)]
+thread_local! {
+    pub(crate) static AFTER_LOCAL_DECISION: std::cell::RefCell<Option<Box<dyn FnOnce()>>> =
+        const { std::cell::RefCell::new(None) };
+}
+
+#[cfg(test)]
+fn run_after_local_decision() {
+    let hook = AFTER_LOCAL_DECISION.with(|slot| slot.borrow_mut().take());
+    if let Some(hook) = hook {
+        hook();
+    }
+}
+
 pub(crate) enum RunError {
     Offline,
     TryLater(u64),
@@ -825,6 +839,8 @@ fn run_transfer(
         save_state(inner, state)?;
     }
     let local = local_changes(inner, session, state)?;
+    #[cfg(test)]
+    run_after_local_decision();
     let choice = if local.changed {
         sesame_sync::flow::TransferChoice::Upload
     } else if refreshed.server.current_revision > state.head_revision() {
