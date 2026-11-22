@@ -109,7 +109,7 @@ class SensitiveClipboard(
         val pending = unsaved ?: store.load() ?: return
         val read = {
             when (val reading = port.read()) {
-                ClipReading.Unreadable -> if (windowFocused) ClipReading.Readable(null) else reading
+                ClipReading.Unreadable -> if (windowFocused && pending.blindCleared) ClipReading.Readable(null) else reading
                 is ClipReading.Readable -> reading
             }
         }

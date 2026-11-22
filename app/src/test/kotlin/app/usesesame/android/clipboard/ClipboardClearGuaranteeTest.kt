@@ -13,6 +13,7 @@ class ClipboardClearGuaranteeTest {
         var text: String? = null
         var token: String? = null
         var focused = true
+        var denyRead = false
         var failNextPut = false
         var ignoreClearWhileUnfocused = false
         var beforePut: () -> Unit = {}
@@ -30,7 +31,7 @@ class ClipboardClearGuaranteeTest {
         }
 
         override fun read(): ClipReading =
-            if (!focused || text == null) ClipReading.Unreadable else ClipReading.Readable(token)
+            if (!focused || denyRead || text == null) ClipReading.Unreadable else ClipReading.Readable(token)
 
         override fun clear() {
             if (!focused && ignoreClearWhileUnfocused) return
@@ -254,6 +255,42 @@ class ClipboardClearGuaranteeTest {
         rig.clipboard.settle(windowFocused = true)
         assertNull(rig.store.clip)
         assertNull(rig.alarm.scheduledAt)
+    }
+
+    @Test
+    fun aFocusEventThatReadsNothingBeforeTheDeadlineKeepsTheRecordAndTheTimer() {
+        val rig = Rig()
+        rig.port.denyRead = true
+        rig.clipboard.copy("fictional-secret")
+        rig.now += 10_000
+        rig.clipboard.settle(windowFocused = true)
+        assertEquals(PendingClip("token-0", 40_000L, 7L), rig.store.clip)
+        assertEquals(40_000L, rig.alarm.scheduledAt)
+        rig.now += CLIPBOARD_CLEAR_MS - 10_000
+        rig.clipboard.settle()
+        assertNull(rig.port.text)
+    }
+
+    @Test
+    fun aFocusEventThatReadsNothingAfterTheDeadlineStillClearsTheSecret() {
+        val rig = Rig()
+        rig.port.denyRead = true
+        rig.clipboard.copy("fictional-secret")
+        rig.now += CLIPBOARD_CLEAR_MS + 1_000
+        rig.clipboard.settle(windowFocused = true)
+        assertNull(rig.port.text)
+        assertEquals(PendingClip("token-0", 40_000L, 7L, true), rig.store.clip)
+    }
+
+    @Test
+    fun aFocusEventOnAnEmptyClipboardKeepsAnUnmarkedRecordUntilItsDeadline() {
+        val rig = Rig()
+        rig.clipboard.copy("fictional-secret")
+        rig.port.clear()
+        rig.now += 10_000
+        rig.clipboard.settle(windowFocused = true)
+        assertEquals(PendingClip("token-0", 40_000L, 7L), rig.store.clip)
+        assertEquals(40_000L, rig.alarm.scheduledAt)
     }
 
     @Test
