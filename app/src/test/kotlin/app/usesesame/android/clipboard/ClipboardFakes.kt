@@ -26,9 +26,14 @@ class RecordingAlarm : ClearAlarm {
     var scheduledAt: Long? = null
     var schedules = 0
     var cancels = 0
+    var failNextSchedule = false
 
     override fun schedule(atElapsedMs: Long) {
         schedules += 1
+        if (failNextSchedule) {
+            failNextSchedule = false
+            throw IllegalStateException("The system refused the alarm.")
+        }
         scheduledAt = atElapsedMs
     }
 

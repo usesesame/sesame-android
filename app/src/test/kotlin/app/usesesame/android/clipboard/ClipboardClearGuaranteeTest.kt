@@ -116,6 +116,33 @@ class ClipboardClearGuaranteeTest {
     }
 
     @Test
+    fun anAlarmThatCannotBeSetKeepsTheRecordAndTheAlarmOfTheEarlierCopy() {
+        val rig = Rig()
+        rig.clipboard.copy("fictional-first-secret")
+        rig.alarm.failNextSchedule = true
+        val failure = runCatching { rig.clipboard.copy("fictional-second-secret") }.exceptionOrNull()
+        assertTrue(failure is IllegalStateException)
+        assertEquals("fictional-first-secret", rig.port.text)
+        assertEquals(PendingClip("token-0", 40_000L, 7L), rig.store.clip)
+        assertEquals(40_000L, rig.alarm.scheduledAt)
+        rig.now += CLIPBOARD_CLEAR_MS
+        rig.clipboard.settle()
+        assertNull(rig.port.text)
+        assertNull(rig.store.clip)
+    }
+
+    @Test
+    fun anAlarmThatCannotBeSetWithNoEarlierCopyLeavesNoRecordAndNoClip() {
+        val rig = Rig()
+        rig.alarm.failNextSchedule = true
+        val failure = runCatching { rig.clipboard.copy("fictional-secret") }.exceptionOrNull()
+        assertTrue(failure is IllegalStateException)
+        assertNull(rig.port.text)
+        assertNull(rig.store.clip)
+        assertNull(rig.alarm.scheduledAt)
+    }
+
+    @Test
     fun theAlarmIsArmedBeforeTheSecretReachesTheClipboard() {
         val rig = Rig()
         var armedWhenPut = false

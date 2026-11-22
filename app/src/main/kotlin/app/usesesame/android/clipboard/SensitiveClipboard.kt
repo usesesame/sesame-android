@@ -96,11 +96,15 @@ class SensitiveClipboard(
         val previous = unsaved ?: store.load()
         val clip = PendingClip(newToken(), clock() + clearAfterMs, boot())
         remember(clip)
-        arm(clip.deadline)
         try {
+            arm(clip.deadline)
             port.put(text, clip.token)
         } catch (failure: RuntimeException) {
-            restore(previous)
+            try {
+                restore(previous)
+            } catch (restoreFailure: RuntimeException) {
+                failure.addSuppressed(restoreFailure)
+            }
             throw failure
         }
     }
