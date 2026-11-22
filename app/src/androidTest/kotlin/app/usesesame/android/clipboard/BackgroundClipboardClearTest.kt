@@ -68,8 +68,10 @@ class BackgroundClipboardClearTest {
         bringTargetToFront()
         assertTrue("Sesame did not settle the copy in the background.", waitUntil(CLEAR_WAIT_MS) { record.isGoneOrMarkedAsBlindCleared() })
         val settledAfter = SystemClock.elapsedRealtime() - copiedAt
-        bringSesameToFront()
-        assertFalse("The copied secret is still on the clipboard.", clipText() == "fictional-background-secret")
+        assertFalse(
+            "The copied secret is still on the clipboard.",
+            readClipTextFromNeutralWindow(manager) == "fictional-background-secret",
+        )
         assertTrue("The copy was settled after $settledAfter ms.", settledAfter >= IN_PROCESS_CLEAR_MS)
     }
 
@@ -86,8 +88,10 @@ class BackgroundClipboardClearTest {
             "The alarm did not settle the copy after the process died.",
             waitUntil(CLEAR_WAIT_MS) { record.isGoneOrMarkedAsBlindCleared() },
         )
-        bringSesameToFront()
-        assertFalse("The copied secret is still on the clipboard.", clipText() == CLIPBOARD_PROBE_VALUE)
+        assertFalse(
+            "The copied secret is still on the clipboard.",
+            readClipTextFromNeutralWindow(manager) == CLIPBOARD_PROBE_VALUE,
+        )
     }
 
     private fun probePid(): Int? =

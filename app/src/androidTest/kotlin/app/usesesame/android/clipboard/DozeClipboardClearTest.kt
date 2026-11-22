@@ -11,6 +11,7 @@ import android.provider.Settings
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.After
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -74,6 +75,12 @@ class DozeClipboardClearTest {
             "The alarm did not settle the copy in deep idle after $after ms. " +
                 "The secret stays on the clipboard until Sesame is in front.",
             settled && after <= CLIPBOARD_PROBE_CLEAR_MS + LATE_CLEAR_LIMIT_MS + 10_000L,
+        )
+        shell("dumpsys deviceidle unforce")
+        shell("dumpsys battery reset")
+        assertFalse(
+            "The record says the clear ran, but the secret is still on the clipboard.",
+            readClipTextFromNeutralWindow(manager) == CLIPBOARD_PROBE_VALUE,
         )
     }
 
