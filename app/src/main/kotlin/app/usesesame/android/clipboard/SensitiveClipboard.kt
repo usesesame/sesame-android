@@ -86,9 +86,9 @@ class SensitiveClipboard(
 
     fun copy(text: String) {
         val clip = PendingClip(newToken(), clock() + clearAfterMs, boot())
-        unsaved = if (store.save(clip)) null else clip
-        port.put(text, clip.token)
+        remember(clip)
         arm(clip.deadline)
+        port.put(text, clip.token)
     }
 
     fun settle() {
@@ -112,6 +112,10 @@ class SensitiveClipboard(
         scheduler.cancel()
         scheduler.postDelayed((deadline - clock()).coerceAtLeast(0)) { settle() }
         alarm.schedule(deadline)
+    }
+
+    private fun remember(clip: PendingClip) {
+        unsaved = if (store.save(clip)) null else clip
     }
 
     private fun forget() {

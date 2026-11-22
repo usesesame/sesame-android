@@ -3,6 +3,7 @@ package app.usesesame.android.clipboard
 import app.usesesame.android.session.IdleScheduler
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ClipboardClearGuaranteeTest {
@@ -86,6 +87,15 @@ class ClipboardClearGuaranteeTest {
     }
 
     @Test
+    fun theAlarmIsArmedBeforeTheSecretReachesTheClipboard() {
+        val rig = Rig()
+        var armedWhenPut = false
+        rig.port.beforePut = { armedWhenPut = rig.alarm.scheduledAt != null }
+        rig.clipboard.copy("fictional-secret")
+        assertTrue("The secret was put on the clipboard before any alarm existed.", armedWhenPut)
+    }
+
+    @Test
     fun aBootCountThatFailedAtCopyTimeNeverMakesSesameForgetTheCopyLater() {
         val rig = Rig()
         rig.boot = -1L
@@ -112,5 +122,14 @@ class ClipboardClearGuaranteeTest {
         val rig = Rig()
         rig.clipboard.settle()
         assertEquals(0, rig.bootReads)
+    }
+
+    @Test
+    fun theRecordIsSavedBeforeTheSecretReachesTheClipboard() {
+        val rig = Rig()
+        var savedWhenPut: PendingClip? = null
+        rig.port.beforePut = { savedWhenPut = rig.store.clip }
+        rig.clipboard.copy("fictional-secret")
+        assertEquals(PendingClip("token-0", 40_000L, 7L), savedWhenPut)
     }
 }
