@@ -2,6 +2,7 @@ mod conflict;
 mod files;
 mod http;
 mod join;
+pub(crate) mod join_kit;
 mod key;
 pub(crate) mod key_check;
 mod leave;
@@ -706,6 +707,20 @@ impl SyncService {
         master_password: Vec<u8>,
     ) -> Result<SyncTakeKeyResult, SyncFailure> {
         key::take_new_key(&self.inner, &session, &master_password)
+    }
+
+    pub fn sync_pending_recovery_kit(
+        &self,
+        session: Arc<VaultSession>,
+    ) -> Result<Option<SyncTakeKeyResult>, SyncFailure> {
+        key::pending_recovery_kit(&self.inner, &session)
+    }
+
+    pub fn sync_acknowledge_recovery_kit(
+        &self,
+        session: Arc<VaultSession>,
+    ) -> Result<(), SyncFailure> {
+        key::acknowledge_recovery_kit(&self.inner, &session)
     }
 
     pub fn leave(

@@ -685,7 +685,8 @@ fn a_retry_after_a_failed_activation_takes_the_key_without_an_upload() {
         NEW_KEY
     );
     assert_eq!(session_key(&run.prepared.session), NEW_KEY);
-    assert!(!journal_pending(&run.prepared.service));
+    assert!(journal_pending(&run.prepared.service));
+    confirm_kit(&run.prepared.service, &run.prepared.session);
     let status = run
         .prepared
         .service
@@ -742,7 +743,8 @@ fn a_vault_that_cannot_be_written_after_activation_is_unchanged_and_finishes_on_
         kit_opens(&run.prepared.directory, &retried.recovery_kit),
         NEW_KEY
     );
-    assert!(!journal_pending(&run.prepared.service));
+    assert!(journal_pending(&run.prepared.service));
+    confirm_kit(&run.prepared.service, &run.prepared.session);
 }
 
 #[test]
@@ -781,7 +783,8 @@ fn a_key_change_cut_off_after_the_vault_was_rewritten_returns_the_same_kit_on_re
         NEW_KEY
     );
     assert_eq!(state_of(&run.prepared.service).activated_epoch, 2);
-    assert!(!journal_pending(&run.prepared.service));
+    assert!(journal_pending(&run.prepared.service));
+    confirm_kit(&run.prepared.service, &run.prepared.session);
     let status = run
         .prepared
         .service
@@ -808,6 +811,13 @@ fn cut_off_after_the_vault_was_rewritten() -> Interrupted {
     *run.activation.lock().expect("activation") = Activation::Accept;
     assert!(journal_pending(&run.prepared.service));
     run
+}
+
+fn confirm_kit(service: &Arc<crate::sync::SyncService>, session: &Arc<VaultSession>) {
+    service
+        .sync_acknowledge_recovery_kit(Arc::clone(session))
+        .expect("kit confirmed");
+    assert!(!journal_pending(service));
 }
 
 fn local_sync_files_remain(service: &Arc<crate::sync::SyncService>) -> bool {
@@ -840,7 +850,8 @@ fn resetting_sync_keeps_a_recovery_kit_nobody_has_seen() {
         kit_opens(&run.prepared.directory, &finished.recovery_kit),
         NEW_KEY
     );
-    assert!(!journal_pending(&run.prepared.service));
+    assert!(journal_pending(&run.prepared.service));
+    confirm_kit(&run.prepared.service, &run.prepared.session);
     assert!(run.prepared.service.unlink().is_ok());
 }
 
@@ -912,7 +923,8 @@ fn a_restarted_app_still_holds_the_kit_and_finishes_the_key_change() {
         kit_opens(&run.prepared.directory, &finished.recovery_kit),
         NEW_KEY
     );
-    assert!(!journal_pending(&restarted));
+    assert!(journal_pending(&restarted));
+    confirm_kit(&restarted, &run.prepared.session);
 }
 
 #[test]
@@ -1429,8 +1441,146 @@ fn the_old_key_kept_for_resealing_goes_when_sync_is_reset() {
     writable_again(&directory);
     let kept = crate::sync::reseal::reseal_path(&inner(&prepared.service).dir);
     assert!(kept.exists());
+    confirm_kit(&prepared.service, &prepared.session);
 
     assert!(prepared.service.unlink().is_ok());
 
     assert!(!kept.exists());
+}
+
+#[test]
+fn a_journal_that_no_longer_matches_is_kept_while_its_kit_is_unseen() {
+    let run = cut_off_after_the_vault_was_rewritten();
+    let dir = inner(&run.prepared.service).dir.clone();
+    let adapter = ProtectionAdapter::new(Arc::clone(&inner(&run.prepared.service).protector));
+    let mut journal =
+        sesame_sync::rekey_journal::Journal::load_with(&files::journal_path(&dir), &adapter)
+            .expect("journal");
+    let kit = journal.recovery_kit().expect("kit");
+    assert_eq!(kit_opens(&run.prepared.directory, &kit), NEW_KEY);
+    journal.epoch_after += 1;
+    journal
+        .save_with(&files::journal_path(&dir), &adapter)
+        .expect("journal that no longer matches the device list");
+    run.prepared.world.lock().expect("world").package.signature = "AAAA".to_string();
+
+    let result = run.prepared.service.sync_take_new_key(
+        Arc::clone(&run.prepared.session),
+        PASSWORD.as_bytes().to_vec(),
+    );
+
+    assert!(result.is_err(), "setup: the replacement package is refused");
+    assert_eq!(
+        kit_opens(&run.prepared.directory, &kit),
+        NEW_KEY,
+        "setup: the vault file still holds the kit nobody has seen"
+    );
+    assert!(
+        journal_pending(&run.prepared.service),
+        "the journal was deleted before a replacement kit existed, so the kit that now opens the vault is gone"
+    );
+}
+
+fn waiting_kit(
+    service: &Arc<crate::sync::SyncService>,
+    session: &Arc<VaultSession>,
+) -> Option<crate::sync::SyncTakeKeyResult> {
+    service
+        .sync_pending_recovery_kit(Arc::clone(session))
+        .expect("pending kit check")
+}
+
+#[test]
+fn a_new_kit_stays_in_the_journal_until_the_app_confirms_it_was_shown() {
+    let prepared = prepared();
+    let taken = prepared
+        .service
+        .sync_take_new_key(Arc::clone(&prepared.session), PASSWORD.as_bytes().to_vec())
+        .expect("took key");
+
+    assert!(journal_pending(&prepared.service));
+    let waiting = waiting_kit(&prepared.service, &prepared.session).expect("kit waits");
+    assert_eq!(waiting.recovery_kit, taken.recovery_kit);
+    assert_eq!(waiting.vault_epoch, 2);
+    let status = prepared
+        .service
+        .sync_now(Arc::clone(&prepared.session))
+        .expect("sync");
+    assert_eq!(status.outcome, SyncOutcome::UpToDate);
+    assert!(journal_pending(&prepared.service));
+
+    confirm_kit(&prepared.service, &prepared.session);
+
+    assert!(waiting_kit(&prepared.service, &prepared.session).is_none());
+}
+
+#[test]
+fn a_kit_nobody_confirmed_comes_back_after_the_app_restarts_and_unlocks() {
+    let run = key_changed_with_a_copy_from_before(true);
+    let service = restarted(&run.service, &run.server, &run.protector, &run.world);
+    run.session.lock();
+    let session = reopen(&run.directory, &service);
+
+    let waiting = waiting_kit(&service, &session).expect("kit waits");
+
+    assert_eq!(kit_opens(&run.directory, &waiting.recovery_kit), NEW_KEY);
+    confirm_kit(&service, &session);
+    assert!(waiting_kit(&service, &session).is_none());
+}
+
+#[test]
+fn resetting_sync_is_refused_until_the_kit_was_confirmed() {
+    let prepared = prepared();
+    prepared
+        .service
+        .sync_take_new_key(Arc::clone(&prepared.session), PASSWORD.as_bytes().to_vec())
+        .expect("took key");
+
+    assert_eq!(
+        prepared.service.unlink(),
+        Err(SyncFailure::KeyChangeUnfinished)
+    );
+    assert!(local_sync_files_remain(&prepared.service));
+
+    confirm_kit(&prepared.service, &prepared.session);
+
+    assert!(prepared.service.unlink().is_ok());
+}
+
+#[test]
+fn a_kit_the_vault_does_not_hold_yet_cannot_be_confirmed() {
+    let run = interrupted(Activation::Busy);
+    assert!(run
+        .prepared
+        .service
+        .sync_take_new_key(
+            Arc::clone(&run.prepared.session),
+            PASSWORD.as_bytes().to_vec(),
+        )
+        .is_err());
+
+    assert!(waiting_kit(&run.prepared.service, &run.prepared.session).is_none());
+    assert_eq!(
+        run.prepared
+            .service
+            .sync_acknowledge_recovery_kit(Arc::clone(&run.prepared.session)),
+        Err(SyncFailure::KeyChangeUnfinished)
+    );
+    assert!(journal_pending(&run.prepared.service));
+}
+
+#[test]
+fn a_kit_cut_off_after_the_vault_was_rewritten_is_shown_again_without_the_server() {
+    let run = cut_off_after_the_vault_was_rewritten();
+    let requests = run.server.requests().len();
+
+    let waiting = waiting_kit(&run.prepared.service, &run.prepared.session).expect("kit waits");
+
+    assert_eq!(
+        kit_opens(&run.prepared.directory, &waiting.recovery_kit),
+        NEW_KEY
+    );
+    assert_eq!(run.server.requests().len(), requests);
+    confirm_kit(&run.prepared.service, &run.prepared.session);
+    assert!(run.prepared.service.unlink().is_ok());
 }

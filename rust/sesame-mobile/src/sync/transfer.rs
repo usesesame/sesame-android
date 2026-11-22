@@ -364,15 +364,17 @@ pub(crate) fn require_active(
     {
         return Err(not_activated());
     }
-    require_no_key_change(inner)
+    require_no_key_change(inner, state.activated_epoch)
 }
 
 fn not_activated() -> RunError {
     RunError::NotActivated("This device has not taken the new vault key yet.".to_string())
 }
 
-fn require_no_key_change(inner: &Inner) -> Result<(), RunError> {
-    if sesame_sync::rekey_journal::is_pending(&crate::sync::files::journal_path(&inner.dir)) {
+fn require_no_key_change(inner: &Inner, activated_epoch: u64) -> Result<(), RunError> {
+    let pending =
+        sesame_sync::rekey_journal::is_pending(&crate::sync::files::journal_path(&inner.dir));
+    if pending && !crate::sync::key::adoption_applied(inner, activated_epoch) {
         Err(not_activated())
     } else {
         Ok(())
@@ -908,7 +910,7 @@ fn run_transfer(
     identity: &DeviceIdentity,
     state: &mut sesame_sync::state::SyncState,
 ) -> Result<(TransferRun, Option<u64>), RunError> {
-    require_no_key_change(inner)?;
+    require_no_key_change(inner, state.activated_epoch)?;
     require_joined_vault(session, &JoinedVault::load(inner, state))?;
     let mut refreshed = refresh(client, state)?;
     require_active(inner, &refreshed, state)?;

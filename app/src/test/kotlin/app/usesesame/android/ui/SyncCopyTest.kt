@@ -215,6 +215,12 @@ class SyncCopyTest {
     }
 
     @Test
+    fun theUnconfirmedKitMessageIsPlainAndSaysTheKitComesBack() {
+        plain(SyncCopy.KIT_NOT_CONFIRMED)
+        assertTrue(SyncCopy.KIT_NOT_CONFIRMED.contains("shows it again"))
+    }
+
+    @Test
     fun everyScreenTitleIsPlain() {
         listOf(
             SyncCopy.TITLE,

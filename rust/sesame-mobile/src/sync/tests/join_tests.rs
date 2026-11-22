@@ -789,3 +789,113 @@ fn a_copy_that_cannot_be_written_stops_the_join_and_leaves_the_vault_file_unchan
     assert!(!world.lock().expect("world").activated);
     assert!(conflict_copies(&service).is_empty());
 }
+
+fn joined_without_a_kept_kit() -> (
+    Arc<crate::sync::SyncService>,
+    Arc<VaultSession>,
+    crate::sync::SyncJoinStatus,
+    crate::test_support::TestDir,
+) {
+    let world = JoinWorld::new();
+    let code = world.lock().expect("world").code.clone();
+    let (service, _server, _pause) = joined_service(&world);
+    service
+        .link_official("a".repeat(32), "Android phone".to_string())
+        .expect("linked");
+    let directory = crate::test_support::TestDir::new();
+    let path = crate::test_support::write_fixture(&directory);
+    let session =
+        VaultSession::unlock_with_sync(path, PASSWORD.as_bytes().to_vec(), Arc::clone(&service))
+            .expect("unlocked");
+    let status = service
+        .join_with_code(
+            Arc::clone(&session),
+            code,
+            "Android phone".to_string(),
+            PASSWORD.as_bytes().to_vec(),
+            None,
+        )
+        .expect("joined");
+    (service, session, status, directory)
+}
+
+#[test]
+fn a_new_kit_from_a_join_stays_until_the_app_confirms_it_was_shown() {
+    let (service, session, status, _directory) = joined_without_a_kept_kit();
+    let kit = status.recovery_kit.expect("new kit");
+
+    let waiting = service
+        .sync_pending_recovery_kit(Arc::clone(&session))
+        .expect("pending kit check")
+        .expect("kit waits");
+    assert_eq!(waiting.recovery_kit, kit);
+    assert_eq!(service.unlink(), Err(SyncFailure::KeyChangeUnfinished));
+    assert_eq!(
+        service.leave(Arc::clone(&session), PASSWORD.as_bytes().to_vec()),
+        Err(SyncFailure::KeyChangeUnfinished)
+    );
+
+    service
+        .sync_acknowledge_recovery_kit(Arc::clone(&session))
+        .expect("confirmed");
+
+    assert!(service
+        .sync_pending_recovery_kit(Arc::clone(&session))
+        .expect("pending kit check")
+        .is_none());
+    assert!(service.unlink().is_ok());
+}
+
+#[test]
+fn a_join_retried_after_a_cut_off_attempt_returns_the_kit_that_attempt_kept() {
+    let world = JoinWorld::new();
+    let code = world.lock().expect("world").code.clone();
+    let (service, _server, _pause) = joined_service(&world);
+    service
+        .link_official("a".repeat(32), "Android phone".to_string())
+        .expect("linked");
+    let (session, _directory) = local_session();
+    let kept_by_the_cut_off_attempt = sesame_core::generate_recovery_kit().expect("kit");
+    crate::sync::join_kit::remember(inner(&service), &kept_by_the_cut_off_attempt, 1)
+        .expect("kept");
+
+    let status = service
+        .join_with_code(
+            Arc::clone(&session),
+            code,
+            "Android phone".to_string(),
+            PASSWORD.as_bytes().to_vec(),
+            None,
+        )
+        .expect("joined");
+
+    assert_eq!(status.recovery_kit, Some(kept_by_the_cut_off_attempt));
+}
+
+#[test]
+fn a_join_with_a_kept_kit_leaves_nothing_for_the_app_to_confirm() {
+    let world = JoinWorld::new();
+    let code = world.lock().expect("world").code.clone();
+    let (service, _server, _pause) = joined_service(&world);
+    service
+        .link_official("a".repeat(32), "Android phone".to_string())
+        .expect("linked");
+    let (session, kit, _directory) = finished_session();
+
+    service
+        .join_with_code(
+            Arc::clone(&session),
+            code,
+            "Android phone".to_string(),
+            PASSWORD.as_bytes().to_vec(),
+            Some(kit),
+        )
+        .expect("joined");
+
+    assert!(crate::sync::join_kit::load(inner(&service)).is_none());
+    assert!(service
+        .sync_pending_recovery_kit(Arc::clone(&session))
+        .expect("pending kit check")
+        .is_none());
+    assert!(service.unlink().is_ok());
+}

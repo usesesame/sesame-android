@@ -259,6 +259,22 @@ class SyncController(
         }
     }
 
+    fun pendingRecoveryKit(onDone: (Result<SyncTakeKeyResult?>) -> Unit) {
+        val token = authority.snapshot()
+        scheduler.runInBackground {
+            val result = readWithSession(token) { gateway.pendingRecoveryKit(it) }
+            deliver(token, result, mutate = false, onDone)
+        }
+    }
+
+    fun acknowledgeRecoveryKit(onDone: (Result<Unit>) -> Unit) {
+        val token = authority.snapshot()
+        scheduler.runInBackground {
+            val result = readWithSession(token) { gateway.acknowledgeRecoveryKit(it) }
+            deliver(token, result, mutate = true, onDone)
+        }
+    }
+
     fun leave(masterPassword: ByteArray, onDone: (Result<Boolean>) -> Unit) {
         val token = authority.snapshot()
         val started = synchronized(monitor) {

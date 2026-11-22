@@ -126,6 +126,8 @@ object SyncCopy {
     const val NEW_KEY_NOTICE = "The new key is active on this phone."
     const val KIT_TITLE = "New recovery kit"
     const val KIT_BODY = "This kit replaces your old one. Save it now. Sesame will not show it again."
+    const val KIT_NOT_CONFIRMED =
+        "Sesame could not confirm that the kit was shown, so it keeps the kit and shows it again the next time you open Sync. Try again."
     const val SAVE_FAILED = "Sesame could not save the recovery kit file. Try again."
 
     const val IDENTITY_TITLE = "Sync identity lost"

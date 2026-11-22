@@ -300,13 +300,55 @@ fn keep_phone_vault(session: &VaultSession, expected_epoch: u64) -> Result<Strin
         })
 }
 
+struct JoinKit {
+    text: Zeroizing<String>,
+    recovery: PreparedRecovery,
+    remembered: bool,
+}
+
+fn kit_for_join(
+    inner: &Inner,
+    key: &[u8; 32],
+    epoch: u64,
+    kept_kit: Option<&str>,
+) -> Result<JoinKit, SyncFailure> {
+    if let Some(kept) = kept_kit {
+        let recovery = recovery_for(key, kept).map_err(|_| SyncFailure::Internal)?;
+        return Ok(JoinKit {
+            text: Zeroizing::new(kept.to_string()),
+            recovery,
+            remembered: false,
+        });
+    }
+    let text = match crate::sync::join_kit::load(inner) {
+        Some((text, _)) => text,
+        None => Zeroizing::new(generate_recovery_kit().map_err(|_| SyncFailure::Internal)?),
+    };
+    let recovery = recovery_for(key, &text).map_err(|_| SyncFailure::Internal)?;
+    crate::sync::join_kit::remember(inner, &text, epoch)?;
+    Ok(JoinKit {
+        text,
+        recovery,
+        remembered: true,
+    })
+}
+
+pub(crate) fn vault_opens_with_kit(session: &VaultSession, kit: &str) -> Result<bool, SyncFailure> {
+    session
+        .with_core(|core| kit_opens_vault(core.vault_ref()?, kit))
+        .map_err(|error| match error {
+            MobileError::Locked => SyncFailure::Locked,
+            _ => SyncFailure::StorageFailed,
+        })
+}
+
 fn adopt(
     session: &VaultSession,
     expected_epoch: u64,
     key: [u8; 32],
     payload: VaultPayload,
     secrets: JoinSecrets<'_>,
-    vault_id: &str,
+    plan: &JoinKit,
 ) -> Result<Option<String>, SyncFailure> {
     let kept_kit = secrets.kept_kit;
     let secret = password_text(secrets.master_password).map_err(|_| SyncFailure::InvalidInput)?;
@@ -322,16 +364,11 @@ fn adopt(
                 return Err(MobileError::WrongRecoveryKit);
             }
         }
-        let kit = match kept_kit {
-            Some(kept) => Zeroizing::new(kept.to_string()),
-            None => Zeroizing::new(generate_recovery_kit().map_err(|_| MobileError::Internal)?),
-        };
-        install_adopted_vault(vault, key, payload, secret, recovery_for(&key, &kit)?)?;
+        install_adopted_vault(vault, key, payload, secret, plan.recovery.clone())?;
         core.finish_sync_adoption(expected_epoch)?;
-        Ok(kept_kit.is_none().then(|| kit.to_string()))
+        Ok(kept_kit.is_none().then(|| plan.text.to_string()))
     });
     key.zeroize();
-    let _ = vault_id;
     result.map_err(|error| match error {
         MobileError::SyncStale => SyncFailure::VaultChanged,
         MobileError::Locked => SyncFailure::Locked,
@@ -516,14 +553,18 @@ fn complete_join(
         )
         .map_err(|problem| failure(inner, problem))?;
     crate::sync::key_check::record(inner, &pending.vault_id, package.vault_epoch, &key)?;
-    let recovery_kit = adopt(
-        session,
-        expected_epoch,
-        key,
-        payload,
-        secrets,
-        &pending.vault_id,
-    )?;
+    let plan = kit_for_join(inner, &key, package.vault_epoch, secrets.kept_kit)?;
+    let recovery_kit = match adopt(session, expected_epoch, key, payload, secrets, &plan) {
+        Ok(kit) => kit,
+        Err(failure) => {
+            if plan.remembered {
+                if let Ok(false) = vault_opens_with_kit(session, &plan.text) {
+                    let _ = crate::sync::join_kit::forget(&inner.dir);
+                }
+            }
+            return Err(failure);
+        }
+    };
     pending.activated_epoch = package.vault_epoch;
     pending.pending_join = None;
     pending.pending_confirmation = None;

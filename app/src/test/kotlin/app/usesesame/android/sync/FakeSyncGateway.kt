@@ -86,6 +86,7 @@ internal class FakeSyncGateway : SyncGateway {
     )
     var restoreResult = SyncRestoreResult(revision = 7UL, entryCount = 4UL)
     var takeKeyResult = SyncTakeKeyResult(recoveryKit = "HJKLM-NPQRS-TUVWX-YZ234-56789", vaultEpoch = 4UL)
+    var pendingKit: SyncTakeKeyResult? = null
     var leaveResult = true
     var unlinkResult = true
 
@@ -95,6 +96,7 @@ internal class FakeSyncGateway : SyncGateway {
     var joinFailure: Throwable? = null
     var takeKeyFailure: Throwable? = null
     var leaveFailure: Throwable? = null
+    var acknowledgeFailure: Throwable? = null
 
     var syncCalls = 0
     var joinCalls = 0
@@ -106,6 +108,8 @@ internal class FakeSyncGateway : SyncGateway {
     var backupListCalls = 0
     var restoreCalls = 0
     var takeKeyCalls = 0
+    var pendingKitCalls = 0
+    var acknowledgeCalls = 0
     var leaveCalls = 0
     var unlinkCalls = 0
     var cancelJoinCalls = 0
@@ -220,6 +224,17 @@ internal class FakeSyncGateway : SyncGateway {
         lastTakeKeyPassword = masterPassword.copyOf()
         takeKeyFailure?.let { throw it }
         return takeKeyResult
+    }
+
+    override fun pendingRecoveryKit(session: VaultSessionHandle): SyncTakeKeyResult? {
+        pendingKitCalls += 1
+        return pendingKit
+    }
+
+    override fun acknowledgeRecoveryKit(session: VaultSessionHandle) {
+        acknowledgeCalls += 1
+        acknowledgeFailure?.let { throw it }
+        pendingKit = null
     }
 
     override fun leave(session: VaultSessionHandle, masterPassword: ByteArray): Boolean {
