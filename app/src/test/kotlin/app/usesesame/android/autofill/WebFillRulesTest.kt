@@ -296,20 +296,51 @@ class WebFillRulesTest {
     private fun googleList(): Map<String, Set<String>> {
         val text = File("../scripts/privileged-browsers/google-privileged-apps.json").readText()
         val entries = text.split("\"package_name\"").drop(1)
-        return entries.associate { entry ->
+        return entries.mapNotNull { entry ->
             val name = Regex("\\s*:\\s*\"([^\"]+)\"").find(entry)!!.groupValues[1]
-            val digests = Regex("\"cert_fingerprint_sha256\"\\s*:\\s*\"([0-9A-F:]+)\"")
-                .findAll(entry)
-                .map { it.groupValues[1].replace(":", "").lowercase() }
+            val digests = signatures(entry)
+                .filter { (build, _) -> build == "release" }
+                .map { (_, digest) -> digest }
                 .toSet()
-            name to digests
+            if (digests.isEmpty()) null else name to digests
+        }.toMap()
+    }
+
+    private fun signatures(entry: String): List<Pair<String, String>> =
+        Regex("\"build\"\\s*:\\s*\"([a-z]+)\"\\s*,\\s*\"cert_fingerprint_sha256\"\\s*:\\s*\"([0-9A-F:]+)\"")
+            .findAll(entry)
+            .map { it.groupValues[1] to it.groupValues[2].replace(":", "").lowercase() }
+            .toList()
+
+    private fun debugSigners(): List<Pair<String, String>> {
+        val text = File("../scripts/privileged-browsers/google-privileged-apps.json").readText()
+        return text.split("\"package_name\"").drop(1).flatMap { entry ->
+            val name = Regex("\\s*:\\s*\"([^\"]+)\"").find(entry)!!.groupValues[1]
+            signatures(entry).filter { (build, _) -> build != "release" }.map { (_, digest) -> name to digest }
         }
+    }
+
+    @Test
+    fun aDebugSignerFromTheGoogleListNeverMakesAnAppABrowser() {
+        val debug = debugSigners()
+        assertEquals(20, debug.size)
+        for ((name, digest) in debug) {
+            assertFalse(name, KnownBrowsers.isBrowser(FillTarget(name, listOf(digest))))
+        }
+        assertFalse(
+            KnownBrowsers.isBrowser(
+                FillTarget(
+                    "com.sec.android.app.sbrowser",
+                    listOf("c8a2e9bccf597c2fb6dc66bee293fc13f2fc47ec77bc6b2b0d52c11f51192ab8"),
+                ),
+            ),
+        )
     }
 
     @Test
     fun theKnownBrowsersAreTheCheckedInGoogleList() {
         val list = googleList()
-        assertEquals(73, list.size)
+        assertEquals(66, list.size)
         assertEquals(list, KnownBrowsers.SIGNERS)
         assertTrue(list.values.all { it.isNotEmpty() })
     }

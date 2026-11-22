@@ -3,7 +3,6 @@ package app.usesesame.android.autofill
 internal object PrivilegedBrowsers {
     val SIGNERS: Map<String, Set<String>> = mapOf(
         "com.android.chrome" to setOf(
-            "1975b2f17177bc89a5dff31f9e64a6cae281a53dc1d1d59b1d147fe1c82afa00",
             "f0fd6c5b410f25cb25c3b53346c8972fae30f8ee7411df910480ad6b2d60db83",
         ),
         "com.chrome.beta" to setOf(
@@ -18,14 +17,7 @@ internal object PrivilegedBrowsers {
             "2019dfa1fb23efbf70c5bcd1443c5beab04f3f2ff4366e9ac1e3457639a24cfc",
         ),
         "org.chromium.chrome" to setOf(
-            "1975b2f17177bc89a5dff31f9e64a6cae281a53dc1d1d59b1d147fe1c82afa00",
             "c6adb8b83c6d4c17d292afde56fd488a51d316ff8f2c11c5410223bff8a7dbb3",
-        ),
-        "com.google.android.apps.chrome" to setOf(
-            "1975b2f17177bc89a5dff31f9e64a6cae281a53dc1d1d59b1d147fe1c82afa00",
-        ),
-        "org.mozilla.fennec_webauthndebug" to setOf(
-            "bdae820280d2afb77494ef2258aa78a9aea136417e8bc23dc987752e6f48e848",
         ),
         "org.mozilla.firefox" to setOf(
             "a78b62a5165b4494b2fead9e76a280d22d937fee6251aece599446b2ea319b04",
@@ -44,9 +36,6 @@ internal object PrivilegedBrowsers {
         ),
         "org.mozilla.fenix" to setOf(
             "5004779088e7f988d5bc5cc5f8798febf4f8cd084a1b2a46efd4c8ee4aeaf211",
-        ),
-        "org.mozilla.fenix.debug" to setOf(
-            "bdae820280d2afb77494ef2258aa78a9aea136417e8bc23dc987752e6f48e848",
         ),
         "org.mozilla.focus.beta" to setOf(
             "6203a473be36d64ee37f87fa500edbc79eab930610ab9b9fa4ca7d5c1f1b4ffc",
@@ -71,12 +60,6 @@ internal object PrivilegedBrowsers {
         ),
         "com.microsoft.emmx" to setOf(
             "01e1999710a82c2749b4d50c445dc85d670b6136089d0a766a73827c82a1eac9",
-        ),
-        "com.microsoft.emmx.rolling" to setOf(
-            "32a2fc74d731105859e5a85df16d95f102d85b22099b8064c5d8915c61dad1e0",
-        ),
-        "com.microsoft.emmx.local" to setOf(
-            "32a2fc74d731105859e5a85df16d95f102d85b22099b8064c5d8915c61dad1e0",
         ),
         "com.brave.browser" to setOf(
             "9c2db70513515fdbfbbc585b3edf3d7123d4dc67c94ffd306361c1d79bbf18ac",
@@ -109,11 +92,9 @@ internal object PrivilegedBrowsers {
         ),
         "com.sec.android.app.sbrowser" to setOf(
             "34df0e7a9f1cf1892e45c056b4973cd81ccf148a4050d11aea4ac5a65f900a42",
-            "c8a2e9bccf597c2fb6dc66bee293fc13f2fc47ec77bc6b2b0d52c11f51192ab8",
         ),
         "com.sec.android.app.sbrowser.beta" to setOf(
             "34df0e7a9f1cf1892e45c056b4973cd81ccf148a4050d11aea4ac5a65f900a42",
-            "c8a2e9bccf597c2fb6dc66bee293fc13f2fc47ec77bc6b2b0d52c11f51192ab8",
         ),
         "com.google.android.gms" to setOf(
             "1975b2f17177bc89a5dff31f9e64a6cae281a53dc1d1d59b1d147fe1c82afa00",
@@ -171,38 +152,25 @@ internal object PrivilegedBrowsers {
             "e49802409584ce53152a9000820a51e4fa8a723b7bcc263e335240acf100bf9e",
         ),
         "io.island.Island" to setOf(
-            "6c65bdb033f5ceb17409eff99948d5589f55639a6378d5a500eb95fc01bc6d44",
             "d9c339ac9c3aeee1751d858c35d9bac5cc87b3ce763093f0f51064f5a2f69b04",
         ),
         "io.island.IslandCanary" to setOf(
-            "6c65bdb033f5ceb17409eff99948d5589f55639a6378d5a500eb95fc01bc6d44",
             "90171323456e6f39cbfdcfb256be1dcff3bc1c598a159330e49773d04cb9c905",
         ),
         "io.island.IslandBeta" to setOf(
             "3531831a9e2b211de6aac3694b45836e5609b9d7d004c31b218740fb771738d1",
-            "6c65bdb033f5ceb17409eff99948d5589f55639a6378d5a500eb95fc01bc6d44",
-        ),
-        "io.island.IslandDev" to setOf(
-            "6c65bdb033f5ceb17409eff99948d5589f55639a6378d5a500eb95fc01bc6d44",
         ),
         "io.island.island.intune" to setOf(
-            "6c65bdb033f5ceb17409eff99948d5589f55639a6378d5a500eb95fc01bc6d44",
             "c23824154120a08fc39542acd82ae9249478801e47fd6c662b181c28ca7e594e",
         ),
         "io.island.island.canary.intune" to setOf(
             "1e1674bb79ea09fb37cf9f1b071b1d518d46030ed3eef2c14ead939ec6ee3a4c",
-            "6c65bdb033f5ceb17409eff99948d5589f55639a6378d5a500eb95fc01bc6d44",
         ),
         "io.island.island.beta.intune" to setOf(
-            "6c65bdb033f5ceb17409eff99948d5589f55639a6378d5a500eb95fc01bc6d44",
             "d25eadf61ce6366ca423a47fc4db9b8c9c8a35b4b019e8d982fbd08ad9db495a",
-        ),
-        "io.island.island.dev.intune" to setOf(
-            "6c65bdb033f5ceb17409eff99948d5589f55639a6378d5a500eb95fc01bc6d44",
         ),
         "net.quetta.browser" to setOf(
             "befee731126aa56e7efdaeaf5ef3faea441c19cce0caec426b65bbf82c594680",
-            "f138004f380451d48a052bb3a3ef172423d4b0d0c8a3aaddfbdb66303148eca4",
         ),
         "cz.seznam.sbrowser" to setOf(
             "db9540661078836e4eb166f69ef407309e8dae3334685ec8f6fa2f1381b9acf6",
@@ -217,13 +185,11 @@ internal object PrivilegedBrowsers {
             "a9d6d0a2afdb15849b8cd31d51fe73b8e1b170baa570c2f8f2a3f8652829cbbd",
         ),
         "ai.perplexity.comet" to setOf(
-            "68753a545993c134d3bda3722a3053bf4d48ad23632c4e278bb3bfc1fbf6528c",
             "8958a405401f69f5b0fb544424746c40dec30c091f401f951f613c4835c3e5ec",
         ),
         "com.amazon.cloud9" to setOf(
             "2f19adeb284eb36f7f07786152b9a1d14b21653203ad0b04ebbf9c73ab6d7625",
             "70d568ec6ae6f338bc1a6399a6537ee06908ca1d72fb8ff04874ab95433b250e",
-            "7cac391937981b6134bdce1fd9834c253181f5abf91ded6078210d0f91ace360",
         ),
         "net.waterfox.android.release" to setOf(
             "2939997a2d8f07303ceb37ad6810afef0bda710be2116476e3525a7379ec2e1a",

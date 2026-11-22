@@ -48,10 +48,13 @@ def main() -> int:
             if not FINGERPRINT.fullmatch(fingerprint):
                 print(f"unusable fingerprint for {name}", file=sys.stderr)
                 return 1
-            digests.append(fingerprint.replace(":", "").lower())
+            if signature.get("build") not in ("release", "userdebug"):
+                print(f"unexpected build kind for {name}", file=sys.stderr)
+                return 1
+            if signature["build"] == "release":
+                digests.append(fingerprint.replace(":", "").lower())
         if not digests:
-            print(f"no signature for {name}", file=sys.stderr)
-            return 1
+            continue
         lines.append(f'        "{name}" to setOf(')
         lines.extend(f'            "{digest}",' for digest in sorted(set(digests)))
         lines.append("        ),")
