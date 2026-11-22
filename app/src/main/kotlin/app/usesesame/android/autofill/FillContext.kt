@@ -9,6 +9,7 @@ sealed interface FillRefusal {
     data object TooComplex : FillRefusal
     data class UnsafeRequester(val reason: RefusalReason) : FillRefusal
     data object UnknownWebsite : FillRefusal
+    data object NotARecognisedBrowser : FillRefusal
 }
 
 sealed interface FillContextResult {
@@ -55,7 +56,11 @@ object FillRules {
         }
         val app = Requester(allowed.target.copy(webOrigin = null), allowed.label)
         if (!KnownBrowsers.isBrowser(app.target, browsers)) {
-            return FillDecision.Ready(app, found.username, found.password)
+            return if (found.hasWebContent) {
+                FillDecision.Refused(FillRefusal.NotARecognisedBrowser)
+            } else {
+                FillDecision.Ready(app, found.username, found.password)
+            }
         }
         val page = found.page ?: return FillDecision.Refused(FillRefusal.UnknownWebsite)
         val scheme = page.scheme ?: return FillDecision.Refused(FillRefusal.UnknownWebsite)

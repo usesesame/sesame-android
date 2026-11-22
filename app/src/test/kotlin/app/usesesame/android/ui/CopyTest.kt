@@ -46,7 +46,12 @@ class CopyTest {
 
     @Test
     fun everyRefusalHasAPlainSentence() {
-        val refusals = listOf(FillRefusal.NoPasswordField, FillRefusal.TooComplex) +
+        val refusals = listOf(
+            FillRefusal.NoPasswordField,
+            FillRefusal.TooComplex,
+            FillRefusal.UnknownWebsite,
+            FillRefusal.NotARecognisedBrowser,
+        ) +
             RefusalReason.entries.map { FillRefusal.UnsafeRequester(it) }
         refusals.forEach { assertTrue(Copy.refusalMessage(it).endsWith(".")) }
     }

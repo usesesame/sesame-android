@@ -8,6 +8,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.io.File
 
 class WebFillRulesTest {
     private val chromeDigest = "f0fd6c5b410f25cb25c3b53346c8972fae30f8ee7411df910480ad6b2d60db83"
@@ -62,23 +63,89 @@ class WebFillRulesTest {
         assertEquals(listOf("https" to "northwind.test"), httpsRule.asked)
     }
 
+    private val noPage = field(2, passwordField, scheme = null, domain = null)
+
+    private fun refusedWithoutAskingAboutTheDomain(claim: RequesterResult, parsed: FormParseResult<Int>): FillDecision<Int> {
+        val rule = RecordingRule { _, _ -> throw AssertionError("asked about a claimed domain") }
+        val decision = FillRules.decide(parsed, claim, rule)
+        assertTrue(rule.asked.isEmpty())
+        return decision
+    }
+
     @Test
-    fun anAppThatIsNotAKnownBrowserIsTreatedAsAnAppAndItsClaimedDomainIsIgnored() {
+    fun anUnlistedBrowserShowingAnHttpPageIsRefusedAsNotABrowser() {
+        val decision = refusedWithoutAskingAboutTheDomain(
+            requester("test.example.browser", listOf(otherDigest), "Example Browser"),
+            form(field(2, passwordField, scheme = "http", domain = "northwind-login.example.test")),
+        )
+        assertEquals(FillDecision.Refused(FillRefusal.NotARecognisedBrowser), decision)
+    }
+
+    @Test
+    fun anAppThatShowsWebContentIsRefusedAsNotABrowser() {
         val claims = listOf(
+            requester("test.example.messenger", listOf(otherDigest), "Messenger"),
             requester("test.example.phish", listOf(chromeDigest), "Phish"),
-            requester("com.android.chrome", listOf(otherDigest), "Fake Chrome"),
-            requester("com.android.chrome", listOf(chromeDigest, otherDigest), "Mixed signers"),
-            requester("com.android.chrome", emptyList(), "No signer"),
             requester("com.android.chrome.beta", listOf(chromeDigest), "Unlisted channel"),
         )
         for (claim in claims) {
-            val rule = RecordingRule { _, _ -> throw AssertionError("asked about a claimed domain") }
-            val decision = ready(
-                FillRules.decide(form(field(2, passwordField, domain = "bank.example.test")), claim, rule),
+            val decision = refusedWithoutAskingAboutTheDomain(
+                claim,
+                form(field(2, passwordField, domain = "bank.example.test")),
             )
-            assertNull(decision.requester.site)
-            assertNull(decision.requester.target.webOrigin)
-            assertTrue(rule.asked.isEmpty())
+            assertEquals(FillDecision.Refused(FillRefusal.NotARecognisedBrowser), decision)
+        }
+    }
+
+    @Test
+    fun aWebDomainOnAnyNodeMakesAnAppRequestWebContent() {
+        val parsed = form(
+            field(1, textField, domain = "bank.example.test"),
+            field(2, passwordField, scheme = null, domain = null),
+        )
+        assertEquals(FormParseResult.Found(null, 2, null, true), parsed)
+        val decision = refusedWithoutAskingAboutTheDomain(
+            requester("test.example.messenger", listOf(otherDigest), "Messenger"),
+            parsed,
+        )
+        assertEquals(FillDecision.Refused(FillRefusal.NotARecognisedBrowser), decision)
+    }
+
+    @Test
+    fun aNativeAppRequestWithNoWebDomainIsStillFilledAsAnApp() {
+        val rule = RecordingRule { _, _ -> throw AssertionError("asked about a domain") }
+        val decision = ready(
+            FillRules.decide(
+                form(field(1, textField, scheme = null, domain = null, hints = listOf("username")), noPage),
+                requester("test.example.app", listOf(otherDigest), "Example"),
+                rule,
+            ),
+        )
+        assertEquals(1, decision.username)
+        assertEquals(2, decision.password)
+        assertNull(decision.requester.site)
+        assertNull(decision.requester.target.webOrigin)
+    }
+
+    @Test
+    fun theNotABrowserRefusalIsAPlainSentenceThatSaysSo() {
+        val message = Copy.refusalMessage(FillRefusal.NotARecognisedBrowser)
+        assertTrue(message.startsWith("This app is not a recognised browser"))
+        assertTrue(message.endsWith("."))
+        assertFalse(message.contains("("))
+        assertFalse(message.contains(" - "))
+    }
+
+    @Test
+    fun anAppWithAClaimedDomainOnAnyOtherSignerIsNotTreatedAsABrowser() {
+        val claims = listOf(
+            requester("test.example.phish", listOf(chromeDigest), "Phish"),
+            requester("test.example.app", listOf(chromeDigest, otherDigest), "Mixed signers"),
+            requester("test.example.app", emptyList(), "No signer"),
+        )
+        for (claim in claims) {
+            val decision = refusedWithoutAskingAboutTheDomain(claim, form(field(2, passwordField)))
+            assertEquals(FillDecision.Refused(FillRefusal.NotARecognisedBrowser), decision)
         }
     }
 
@@ -87,7 +154,7 @@ class WebFillRulesTest {
         val smuggled = RequesterResult.Allowed(
             Requester(FillTarget("test.example.app", listOf(otherDigest), "https://bank.example.test"), "App"),
         )
-        val decision = ready(FillRules.decide(form(field(2, passwordField)), smuggled, httpsRule))
+        val decision = ready(FillRules.decide(form(noPage), smuggled, httpsRule))
         assertNull(decision.requester.target.webOrigin)
         assertNull(decision.requester.site)
     }
@@ -224,7 +291,59 @@ class WebFillRulesTest {
         assertFalse(KnownBrowsers.isBrowser(FillTarget("com.android.chrome", listOf(otherDigest))))
         assertFalse(KnownBrowsers.isBrowser(FillTarget("com.android.chrome", listOf(chromeDigest.uppercase()))))
         assertFalse(KnownBrowsers.isBrowser(FillTarget("test.example.app", listOf(chromeDigest))))
-        assertEquals(setOf("com.android.chrome"), KnownBrowsers.SIGNERS.keys)
+    }
+
+    private fun googleList(): Map<String, Set<String>> {
+        val text = File("../scripts/privileged-browsers/google-privileged-apps.json").readText()
+        val entries = text.split("\"package_name\"").drop(1)
+        return entries.associate { entry ->
+            val name = Regex("\\s*:\\s*\"([^\"]+)\"").find(entry)!!.groupValues[1]
+            val digests = Regex("\"cert_fingerprint_sha256\"\\s*:\\s*\"([0-9A-F:]+)\"")
+                .findAll(entry)
+                .map { it.groupValues[1].replace(":", "").lowercase() }
+                .toSet()
+            name to digests
+        }
+    }
+
+    @Test
+    fun theKnownBrowsersAreTheCheckedInGoogleList() {
+        val list = googleList()
+        assertEquals(73, list.size)
+        assertEquals(list, KnownBrowsers.SIGNERS)
+        assertTrue(list.values.all { it.isNotEmpty() })
+    }
+
+    @Test
+    fun everyListedBrowserIsRecognisedOnlyWithListedSigners() {
+        for ((name, digests) in googleList()) {
+            for (digest in digests) {
+                assertTrue(name, KnownBrowsers.isBrowser(FillTarget(name, listOf(digest))))
+            }
+            assertTrue(name, KnownBrowsers.isBrowser(FillTarget(name, digests.sorted())))
+            assertFalse(name, KnownBrowsers.isBrowser(FillTarget(name, listOf(otherDigest))))
+            assertFalse(name, KnownBrowsers.isBrowser(FillTarget(name, digests.sorted() + otherDigest)))
+            assertFalse(name, KnownBrowsers.isBrowser(FillTarget(name, emptyList())))
+            assertFalse(name, KnownBrowsers.isBrowser(FillTarget(name + "x", digests.sorted())))
+        }
+    }
+
+    @Test
+    fun theBrowsersOfTheMainEnginesAreListed() {
+        for (name in listOf(
+            "com.android.chrome",
+            "com.chrome.beta",
+            "org.mozilla.firefox",
+            "org.mozilla.fenix",
+            "com.microsoft.emmx",
+            "com.brave.browser",
+            "com.sec.android.app.sbrowser",
+            "com.opera.browser",
+            "com.vivaldi.browser",
+            "com.duckduckgo.mobile.android",
+        )) {
+            assertTrue(name, name in KnownBrowsers.SIGNERS)
+        }
     }
 
     @Test
@@ -250,4 +369,5 @@ class WebFillRulesTest {
         assertFalse(message.contains("("))
         assertFalse(message.contains(" - "))
     }
+
 }

@@ -35,7 +35,12 @@ data class WebDocument(val scheme: String?, val domain: String?) {
 }
 
 sealed interface FormParseResult<out T> {
-    data class Found<T>(val username: T?, val password: T, val page: WebPage? = null) : FormParseResult<T>
+    data class Found<T>(
+        val username: T?,
+        val password: T,
+        val page: WebPage? = null,
+        val hasWebContent: Boolean = page != null,
+    ) : FormParseResult<T>
     data object NoPasswordField : FormParseResult<Nothing>
     data object TooComplex : FormParseResult<Nothing>
 }
@@ -74,7 +79,8 @@ object FormParser {
             fillable.getOrNull(passwordIndex - 1)?.takeIf { isPlainText(it) }
         }
         val page = password.webDomain?.let { WebPage(password.webScheme, it) }
-        return FormParseResult.Found(username?.token, passwordToken, page)
+        val hasWebContent = fields.any { it.webDomain != null }
+        return FormParseResult.Found(username?.token, passwordToken, page, hasWebContent)
     }
 
     private fun <T> sameDocument(field: FormNode<T>, password: FormNode<T>): Boolean =

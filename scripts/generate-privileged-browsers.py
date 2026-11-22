@@ -1,0 +1,64 @@
+#!/usr/bin/env python3
+import hashlib
+import json
+import re
+import sys
+from pathlib import Path
+
+root = Path(__file__).resolve().parent
+source = root / "privileged-browsers" / "google-privileged-apps.json"
+digest_file = root / "privileged-browsers" / "google-privileged-apps.json.sha256"
+target = (
+    root.parent
+    / "app/src/main/kotlin/app/usesesame/android/autofill/PrivilegedBrowsers.kt"
+)
+
+PACKAGE_NAME = re.compile(r"[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z][A-Za-z0-9_]*)+")
+FINGERPRINT = re.compile(r"[0-9A-F]{2}(:[0-9A-F]{2}){31}")
+
+
+def main() -> int:
+    raw = source.read_bytes()
+    expected = digest_file.read_text().split()[0]
+    actual = hashlib.sha256(raw).hexdigest()
+    if actual != expected:
+        print(f"{source.name} has sha256 {actual}, expected {expected}", file=sys.stderr)
+        return 1
+    apps = json.loads(raw)["apps"]
+    lines = [
+        "package app.usesesame.android.autofill",
+        "",
+        "internal object PrivilegedBrowsers {",
+        "    val SIGNERS: Map<String, Set<String>> = mapOf(",
+    ]
+    seen = set()
+    for app in apps:
+        if app["type"] != "android":
+            print(f"unexpected entry type {app['type']}", file=sys.stderr)
+            return 1
+        info = app["info"]
+        name = info["package_name"]
+        if not PACKAGE_NAME.fullmatch(name) or name in seen:
+            print(f"unusable or repeated package name {name}", file=sys.stderr)
+            return 1
+        seen.add(name)
+        digests = []
+        for signature in info["signatures"]:
+            fingerprint = signature["cert_fingerprint_sha256"]
+            if not FINGERPRINT.fullmatch(fingerprint):
+                print(f"unusable fingerprint for {name}", file=sys.stderr)
+                return 1
+            digests.append(fingerprint.replace(":", "").lower())
+        if not digests:
+            print(f"no signature for {name}", file=sys.stderr)
+            return 1
+        lines.append(f'        "{name}" to setOf(')
+        lines.extend(f'            "{digest}",' for digest in sorted(set(digests)))
+        lines.append("        ),")
+    lines.extend(["    )", "}", ""])
+    target.write_text("\n".join(lines))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
