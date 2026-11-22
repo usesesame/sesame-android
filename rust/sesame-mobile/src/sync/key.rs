@@ -245,12 +245,11 @@ fn install_journal_key(
                     false
                 } else {
                     let payload = (*payload).clone();
+                    crate::sync::reseal::finish(inner, vault);
+                    crate::sync::reseal::remember(inner, &current)
+                        .map_err(|_| MobileError::StorageFailed)?;
                     install_adopted_vault(vault, *key, payload, secret, recovery)?;
-                    crate::sync::conflict::reseal_backups(
-                        &sesame_sync::conflict_backup::backup_dir(&inner.dir),
-                        vault,
-                        &current,
-                    );
+                    crate::sync::reseal::finish(inner, vault);
                     true
                 }
             };

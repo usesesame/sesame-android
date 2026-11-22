@@ -534,7 +534,7 @@ fn interrupted(first: Activation) -> Interrupted {
                     Activation::Busy => {
                         return FakeReply::json(503, json!({"error":{"code":"sync_unavailable"}}))
                     }
-                    Activation::AcceptAndLoseDeviceKey => protector.invalidate(),
+                    Activation::AcceptAndLoseDeviceKey => protector.fail_after_protecting(1),
                     Activation::Accept => {}
                 }
             }
@@ -1324,4 +1324,113 @@ fn a_vault_that_could_not_be_rewritten_does_not_hold_back_reset() {
 
     assert!(run.prepared.service.unlink().is_ok());
     assert!(!journal_pending(&run.prepared.service));
+}
+
+fn read_only_conflict_folder(prepared: &Prepared) -> Option<std::path::PathBuf> {
+    use std::os::unix::fs::PermissionsExt;
+    conflict_copy(
+        &prepared.service,
+        &prepared.session,
+        "Fictional earlier copy",
+    );
+    let directory = sesame_sync::conflict_backup::backup_dir(&inner(&prepared.service).dir);
+    std::fs::set_permissions(&directory, std::fs::Permissions::from_mode(0o555))
+        .expect("read only folder");
+    let check = directory.join("writable-check");
+    if std::fs::write(&check, b"x").is_ok() {
+        let _ = std::fs::remove_file(&check);
+        std::fs::set_permissions(&directory, std::fs::Permissions::from_mode(0o755))
+            .expect("writable again");
+        return None;
+    }
+    Some(directory)
+}
+
+fn writable_again(directory: &std::path::Path) {
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::set_permissions(directory, std::fs::Permissions::from_mode(0o755))
+        .expect("writable again");
+}
+
+#[test]
+fn conflict_copies_that_could_not_be_resealed_are_resealed_when_listed_again() {
+    let prepared = prepared();
+    let Some(directory) = read_only_conflict_folder(&prepared) else {
+        return;
+    };
+
+    let taken = prepared
+        .service
+        .sync_take_new_key(Arc::clone(&prepared.session), PASSWORD.as_bytes().to_vec());
+    writable_again(&directory);
+
+    assert!(taken.is_ok(), "the key change itself succeeds");
+    let listed = prepared
+        .service
+        .sync_list_conflict_backups(Arc::clone(&prepared.session))
+        .expect("backups");
+    assert_eq!(listed.len(), 1);
+    assert!(
+        listed[0].readable,
+        "the copy was not resealed and the app lists it as unreadable"
+    );
+}
+
+#[test]
+fn a_conflict_copy_that_could_not_be_resealed_is_resealed_on_the_next_unlock() {
+    let prepared = prepared();
+    let Some(directory) = read_only_conflict_folder(&prepared) else {
+        return;
+    };
+    assert!(prepared
+        .service
+        .sync_take_new_key(Arc::clone(&prepared.session), PASSWORD.as_bytes().to_vec())
+        .is_ok());
+    writable_again(&directory);
+    assert!(sesame_sync::conflict_backup::list(&directory, &NEW_KEY).is_empty());
+    prepared.session.lock();
+
+    let _unlocked = reopen(&prepared.directory, &prepared.service);
+
+    assert_eq!(
+        sesame_sync::conflict_backup::list(&directory, &NEW_KEY).len(),
+        1
+    );
+    assert!(!crate::sync::reseal::reseal_path(&inner(&prepared.service).dir).exists());
+}
+
+#[test]
+fn nothing_is_kept_for_resealing_once_every_conflict_copy_is_resealed() {
+    let prepared = prepared();
+    conflict_copy(
+        &prepared.service,
+        &prepared.session,
+        "Fictional earlier copy",
+    );
+
+    prepared
+        .service
+        .sync_take_new_key(Arc::clone(&prepared.session), PASSWORD.as_bytes().to_vec())
+        .expect("took key");
+
+    assert!(!crate::sync::reseal::reseal_path(&inner(&prepared.service).dir).exists());
+}
+
+#[test]
+fn the_old_key_kept_for_resealing_goes_when_sync_is_reset() {
+    let prepared = prepared();
+    let Some(directory) = read_only_conflict_folder(&prepared) else {
+        return;
+    };
+    assert!(prepared
+        .service
+        .sync_take_new_key(Arc::clone(&prepared.session), PASSWORD.as_bytes().to_vec())
+        .is_ok());
+    writable_again(&directory);
+    let kept = crate::sync::reseal::reseal_path(&inner(&prepared.service).dir);
+    assert!(kept.exists());
+
+    assert!(prepared.service.unlink().is_ok());
+
+    assert!(!kept.exists());
 }

@@ -81,6 +81,7 @@ pub(crate) fn protected_files_exist(dir: &Path) -> bool {
         || tagged_present(&state_path(dir))
         || tagged_present(&upgrade_path(dir))
         || present(&crate::sync::key_check::key_check_path(dir))
+        || present(&crate::sync::reseal::reseal_path(dir))
 }
 
 pub(crate) fn require_key(

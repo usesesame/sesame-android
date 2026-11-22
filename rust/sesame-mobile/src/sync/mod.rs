@@ -8,6 +8,7 @@ mod leave;
 mod link;
 mod protector;
 pub(crate) mod removal;
+pub(crate) mod reseal;
 mod retirement;
 pub(crate) mod transfer;
 pub(crate) mod upgrade;

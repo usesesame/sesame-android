@@ -1,5 +1,5 @@
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicBool, AtomicU8, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicIsize, AtomicU8, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -133,6 +133,7 @@ pub(crate) struct FakeProtector {
     pub(crate) invalid: AtomicBool,
     pub(crate) deleted: AtomicBool,
     pub(crate) created: AtomicUsize,
+    protects_left: AtomicIsize,
     key: Mutex<Option<u8>>,
     generation: AtomicU8,
 }
@@ -143,6 +144,7 @@ impl FakeProtector {
             invalid: AtomicBool::new(false),
             deleted: AtomicBool::new(false),
             created: AtomicUsize::new(0),
+            protects_left: AtomicIsize::new(-1),
             key: Mutex::new(Some(1)),
             generation: AtomicU8::new(1),
         })
@@ -156,6 +158,10 @@ impl FakeProtector {
 
     pub(crate) fn invalidate(&self) {
         self.invalid.store(true, Ordering::SeqCst);
+    }
+
+    pub(crate) fn fail_after_protecting(&self, count: isize) {
+        self.protects_left.store(count, Ordering::SeqCst);
     }
 
     pub(crate) fn lose_key(&self) {
@@ -180,6 +186,17 @@ impl FakeProtector {
 impl SyncDeviceProtector for FakeProtector {
     fn protect(&self, plaintext: Vec<u8>) -> Result<Vec<u8>, SyncProtectionError> {
         let key = self.current()?;
+        match self.protects_left.load(Ordering::SeqCst) {
+            0 => {
+                self.protects_left.store(-1, Ordering::SeqCst);
+                self.invalidate();
+                return Err(SyncProtectionError::KeyInvalidated);
+            }
+            left if left > 0 => {
+                self.protects_left.store(left - 1, Ordering::SeqCst);
+            }
+            _ => {}
+        }
         let mut out = vec![1u8, key];
         out.extend_from_slice(&plaintext);
         Ok(out)

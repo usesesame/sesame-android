@@ -333,7 +333,8 @@ fn listing_with_key(directory: &Path, key: &[u8; 32]) -> Vec<SyncConflictBackup>
     found
 }
 
-pub(crate) fn reseal_backups(directory: &Path, vault: &UnlockedVault, old_key: &[u8; 32]) {
+pub(crate) fn reseal_backups(directory: &Path, vault: &UnlockedVault, old_key: &[u8; 32]) -> bool {
+    let mut complete = true;
     for path in copy_files(directory) {
         let Some(name) = parse_copy_name(&file_name_of(&path)) else {
             continue;
@@ -349,10 +350,14 @@ pub(crate) fn reseal_backups(directory: &Path, vault: &UnlockedVault, old_key: &
             recovered.payload.bytes(),
             &name.stamp,
         );
-        if resealed.is_ok() {
-            let _ = std::fs::remove_file(&path);
+        match resealed {
+            Ok(_) => {
+                let _ = std::fs::remove_file(&path);
+            }
+            Err(_) => complete = false,
         }
     }
+    complete
 }
 
 pub(crate) fn list_backups(
@@ -364,6 +369,7 @@ pub(crate) fn list_backups(
     session
         .with_core(|core| {
             let vault = core.vault_ref()?;
+            crate::sync::reseal::finish(inner, vault);
             vault
                 .expose_vault_key(|key| Ok(listing_with_key(&directory, key)))
                 .map_err(|_| MobileError::Internal)
