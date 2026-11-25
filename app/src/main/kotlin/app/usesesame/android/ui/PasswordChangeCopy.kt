@@ -12,7 +12,7 @@ object PasswordChangeCopy {
             "Sesame also removes the safety copies of your vault on this phone, " +
             "because they still open with your old master password."
     const val SYNC_PAUSE_BODY =
-        "This phone is in Sync. Changing the master password gives the vault a new key, so Sync will pause on this phone and Sesame will send nothing until you join again. To join again, open Sync after the change, choose Remove Sync and start again, and enter a new pairing code from another device."
+        "This phone is in Sync. Changing the master password gives the vault a new key, so Sync will pause on this phone and Sesame will send nothing until you join again. To join again, open Sync after the change, choose Remove Sync and start again, and link this phone again with a new website code. Then enter a new pairing code from another device."
     const val SYNC_PAUSE_CANCEL = "Cancel and keep Sync running"
     const val CURRENT_PASSWORD = "Current master password"
     const val CURRENT_PASSWORD_NOTE =

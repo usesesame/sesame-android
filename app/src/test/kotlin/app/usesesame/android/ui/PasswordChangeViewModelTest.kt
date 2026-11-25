@@ -703,7 +703,8 @@ class PasswordChangeViewModelTest {
         assertTrue(syncing.pausesSync())
         assertTrue(PasswordChangeCopy.SYNC_PAUSE_BODY.contains("Sync will pause on this phone"))
         assertTrue(PasswordChangeCopy.SYNC_PAUSE_BODY.contains("Remove Sync and start again"))
-        assertTrue(PasswordChangeCopy.SYNC_PAUSE_BODY.contains("new pairing code"))
+        assertTrue(PasswordChangeCopy.SYNC_PAUSE_BODY.contains("new ${SyncCopy.WEBSITE_CODE.lowercase()}"))
+        assertTrue(PasswordChangeCopy.SYNC_PAUSE_BODY.contains("new ${SyncCopy.PAIRING_CODE.lowercase()}"))
     }
 
     @Test
