@@ -97,7 +97,6 @@ internal object PrivilegedBrowsers {
             "34df0e7a9f1cf1892e45c056b4973cd81ccf148a4050d11aea4ac5a65f900a42",
         ),
         "com.google.android.gms" to setOf(
-            "1975b2f17177bc89a5dff31f9e64a6cae281a53dc1d1d59b1d147fe1c82afa00",
             "7ce83c1b71f3d572fed04c8d40c5cb10ff75e6d87d9df6fbd53f0468c2905053",
             "d22cc500299fb22873a01a010de1c82fbe4d061119b94814dd301dab50cb7678",
             "f0fd6c5b410f25cb25c3b53346c8972fae30f8ee7411df910480ad6b2d60db83",

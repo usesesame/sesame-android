@@ -32,6 +32,8 @@ def main() -> int:
         "    val SIGNERS: Map<String, Set<String>> = mapOf(",
     ]
     seen = set()
+    release = {}
+    userdebug = set()
     for app in apps:
         if app["type"] != "android":
             print(f"unexpected entry type {app['type']}", file=sys.stderr)
@@ -42,21 +44,26 @@ def main() -> int:
             print(f"unusable or repeated package name {name}", file=sys.stderr)
             return 1
         seen.add(name)
-        digests = []
+        release[name] = set()
         for signature in info["signatures"]:
             fingerprint = signature["cert_fingerprint_sha256"]
             if not FINGERPRINT.fullmatch(fingerprint):
                 print(f"unusable fingerprint for {name}", file=sys.stderr)
                 return 1
-            if signature.get("build") not in ("release", "userdebug"):
+            digest = fingerprint.replace(":", "").lower()
+            if signature.get("build") == "release":
+                release[name].add(digest)
+            elif signature.get("build") == "userdebug":
+                userdebug.add(digest)
+            else:
                 print(f"unexpected build kind for {name}", file=sys.stderr)
                 return 1
-            if signature["build"] == "release":
-                digests.append(fingerprint.replace(":", "").lower())
-        if not digests:
+    for name, digests in release.items():
+        trusted = digests - userdebug
+        if not trusted:
             continue
         lines.append(f'        "{name}" to setOf(')
-        lines.extend(f'            "{digest}",' for digest in sorted(set(digests)))
+        lines.extend(f'            "{digest}",' for digest in sorted(trusted))
         lines.append("        ),")
     lines.extend(["    )", "}", ""])
     target.write_text("\n".join(lines))

@@ -316,11 +316,13 @@ class WebFillRulesTest {
     private fun googleList(): Map<String, Set<String>> {
         val text = File("../scripts/privileged-browsers/google-privileged-apps.json").readText()
         val entries = text.split("\"package_name\"").drop(1)
+        val userdebug = debugSigners().map { (_, digest) -> digest }.toSet()
         return entries.mapNotNull { entry ->
             val name = Regex("\\s*:\\s*\"([^\"]+)\"").find(entry)!!.groupValues[1]
             val digests = signatures(entry)
                 .filter { (build, _) -> build == "release" }
                 .map { (_, digest) -> digest }
+                .filter { it !in userdebug }
                 .toSet()
             if (digests.isEmpty()) null else name to digests
         }.toMap()
@@ -358,9 +360,38 @@ class WebFillRulesTest {
     }
 
     @Test
+    fun noFingerprintTheGoogleListCallsUserdebugIsTrustedForAnyPackage() {
+        val userdebug = debugSigners().map { (_, digest) -> digest }.toSet()
+        val trusted = KnownBrowsers.SIGNERS.flatMap { (name, digests) -> digests.map { name to it } }
+        val overlap = trusted.filter { (_, digest) -> digest in userdebug }
+        assertTrue("trusted although the list calls the same fingerprint userdebug: $overlap", overlap.isEmpty())
+        val gmsFingerprint = "1975b2f17177bc89a5dff31f9e64a6cae281a53dc1d1d59b1d147fe1c82afa00"
+        assertFalse(KnownBrowsers.isBrowser(FillTarget("com.google.android.gms", listOf(gmsFingerprint))))
+        assertTrue("com.google.android.gms" in KnownBrowsers.SIGNERS)
+    }
+
+    @Test
+    fun noTrustedFingerprintIsAPublicAospKey() {
+        val publicKeys = setOf(
+            "c8a2e9bccf597c2fb6dc66bee293fc13f2fc47ec77bc6b2b0d52c11f51192ab8",
+            "a40da80a59d170caa950cf15c18c454d47a39b26989d8b640ecd745ba71bf5dc",
+            "28bbfe4a7b97e74681dc55c2fbb6ccb8d6c74963733f6af6ae74d8c3a6e879fd",
+            "465983f7791f2abeb43ea2cbdc7f21a8260b72bc08a55c839fc1a43bc741a81e",
+            "e1dbadce60dc080d15b58a014b0dcf9400e24de23fa00b287a5a982bfebda2ee",
+            "a6ccc500ff0e7421200eb66a7fe174ef1b00e52ca91727070cbedf061ff76c35",
+            "ce7b2b47ae2b7552c8f92cc29124279883041fb623a5f194a82c9bf15d492aa0",
+            "fae9122a8721d6e2a196d2224dffcf773c9127e2bb956cbddb40b009192ffdfd",
+            "abf21f9e2af1d881cc673fddcefa6ed9c269a437bd64b279cf45844cfd589126",
+        )
+        val overlap = KnownBrowsers.SIGNERS.filterValues { digests -> digests.any { it in publicKeys } }
+        assertTrue("signed with a key whose private half is in the AOSP tree: ${overlap.keys}", overlap.isEmpty())
+    }
+
+    @Test
     fun theKnownBrowsersAreTheCheckedInGoogleList() {
         val list = googleList()
         assertEquals(66, list.size)
+        assertEquals(77, list.values.sumOf { it.size })
         assertEquals(list, KnownBrowsers.SIGNERS)
         assertTrue(list.values.all { it.isNotEmpty() })
     }
