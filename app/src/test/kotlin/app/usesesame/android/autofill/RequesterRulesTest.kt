@@ -88,4 +88,13 @@ class RequesterRulesTest {
         assertEquals("a.b", RequesterRules.displayLabel(controls, "a.b"))
         assertEquals("Exämple 日本語", RequesterRules.displayLabel("Exämple 日本語", "a.b"))
     }
+
+    @Test
+    fun labelsDropInvisibleAndFormatCharacters() {
+        val invisible = "\u200b\u2060\ufeff\u00ad\u180e\u200c\u200d\u2061\u2064"
+        assertEquals("Northwind", RequesterRules.displayLabel("North${invisible}wind", "test.example.app"))
+        assertEquals("test.example.app", RequesterRules.displayLabel(invisible, "test.example.app"))
+        assertEquals("Northwind", RequesterRules.displayLabel("North\udb40\udc01wind", "test.example.app"))
+        assertEquals("Exämple 日本語", RequesterRules.displayText("Exämple 日本語"))
+    }
 }

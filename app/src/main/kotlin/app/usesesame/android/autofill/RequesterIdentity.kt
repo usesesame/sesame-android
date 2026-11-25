@@ -53,17 +53,25 @@ object RequesterRules {
         else -> null
     }
 
-    private val directionControls = setOf(
-        '\u061c', '\u200e', '\u200f',
-        '\u202a', '\u202b', '\u202c', '\u202d', '\u202e',
-        '\u2066', '\u2067', '\u2068', '\u2069',
+    private const val MONGOLIAN_VOWEL_SEPARATOR = 0x180e
+    private val hiddenTypes = setOf(
+        Character.CONTROL.toInt(),
+        Character.FORMAT.toInt(),
+        Character.LINE_SEPARATOR.toInt(),
+        Character.PARAGRAPH_SEPARATOR.toInt(),
     )
 
-    fun displayText(raw: String): String = raw.filter {
-        !it.isISOControl() &&
-            it !in directionControls &&
-            Character.getType(it) != Character.LINE_SEPARATOR.toInt() &&
-            Character.getType(it) != Character.PARAGRAPH_SEPARATOR.toInt()
+    fun displayText(raw: String): String {
+        val out = StringBuilder(raw.length)
+        var index = 0
+        while (index < raw.length) {
+            val codePoint = raw.codePointAt(index)
+            index += Character.charCount(codePoint)
+            if (codePoint != MONGOLIAN_VOWEL_SEPARATOR && Character.getType(codePoint) !in hiddenTypes) {
+                out.appendCodePoint(codePoint)
+            }
+        }
+        return out.toString()
     }
 
     fun displayLabel(rawLabel: String, packageName: String): String {
