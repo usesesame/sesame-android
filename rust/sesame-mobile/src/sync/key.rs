@@ -187,7 +187,7 @@ pub(crate) fn acknowledge_recovery_kit(
     if journal_ready {
         remove_journal(&inner.dir)?;
     }
-    if join_ready {
+    if join_ready || journal_ready {
         crate::sync::join_kit::forget(&inner.dir)?;
     }
     Ok(())
@@ -201,9 +201,10 @@ pub(crate) fn adoption_applied(inner: &Inner, activated_epoch: u64) -> bool {
 }
 
 pub(crate) fn refuse_while_kit_unseen(inner: &Inner) -> Result<(), SyncFailure> {
-    if crate::sync::join_kit::load(inner).is_some() {
+    if crate::sync::join_kit::is_written(inner) {
         return Err(SyncFailure::KeyChangeUnfinished);
     }
+    crate::sync::join_kit::forget_unwritten(inner)?;
     let path = journal_path(&inner.dir);
     if !sesame_sync::rekey_journal::is_pending(&path) {
         return Ok(());
@@ -421,6 +422,7 @@ pub(crate) fn take_new_key(
         }
         return Err(failure);
     }
+    let _ = crate::sync::join_kit::forget(&inner.dir);
     crate::sync::key_check::record(
         inner,
         &journal.vault_id,

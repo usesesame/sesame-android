@@ -1595,3 +1595,104 @@ fn the_other_key_message_says_a_restore_replaces_the_whole_vault() {
     assert!(!message.contains("bring its items back"));
     assert_eq!(SyncFailure::OtherKey.to_string(), message);
 }
+
+#[test]
+fn a_join_kit_file_the_vault_does_not_hold_does_not_block_reset_sync() {
+    let prepared = prepared();
+    crate::sync::join_kit::remember(
+        inner(&prepared.service),
+        "FICTIONAL-KIT-THE-VAULT-DOES-NOT-HOLD",
+        1,
+    )
+    .expect("remembered");
+    assert!(
+        waiting_kit(&prepared.service, &prepared.session).is_none(),
+        "setup: the vault does not open with that kit, so nothing can be shown"
+    );
+
+    let reset = prepared.service.unlink();
+
+    assert!(
+        reset.is_ok(),
+        "nothing can be shown and no kit is in the vault, yet Reset Sync returned {reset:?}"
+    );
+}
+
+#[test]
+fn a_join_kit_file_the_vault_does_not_hold_is_removed_by_the_reset_check() {
+    let prepared = prepared();
+    crate::sync::join_kit::remember(
+        inner(&prepared.service),
+        "FICTIONAL-KIT-THE-VAULT-DOES-NOT-HOLD",
+        1,
+    )
+    .expect("remembered");
+    assert!(waiting_kit(&prepared.service, &prepared.session).is_none());
+
+    assert_eq!(
+        crate::sync::key::refuse_while_kit_unseen(inner(&prepared.service)),
+        Ok(())
+    );
+
+    assert!(crate::sync::join_kit::load(inner(&prepared.service)).is_none());
+}
+
+#[test]
+fn leaving_sync_is_allowed_with_a_join_kit_file_the_vault_does_not_hold() {
+    let prepared = prepared();
+    crate::sync::join_kit::remember(
+        inner(&prepared.service),
+        "FICTIONAL-KIT-THE-VAULT-DOES-NOT-HOLD",
+        1,
+    )
+    .expect("remembered");
+    assert!(waiting_kit(&prepared.service, &prepared.session).is_none());
+
+    let left = prepared
+        .service
+        .leave(Arc::clone(&prepared.session), PASSWORD.as_bytes().to_vec());
+
+    assert_ne!(
+        left,
+        Err(SyncFailure::KeyChangeUnfinished),
+        "nothing can be shown and no kit is in the vault"
+    );
+}
+
+#[test]
+fn a_key_change_after_an_unconfirmed_join_leaves_no_join_kit_behind() {
+    let prepared = prepared();
+    crate::sync::join_kit::remember(
+        inner(&prepared.service),
+        "FICTIONAL-KIT-OF-AN-EARLIER-JOIN",
+        1,
+    )
+    .expect("remembered");
+    crate::sync::join_kit::mark_written(inner(&prepared.service)).expect("marked");
+
+    prepared
+        .service
+        .sync_take_new_key(Arc::clone(&prepared.session), PASSWORD.as_bytes().to_vec())
+        .expect("took key");
+
+    assert!(crate::sync::join_kit::load(inner(&prepared.service)).is_none());
+    prepared
+        .service
+        .sync_acknowledge_recovery_kit(Arc::clone(&prepared.session))
+        .expect("confirmed");
+    assert!(prepared.service.unlink().is_ok());
+}
+
+#[test]
+fn a_join_kit_file_the_vault_may_hold_still_blocks_reset_sync() {
+    let prepared = prepared();
+    crate::sync::join_kit::remember(inner(&prepared.service), "FICTIONAL-KIT-IN-THE-VAULT", 1)
+        .expect("remembered");
+    crate::sync::join_kit::mark_written(inner(&prepared.service)).expect("marked");
+
+    assert_eq!(
+        prepared.service.unlink(),
+        Err(SyncFailure::KeyChangeUnfinished)
+    );
+    assert!(crate::sync::join_kit::load(inner(&prepared.service)).is_some());
+}

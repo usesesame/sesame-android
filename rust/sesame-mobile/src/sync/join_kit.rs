@@ -15,6 +15,8 @@ const MAX_FILE_BYTES: u64 = 4 * 1024;
 struct Stored {
     kit: String,
     epoch: u64,
+    #[serde(default)]
+    written: bool,
 }
 
 pub(crate) fn join_kit_path(dir: &Path) -> PathBuf {
@@ -22,14 +24,36 @@ pub(crate) fn join_kit_path(dir: &Path) -> PathBuf {
 }
 
 pub(crate) fn remember(inner: &Inner, kit: &str, epoch: u64) -> Result<(), SyncFailure> {
-    require_key(&inner.dir, &inner.protector, KeyUse::Write)?;
-    let body = Zeroizing::new(
-        serde_json::to_vec(&Stored {
+    store(
+        inner,
+        &Stored {
             kit: kit.to_string(),
             epoch,
-        })
-        .map_err(|_| SyncFailure::Internal)?,
-    );
+            written: false,
+        },
+    )
+}
+
+pub(crate) fn mark_written(inner: &Inner) -> Result<(), SyncFailure> {
+    let mut stored = read(inner).ok_or(SyncFailure::StorageFailed)?;
+    stored.written = true;
+    store(inner, &stored)
+}
+
+pub(crate) fn is_written(inner: &Inner) -> bool {
+    read(inner).is_some_and(|stored| stored.written)
+}
+
+pub(crate) fn forget_unwritten(inner: &Inner) -> Result<(), SyncFailure> {
+    match read(inner) {
+        Some(stored) if !stored.written => forget(&inner.dir),
+        _ => Ok(()),
+    }
+}
+
+fn store(inner: &Inner, stored: &Stored) -> Result<(), SyncFailure> {
+    require_key(&inner.dir, &inner.protector, KeyUse::Write)?;
+    let body = Zeroizing::new(serde_json::to_vec(stored).map_err(|_| SyncFailure::Internal)?);
     let protected = inner
         .protector
         .protect(body.to_vec())
@@ -38,6 +62,10 @@ pub(crate) fn remember(inner: &Inner, kit: &str, epoch: u64) -> Result<(), SyncF
 }
 
 pub(crate) fn load(inner: &Inner) -> Option<(Zeroizing<String>, u64)> {
+    read(inner).map(|stored| (Zeroizing::new(stored.kit), stored.epoch))
+}
+
+fn read(inner: &Inner) -> Option<Stored> {
     let path = join_kit_path(&inner.dir);
     let metadata = std::fs::symlink_metadata(&path).ok()?;
     if !metadata.is_file() || metadata.len() > MAX_FILE_BYTES {
@@ -45,8 +73,7 @@ pub(crate) fn load(inner: &Inner) -> Option<(Zeroizing<String>, u64)> {
     }
     let protected = std::fs::read(&path).ok()?;
     let body = Zeroizing::new(inner.protector.unprotect(protected).ok()?);
-    let stored: Stored = serde_json::from_slice(&body).ok()?;
-    Some((Zeroizing::new(stored.kit), stored.epoch))
+    serde_json::from_slice(&body).ok()
 }
 
 pub(crate) fn forget(dir: &Path) -> Result<(), SyncFailure> {

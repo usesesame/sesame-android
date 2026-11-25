@@ -1,3 +1,4 @@
+use std::cell::Cell;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -349,6 +350,7 @@ fn adopt(
     payload: VaultPayload,
     secrets: JoinSecrets<'_>,
     plan: &JoinKit,
+    rewriting: &Cell<bool>,
 ) -> Result<Option<String>, SyncFailure> {
     let kept_kit = secrets.kept_kit;
     let secret = password_text(secrets.master_password).map_err(|_| SyncFailure::InvalidInput)?;
@@ -364,6 +366,7 @@ fn adopt(
                 return Err(MobileError::WrongRecoveryKit);
             }
         }
+        rewriting.set(true);
         install_adopted_vault(vault, key, payload, secret, plan.recovery.clone())?;
         core.finish_sync_adoption(expected_epoch)?;
         Ok(kept_kit.is_none().then(|| plan.text.to_string()))
@@ -554,17 +557,32 @@ fn complete_join(
         .map_err(|problem| failure(inner, problem))?;
     crate::sync::key_check::record(inner, &pending.vault_id, package.vault_epoch, &key)?;
     let plan = kit_for_join(inner, &key, package.vault_epoch, secrets.kept_kit)?;
-    let recovery_kit = match adopt(session, expected_epoch, key, payload, secrets, &plan) {
+    if plan.remembered {
+        crate::sync::join_kit::mark_written(inner)?;
+    }
+    let rewriting = Cell::new(false);
+    let recovery_kit = match adopt(
+        session,
+        expected_epoch,
+        key,
+        payload,
+        secrets,
+        &plan,
+        &rewriting,
+    ) {
         Ok(kit) => kit,
         Err(failure) => {
-            if plan.remembered {
-                if let Ok(false) = vault_opens_with_kit(session, &plan.text) {
-                    let _ = crate::sync::join_kit::forget(&inner.dir);
-                }
+            let untouched =
+                !rewriting.get() || matches!(vault_opens_with_kit(session, &plan.text), Ok(false));
+            if untouched {
+                let _ = crate::sync::join_kit::forget(&inner.dir);
             }
             return Err(failure);
         }
     };
+    if !plan.remembered {
+        let _ = crate::sync::join_kit::forget(&inner.dir);
+    }
     pending.activated_epoch = package.vault_epoch;
     pending.pending_join = None;
     pending.pending_confirmation = None;
