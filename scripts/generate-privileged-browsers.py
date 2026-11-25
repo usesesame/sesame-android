@@ -17,7 +17,14 @@ PACKAGE_NAME = re.compile(r"[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z][A-Za-z0-9_]*)+")
 FINGERPRINT = re.compile(r"[0-9A-F]{2}(:[0-9A-F]{2}){31}")
 
 
-def main() -> int:
+def main(argv: list[str]) -> int:
+    if len(argv) == 1:
+        output = target
+    elif len(argv) == 3 and argv[1] == "--output":
+        output = Path(argv[2])
+    else:
+        print("usage: generate-privileged-browsers.py [--output PATH]", file=sys.stderr)
+        return 2
     raw = source.read_bytes()
     expected = digest_file.read_text().split()[0]
     actual = hashlib.sha256(raw).hexdigest()
@@ -66,9 +73,9 @@ def main() -> int:
         lines.extend(f'            "{digest}",' for digest in sorted(trusted))
         lines.append("        ),")
     lines.extend(["    )", "}", ""])
-    target.write_text("\n".join(lines))
+    output.write_text("\n".join(lines))
     return 0
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    sys.exit(main(sys.argv))
