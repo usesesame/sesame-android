@@ -4,6 +4,7 @@ use sesame_sync::coordinator::ManualRun;
 
 use crate::session::VaultSession;
 use crate::sync::leave::Departure;
+use crate::sync::protector::protected_files_exist;
 use crate::sync::{files, Inner, SyncLeaveResult};
 
 const QUIET_POLL: Duration = Duration::from_millis(250);
@@ -68,6 +69,14 @@ impl Removal<'_> {
     }
 
     pub(crate) fn wipe(&self) -> bool {
-        self.wipe_files() && self.delete_key()
+        let used_sync = protected_files_exist(&self.inner.dir) || files::key_left(&self.inner.dir);
+        if !self.wipe_files() {
+            return false;
+        }
+        if self.delete_key() || !used_sync {
+            return true;
+        }
+        let _ = files::mark_key_left(&self.inner.dir);
+        false
     }
 }

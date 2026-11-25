@@ -15,6 +15,7 @@ use crate::sync::{Inner, SyncDeviceProtector, SyncFailure, SyncLocalStatus};
 const CONNECTION_FILE_NAME: &str = "service-connection.json";
 const META_FILE_NAME: &str = "sync-meta.txt";
 const KIT_WRITTEN_FILE_NAME: &str = "sync-kit-written.txt";
+const KEY_LEFT_FILE_NAME: &str = "sync-key-left.txt";
 const BOUND_TOKEN_PREFIX: &str = "sesame-server-token-v1\n";
 const MAX_CONNECTION_BYTES: u64 = 64 * 1024;
 
@@ -57,6 +58,19 @@ pub(crate) fn clear_kit_written(dir: &Path) -> Result<(), SyncFailure> {
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
         Err(_) => Err(SyncFailure::StorageFailed),
     }
+}
+
+fn key_left_path(dir: &Path) -> PathBuf {
+    dir.join(KEY_LEFT_FILE_NAME)
+}
+
+pub(crate) fn mark_key_left(dir: &Path) -> Result<(), SyncFailure> {
+    std::fs::create_dir_all(dir).map_err(|_| SyncFailure::StorageFailed)?;
+    atomic_replace(&key_left_path(dir), b"1").map_err(|_| SyncFailure::StorageFailed)
+}
+
+pub(crate) fn key_left(dir: &Path) -> bool {
+    key_left_path(dir).exists()
 }
 
 pub(crate) fn read_meta(dir: &Path) -> Option<u64> {

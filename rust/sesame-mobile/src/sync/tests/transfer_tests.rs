@@ -2525,8 +2525,12 @@ impl crate::sync::SyncDeviceProtector for KeyThatStays {
     }
 }
 
-#[test]
-fn a_keystore_key_that_survives_the_delete_call_is_not_reported_as_removed() {
+fn a_phone_that_used_sync_whose_key_stays() -> (
+    Arc<crate::sync::SyncService>,
+    Arc<VaultSession>,
+    crate::test_support::TestDir,
+    Arc<FakeProtector>,
+) {
     let world = RoutineWorld::new();
     world.lock().expect("world").add_payload(&fixture_payload());
     let keys = world.lock().expect("world").keys.clone();
@@ -2557,6 +2561,12 @@ fn a_keystore_key_that_survives_the_delete_call_is_not_reported_as_removed() {
         &world.lock().expect("world"),
         local_digest(&session),
     );
+    (service, session, directory, protector)
+}
+
+#[test]
+fn a_keystore_key_that_survives_the_delete_call_is_not_reported_as_removed() {
+    let (service, session, directory, protector) = a_phone_that_used_sync_whose_key_stays();
 
     let outcome = session
         .delete_local_vault(PASSWORD.as_bytes().to_vec(), Some(service))
@@ -2564,6 +2574,25 @@ fn a_keystore_key_that_survives_the_delete_call_is_not_reported_as_removed() {
 
     assert!(protector.has_key());
     assert_eq!(outcome.vault, VaultRemoval::SyncNotWiped);
+    assert!(directory.path("vault.sesame").exists());
+}
+
+#[test]
+fn a_key_that_stays_keeps_refusing_removal_on_every_retry_for_a_phone_that_used_sync() {
+    let (service, session, directory, protector) = a_phone_that_used_sync_whose_key_stays();
+
+    let first = session
+        .delete_local_vault(PASSWORD.as_bytes().to_vec(), Some(Arc::clone(&service)))
+        .expect("answered");
+    let files_after_the_first = sync_files(&service);
+    let second = session
+        .delete_local_vault(PASSWORD.as_bytes().to_vec(), Some(Arc::clone(&service)))
+        .expect("answered again");
+
+    assert_eq!(first.vault, VaultRemoval::SyncNotWiped);
+    assert!(files_after_the_first > 0);
+    assert_eq!(second.vault, VaultRemoval::SyncNotWiped);
+    assert!(protector.has_key());
     assert!(directory.path("vault.sesame").exists());
 }
 
@@ -2819,4 +2848,46 @@ fn a_late_conflict_run_cannot_write_recovery_copies_after_the_sync_wipe() {
         leftover, 0,
         "defect: the late run wrote recovery copies into the Sync folder after the wipe, and the vault deletion that follows does not remove them"
     );
+}
+
+#[test]
+fn a_key_that_cannot_be_deleted_does_not_block_removing_a_vault_that_never_used_sync() {
+    let world = RoutineWorld::new();
+    world.lock().expect("world").add_payload(&fixture_payload());
+    let keys = world.lock().expect("world").keys.clone();
+    let server = FakeServer::new({
+        let world = Arc::clone(&world);
+        move |request| world.lock().expect("world").handle(request)
+    });
+    let protector = FakeProtector::new();
+    let transport: Arc<dyn crate::sync::SyncTransport> = server.clone();
+    let protection: Arc<dyn crate::sync::SyncDeviceProtector> =
+        Arc::new(KeyThatStays(protector.clone()));
+    let service = crate::sync::SyncService::build(
+        super::link_tests::test_dir(),
+        "0.1.0".to_string(),
+        OFFICIAL_URL.to_string(),
+        keys.public_key(),
+        transport,
+        protection,
+        RecordingPause::new(),
+    )
+    .expect("service");
+    let (session, directory) = local_session();
+    assert_eq!(
+        sync_files(&service),
+        0,
+        "precondition: nothing of Sync exists"
+    );
+
+    let outcome = session
+        .delete_local_vault(PASSWORD.as_bytes().to_vec(), Some(service))
+        .expect("answered");
+
+    assert_eq!(
+        outcome.vault,
+        VaultRemoval::Removed,
+        "defect: a key that protects no file stops a person who never used Sync from removing the vault"
+    );
+    assert!(!directory.path("vault.sesame").exists());
 }
