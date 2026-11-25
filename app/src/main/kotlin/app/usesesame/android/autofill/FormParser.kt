@@ -17,6 +17,7 @@ class FormNode<T>(
     val children: List<FormNode<T>> = emptyList(),
     val webScheme: String? = null,
     val webDomain: String? = null,
+    val hasHtmlInfo: Boolean = false,
 )
 
 data class WebPage(val scheme: String?, val domain: String)
@@ -79,7 +80,7 @@ object FormParser {
             fillable.getOrNull(passwordIndex - 1)?.takeIf { isPlainText(it) }
         }
         val page = password.webDomain?.let { WebPage(password.webScheme, it) }
-        val hasWebContent = fields.any { it.webDomain != null }
+        val hasWebContent = fields.any { it.webDomain != null || it.hasHtmlInfo || it.htmlInputType != null }
         return FormParseResult.Found(username?.token, passwordToken, page, hasWebContent)
     }
 

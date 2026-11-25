@@ -63,6 +63,7 @@ object AssistStructureReader {
             hints = hints,
             inputType = node.inputType,
             htmlInputType = htmlType,
+            hasHtmlInfo = html != null,
             isFocused = node.isFocused,
             children = children,
             webScheme = document.scheme,

@@ -242,6 +242,26 @@ class WebFillRulesTest {
     }
 
     @Test
+    fun anUnlistedAppWithHtmlInputNodesButNoWebDomainIsRefusedAsNotABrowser() {
+        val parsed = FormParser.parse(
+            listOf(FormNode(2, inputType = 0, htmlInputType = "password", webScheme = null, webDomain = null)),
+        )
+        val unlisted = requester("test.example.browser", listOf(otherDigest), "Example Browser")
+        assertEquals(
+            FillDecision.Refused(FillRefusal.NotARecognisedBrowser),
+            FillRules.decide(parsed, unlisted, httpsRule),
+        )
+        val tagged = FormParser.parse(
+            listOf(FormNode(2, inputType = passwordField, hasHtmlInfo = true)),
+        )
+        assertEquals(
+            FillDecision.Refused(FillRefusal.NotARecognisedBrowser),
+            FillRules.decide(tagged, unlisted, httpsRule),
+        )
+        assertTrue(httpsRule.asked.isEmpty())
+    }
+
+    @Test
     fun nativeFieldsHaveNoPage() {
         val parsed = form(field(1, textField, scheme = null, domain = null), field(2, passwordField, scheme = null, domain = null))
         assertEquals(FormParseResult.Found(1, 2, null), parsed)
