@@ -921,4 +921,153 @@ mod tests {
         assert!(OriginMatchKind::Exact < OriginMatchKind::WwwAlias);
         assert!(OriginMatchKind::WwwAlias < OriginMatchKind::Site);
     }
+
+    fn desktop_origin_match_kind(
+        saved: &NormalizedOrigin,
+        requested: &NormalizedOrigin,
+    ) -> Option<OriginMatchKind> {
+        if saved == requested {
+            return Some(OriginMatchKind::Exact);
+        }
+        if saved.scheme != requested.scheme || saved.port != requested.port {
+            return None;
+        }
+        let saved_without_www = saved.hostname.strip_prefix("www.");
+        let requested_without_www = requested.hostname.strip_prefix("www.");
+        let base = match (saved_without_www, requested_without_www) {
+            (Some(saved_base), None) if saved_base == requested.hostname => saved_base,
+            (None, Some(requested_base)) if saved.hostname == requested_base => requested_base,
+            _ => return None,
+        };
+        base.contains('.').then_some(OriginMatchKind::WwwAlias)
+    }
+
+    fn desktop_registrable_domain(hostname: &str) -> Option<&str> {
+        if !hostname.contains('.') || hostname.contains(':') {
+            return None;
+        }
+        match Host::parse(hostname) {
+            Ok(Host::Domain(domain)) if domain == hostname => psl::domain_str(hostname),
+            _ => None,
+        }
+    }
+
+    fn desktop_same_site(saved: &NormalizedOrigin, requested: &NormalizedOrigin) -> bool {
+        saved.scheme == requested.scheme
+            && saved.port == requested.port
+            && desktop_registrable_domain(&saved.hostname)
+                .zip(desktop_registrable_domain(&requested.hostname))
+                .is_some_and(|(saved_site, requested_site)| saved_site == requested_site)
+    }
+
+    fn desktop_login_match(
+        entry: &VaultEntry,
+        requested: &NormalizedOrigin,
+    ) -> Option<OriginMatchKind> {
+        if entry.match_rule == MatchRule::Never {
+            return None;
+        }
+        if let Some(saved) = NormalizedOrigin::from_saved_url(&entry.url) {
+            if let Some(kind) = desktop_origin_match_kind(&saved, requested) {
+                return Some(kind);
+            }
+        }
+        if entry.match_rule != MatchRule::Site {
+            return None;
+        }
+        std::iter::once(&entry.url)
+            .chain(entry.urls.iter())
+            .filter_map(|url| NormalizedOrigin::from_saved_url(url))
+            .find(|saved| desktop_same_site(saved, requested))
+            .map(|_| OriginMatchKind::Site)
+    }
+
+    #[test]
+    fn login_match_never_matches_wider_than_a_copy_of_the_desktop_matcher() {
+        let saved = [
+            "https://northwind.test",
+            "https://www.northwind.test",
+            "https://login.northwind.test",
+            "https://northwind.test:8443",
+            "http://localhost",
+            "http://localhost:3000",
+            "https://192.0.2.10",
+            "https://[2001:db8::1]",
+            "https://alice.github.io",
+            "https://github.io",
+            "https://shop.example.co.uk",
+            "https://co.uk",
+            "https://intranet",
+            "https://xn--nrthwind-n4a.test",
+            "https://alice.blogspot.com",
+            "https://northwind.test.",
+            "https://river:secret@northwind.test",
+            "not a url",
+            "",
+        ];
+        let mut pages: Vec<NormalizedOrigin> = [
+            "northwind.test",
+            "www.northwind.test",
+            "login.northwind.test",
+            "evil.northwind.test",
+            "www.login.northwind.test",
+            "192.0.2.10",
+            "[2001:db8::1]",
+            "localhost",
+            "intranet",
+            "github.io",
+            "alice.github.io",
+            "bob.github.io",
+            "docs.alice.github.io",
+            "co.uk",
+            "example.co.uk",
+            "shop.example.co.uk",
+            "other.co.uk",
+            "xn--nrthwind-n4a.test",
+            "northwind.test.evil.test",
+            "alice.blogspot.com",
+            "bob.blogspot.com",
+            "a.b.c.d.example.com",
+        ]
+        .iter()
+        .filter_map(|domain| NormalizedOrigin::from_page("https", domain))
+        .collect();
+        pages.extend(NormalizedOrigin::from_page("http", "localhost"));
+        pages.extend(NormalizedOrigin::from_page("http", "127.0.0.1"));
+        for value in [
+            "https://northwind.test:8443",
+            "https://login.northwind.test:8443",
+            "http://localhost:3000",
+        ] {
+            pages.extend(NormalizedOrigin::from_request(value));
+        }
+        let mut wider = Vec::new();
+        let mut checked = 0;
+        for main in saved {
+            for extra in saved {
+                for rule in [MatchRule::Exact, MatchRule::Site, MatchRule::Never] {
+                    let mut login = entry(main, rule);
+                    login.urls = vec![extra.to_string()];
+                    for page in &pages {
+                        checked += 1;
+                        let android = login_match(&login, page);
+                        let desktop = desktop_login_match(&login, page);
+                        if android.is_some() && android != desktop {
+                            wider.push(format!(
+                                "{main} + {extra} {rule:?} on {}: android {android:?}, desktop {desktop:?}",
+                                page.canonical()
+                            ));
+                        }
+                    }
+                }
+            }
+        }
+        assert!(checked > 10_000, "{checked}");
+        assert!(
+            wider.is_empty(),
+            "{} cases: {:#?}",
+            wider.len(),
+            &wider[..wider.len().min(10)]
+        );
+    }
 }
