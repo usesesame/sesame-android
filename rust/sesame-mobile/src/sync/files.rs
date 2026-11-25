@@ -64,10 +64,15 @@ pub(crate) fn read_meta(dir: &Path) -> Option<u64> {
     text.trim().parse().ok()
 }
 
-pub(crate) fn write_meta(inner: &Inner, at: u64) -> Result<(), SyncFailure> {
+pub(crate) fn require_writable(inner: &Inner) -> Result<(), SyncFailure> {
     if inner.retirement.is_retired() {
         return Err(SyncFailure::StorageFailed);
     }
+    Ok(())
+}
+
+pub(crate) fn write_meta(inner: &Inner, at: u64) -> Result<(), SyncFailure> {
+    require_writable(inner)?;
     atomic_replace(&meta_path(&inner.dir), format!("{at}\n").as_bytes())
         .map_err(|_| SyncFailure::StorageFailed)
 }

@@ -2725,3 +2725,98 @@ fn the_vault_file_is_still_there_when_the_sync_files_are_wiped_and_the_key_is_de
         vec![(true, 0), (true, 0)]
     );
 }
+
+fn conflicted_removal_run() -> RemovalRun {
+    let world = RoutineWorld::new();
+    let mut remote = fixture_payload();
+    world.lock().expect("world").add_payload(&remote);
+    remote.vault_name = "Fictional other device edit".to_string();
+    remote.revision += 1;
+    world.lock().expect("world").add_payload(&remote);
+    let keys = world.lock().expect("world").keys.clone();
+    let server = FakeServer::new({
+        let world = Arc::clone(&world);
+        move |request| world.lock().expect("world").handle(request)
+    });
+    let transport = Arc::new(Reachable {
+        server: Arc::clone(&server),
+        down: std::sync::atomic::AtomicBool::new(false),
+        hold: Mutex::new(None),
+    });
+    let protector = FakeProtector::new();
+    let pause = RecordingPause::new();
+    let service = crate::sync::SyncService::build(
+        super::link_tests::test_dir(),
+        "0.1.0".to_string(),
+        OFFICIAL_URL.to_string(),
+        keys.public_key(),
+        transport.clone(),
+        protector.clone(),
+        pause.clone(),
+    )
+    .expect("service");
+    service
+        .link_official("a".repeat(32), "Android phone".to_string())
+        .expect("linked");
+    let (session, directory) = local_session();
+    install_state(
+        &service,
+        &world.lock().expect("world"),
+        local_digest(&session),
+    );
+    rename(&session, "Fictional local edit");
+    let status = service.sync_now(Arc::clone(&session)).expect("sync");
+    assert_eq!(status.outcome, SyncOutcome::Conflict);
+    RemovalRun {
+        world,
+        service,
+        server,
+        transport,
+        protector,
+        pause,
+        session,
+        directory,
+    }
+}
+
+#[test]
+fn a_late_conflict_run_cannot_write_recovery_copies_after_the_sync_wipe() {
+    let run = conflicted_removal_run();
+    let (entered, release) = run.transport.hold_next("GET", "/v1/sync/snapshot");
+    let late = {
+        let service = Arc::clone(&run.service);
+        let session = Arc::clone(&run.session);
+        std::thread::spawn(move || {
+            let _ = service.sync_resolve_conflict(session, SyncConflictChoice::OtherDevice);
+        })
+    };
+    entered
+        .recv_timeout(std::time::Duration::from_secs(30))
+        .expect("the late run reached the held snapshot read");
+
+    let removal =
+        crate::sync::removal::begin(inner(&run.service), &run.session, PASSWORD.as_bytes());
+    assert!(removal.wipe(), "precondition: the wipe succeeded");
+    assert_eq!(
+        sync_files(&run.service),
+        0,
+        "precondition: the Sync folder is empty after the wipe"
+    );
+    assert!(
+        run.directory.path("vault.sesame").exists(),
+        "precondition: the vault is deleted last, so it is still there"
+    );
+    release.send(()).expect("released");
+    late.join().expect("the late run ended");
+    let leftover = sync_files(&run.service);
+    let outcome = run
+        .session
+        .with_core(|core| core.delete_local_vault(PASSWORD.as_bytes()));
+    drop(removal);
+
+    assert!(outcome.is_ok());
+    assert_eq!(
+        leftover, 0,
+        "defect: the late run wrote recovery copies into the Sync folder after the wipe, and the vault deletion that follows does not remove them"
+    );
+}

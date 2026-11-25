@@ -53,6 +53,7 @@ fn write_backups(
     let remote_revision = i64::try_from(remote.header.revision).unwrap_or(i64::MAX);
     session
         .with_core(|core| {
+            crate::sync::files::require_writable(inner).map_err(|_| MobileError::StorageFailed)?;
             let vault = core.vault_ref()?;
             let local = vault.open_payload().map_err(|_| MobileError::Internal)?;
             let local_bytes = serde_json::to_vec(&*local).map_err(|_| MobileError::Internal)?;

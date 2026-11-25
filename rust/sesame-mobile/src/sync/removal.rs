@@ -11,6 +11,7 @@ const QUIET_POLLS: u32 = 480;
 
 pub(crate) struct Removal<'a> {
     inner: &'a Inner,
+    session: &'a VaultSession,
     _run: Option<ManualRun>,
     leave: SyncLeaveResult,
 }
@@ -27,7 +28,7 @@ fn wait_for_quiet(inner: &Inner) -> Option<ManualRun> {
 
 pub(crate) fn begin<'a>(
     inner: &'a Inner,
-    session: &VaultSession,
+    session: &'a VaultSession,
     master_password: &[u8],
 ) -> Removal<'a> {
     let run = wait_for_quiet(inner);
@@ -44,6 +45,7 @@ pub(crate) fn begin<'a>(
     };
     Removal {
         inner,
+        session,
         _run: run,
         leave,
     }
@@ -56,7 +58,9 @@ impl Removal<'_> {
 
     pub(crate) fn wipe_files(&self) -> bool {
         self.inner.retirement.retire();
-        files::remove_everything(&self.inner.dir).is_ok()
+        self.session
+            .with_core(|_| Ok(files::remove_everything(&self.inner.dir).is_ok()))
+            .unwrap_or(false)
     }
 
     pub(crate) fn delete_key(&self) -> bool {
