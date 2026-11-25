@@ -1,3 +1,4 @@
+use std::cell::Cell;
 use std::sync::Arc;
 
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
@@ -325,6 +326,7 @@ fn install_journal_key(
     journal: &Journal,
     secret: &str,
     expected_epoch: u64,
+    rewriting: &Cell<bool>,
 ) -> Result<(), SyncFailure> {
     let key = Zeroizing::new(journal.key());
     let recovery = journal.recovery.clone().ok_or(SyncFailure::Internal)?;
@@ -349,6 +351,7 @@ fn install_journal_key(
                     crate::sync::reseal::finish(inner, vault);
                     crate::sync::reseal::remember(inner, &current)
                         .map_err(|_| MobileError::StorageFailed)?;
+                    rewriting.set(true);
                     install_adopted_vault(vault, *key, payload, secret, recovery)?;
                     crate::sync::reseal::finish(inner, vault);
                     true
@@ -416,8 +419,16 @@ pub(crate) fn take_new_key(
         .as_deref()
         .ok_or(SyncFailure::Internal)?;
     files::mark_kit_written(&inner.dir, package_digest)?;
-    if let Err(failure) = install_journal_key(inner, session, &journal, secret, expected_epoch) {
-        if let Ok(false) = vault_holds_key(session, &Zeroizing::new(journal.key())) {
+    let rewriting = Cell::new(false);
+    if let Err(failure) =
+        install_journal_key(inner, session, &journal, secret, expected_epoch, &rewriting)
+    {
+        let untouched = !rewriting.get()
+            || matches!(
+                vault_holds_key(session, &Zeroizing::new(journal.key())),
+                Ok(false)
+            );
+        if untouched {
             let _ = files::clear_kit_written(&inner.dir);
         }
         return Err(failure);

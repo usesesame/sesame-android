@@ -1696,3 +1696,59 @@ fn a_join_kit_file_the_vault_may_hold_still_blocks_reset_sync() {
     );
     assert!(crate::sync::join_kit::load(inner(&prepared.service)).is_some());
 }
+
+#[test]
+fn a_lock_during_the_activation_does_not_block_reset_sync_while_the_vault_is_unchanged() {
+    let world = KeyWorld::new();
+    let keys = world.lock().expect("world").keys.clone();
+    let old_key = world.lock().expect("world").old_key;
+    let held: Arc<Mutex<Option<Arc<VaultSession>>>> = Arc::new(Mutex::new(None));
+    let server = FakeServer::new({
+        let world = Arc::clone(&world);
+        let held = Arc::clone(&held);
+        move |request| {
+            let endpoint = request.endpoint().split('?').next().unwrap_or_default();
+            if request.method == "POST" && endpoint == "/v1/sync/activate" {
+                if let Some(session) = held.lock().expect("held").take() {
+                    session.lock();
+                }
+            }
+            world.lock().expect("world").handle(request)
+        }
+    });
+    let service = service(
+        Arc::clone(&server),
+        FakeProtector::new(),
+        RecordingPause::new(),
+        &keys,
+    );
+    service
+        .link_official("a".repeat(32), "Android phone".to_string())
+        .expect("linked");
+    let (session, directory) = local_session();
+    install_state(
+        &service,
+        &world.lock().expect("world"),
+        local_digest(&session),
+    );
+    *held.lock().expect("held") = Some(Arc::clone(&session));
+
+    let taken = service.sync_take_new_key(Arc::clone(&session), PASSWORD.as_bytes().to_vec());
+
+    assert!(taken.is_err(), "setup: the lock stops the key change");
+    assert!(
+        world.lock().expect("world").activated,
+        "setup: the server accepted the activation"
+    );
+    assert!(journal_pending(&service), "setup: the journal is pending");
+    assert_eq!(
+        file_key(&directory.path("vault.sesame")),
+        old_key,
+        "setup: the vault file was never rewritten"
+    );
+    let reset = service.unlink();
+    assert!(
+        reset.is_ok(),
+        "no kit is in the vault file, yet Reset Sync returned {reset:?}"
+    );
+}
