@@ -1597,6 +1597,62 @@ fn the_other_key_message_says_a_restore_replaces_the_whole_vault() {
 }
 
 #[test]
+fn a_lock_during_the_activation_does_not_block_reset_sync_while_the_vault_is_unchanged() {
+    let world = KeyWorld::new();
+    let keys = world.lock().expect("world").keys.clone();
+    let old_key = world.lock().expect("world").old_key;
+    let held: Arc<Mutex<Option<Arc<VaultSession>>>> = Arc::new(Mutex::new(None));
+    let server = FakeServer::new({
+        let world = Arc::clone(&world);
+        let held = Arc::clone(&held);
+        move |request| {
+            let endpoint = request.endpoint().split('?').next().unwrap_or_default();
+            if request.method == "POST" && endpoint == "/v1/sync/activate" {
+                if let Some(session) = held.lock().expect("held").take() {
+                    session.lock();
+                }
+            }
+            world.lock().expect("world").handle(request)
+        }
+    });
+    let service = service(
+        Arc::clone(&server),
+        FakeProtector::new(),
+        RecordingPause::new(),
+        &keys,
+    );
+    service
+        .link_official("a".repeat(32), "Android phone".to_string())
+        .expect("linked");
+    let (session, directory) = local_session();
+    install_state(
+        &service,
+        &world.lock().expect("world"),
+        local_digest(&session),
+    );
+    *held.lock().expect("held") = Some(Arc::clone(&session));
+
+    let taken = service.sync_take_new_key(Arc::clone(&session), PASSWORD.as_bytes().to_vec());
+
+    assert!(taken.is_err(), "setup: the lock stops the key change");
+    assert!(
+        world.lock().expect("world").activated,
+        "setup: the server accepted the activation"
+    );
+    assert!(journal_pending(&service), "setup: the journal is pending");
+    assert_eq!(
+        file_key(&directory.path("vault.sesame")),
+        old_key,
+        "setup: the vault file was never rewritten"
+    );
+    let reset = service.unlink();
+    assert!(
+        reset.is_ok(),
+        "no kit is in the vault file, yet Reset Sync returned {reset:?}"
+    );
+}
+
+#[test]
 fn a_join_kit_file_the_vault_does_not_hold_does_not_block_reset_sync() {
     let prepared = prepared();
     crate::sync::join_kit::remember(
@@ -1616,6 +1672,75 @@ fn a_join_kit_file_the_vault_does_not_hold_does_not_block_reset_sync() {
         reset.is_ok(),
         "nothing can be shown and no kit is in the vault, yet Reset Sync returned {reset:?}"
     );
+}
+
+struct NextChange {
+    run: Interrupted,
+    first_kit: String,
+    result: Result<crate::sync::SyncTakeKeyResult, SyncFailure>,
+}
+
+fn next_key_change_while_a_kit_waits() -> NextChange {
+    let run = cut_off_after_the_vault_was_rewritten();
+    let dir = inner(&run.prepared.service).dir.clone();
+    let adapter = ProtectionAdapter::new(Arc::clone(&inner(&run.prepared.service).protector));
+    let mut journal =
+        sesame_sync::rekey_journal::Journal::load_with(&files::journal_path(&dir), &adapter)
+            .expect("journal");
+    let first_kit = journal.recovery_kit().expect("kit");
+    assert_eq!(kit_opens(&run.prepared.directory, &first_kit), NEW_KEY);
+    journal.epoch_after += 1;
+    journal
+        .save_with(&files::journal_path(&dir), &adapter)
+        .expect("journal that no longer matches the device list");
+    run.prepared.world.lock().expect("world").activated = false;
+    *run.activation.lock().expect("activation") = Activation::Busy;
+
+    let result = run.prepared.service.sync_take_new_key(
+        Arc::clone(&run.prepared.session),
+        PASSWORD.as_bytes().to_vec(),
+    );
+
+    NextChange {
+        run,
+        first_kit,
+        result,
+    }
+}
+
+#[test]
+fn a_waiting_kit_is_not_overwritten_by_the_journal_of_the_next_key_change() {
+    let next = next_key_change_while_a_kit_waits();
+    let run = next.run;
+    let dir = inner(&run.prepared.service).dir.clone();
+    let adapter = ProtectionAdapter::new(Arc::clone(&inner(&run.prepared.service).protector));
+
+    assert!(
+        next.result.is_err(),
+        "setup: the next key change is refused"
+    );
+    assert_eq!(
+        kit_opens(&run.prepared.directory, &next.first_kit),
+        NEW_KEY,
+        "setup: the vault file still holds the first kit"
+    );
+    let kept = sesame_sync::rekey_journal::Journal::load_with(&files::journal_path(&dir), &adapter)
+        .expect("journal after the refused change");
+    assert_eq!(
+        kept.recovery_kit().as_deref(),
+        Some(next.first_kit.as_str()),
+        "the journal now holds another kit and the kit that opens the vault is no longer on disk"
+    );
+}
+
+#[test]
+fn the_next_key_change_is_refused_as_unfinished_while_a_kit_waits() {
+    let next = next_key_change_while_a_kit_waits();
+
+    assert_eq!(next.result.err(), Some(SyncFailure::KeyChangeUnfinished));
+    let waiting = waiting_kit(&next.run.prepared.service, &next.run.prepared.session)
+        .expect("the waiting kit can still be shown");
+    assert_eq!(waiting.recovery_kit, next.first_kit);
 }
 
 #[test]
@@ -1695,60 +1820,4 @@ fn a_join_kit_file_the_vault_may_hold_still_blocks_reset_sync() {
         Err(SyncFailure::KeyChangeUnfinished)
     );
     assert!(crate::sync::join_kit::load(inner(&prepared.service)).is_some());
-}
-
-#[test]
-fn a_lock_during_the_activation_does_not_block_reset_sync_while_the_vault_is_unchanged() {
-    let world = KeyWorld::new();
-    let keys = world.lock().expect("world").keys.clone();
-    let old_key = world.lock().expect("world").old_key;
-    let held: Arc<Mutex<Option<Arc<VaultSession>>>> = Arc::new(Mutex::new(None));
-    let server = FakeServer::new({
-        let world = Arc::clone(&world);
-        let held = Arc::clone(&held);
-        move |request| {
-            let endpoint = request.endpoint().split('?').next().unwrap_or_default();
-            if request.method == "POST" && endpoint == "/v1/sync/activate" {
-                if let Some(session) = held.lock().expect("held").take() {
-                    session.lock();
-                }
-            }
-            world.lock().expect("world").handle(request)
-        }
-    });
-    let service = service(
-        Arc::clone(&server),
-        FakeProtector::new(),
-        RecordingPause::new(),
-        &keys,
-    );
-    service
-        .link_official("a".repeat(32), "Android phone".to_string())
-        .expect("linked");
-    let (session, directory) = local_session();
-    install_state(
-        &service,
-        &world.lock().expect("world"),
-        local_digest(&session),
-    );
-    *held.lock().expect("held") = Some(Arc::clone(&session));
-
-    let taken = service.sync_take_new_key(Arc::clone(&session), PASSWORD.as_bytes().to_vec());
-
-    assert!(taken.is_err(), "setup: the lock stops the key change");
-    assert!(
-        world.lock().expect("world").activated,
-        "setup: the server accepted the activation"
-    );
-    assert!(journal_pending(&service), "setup: the journal is pending");
-    assert_eq!(
-        file_key(&directory.path("vault.sesame")),
-        old_key,
-        "setup: the vault file was never rewritten"
-    );
-    let reset = service.unlink();
-    assert!(
-        reset.is_ok(),
-        "no kit is in the vault file, yet Reset Sync returned {reset:?}"
-    );
 }

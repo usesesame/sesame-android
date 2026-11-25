@@ -430,6 +430,21 @@ class SyncViewModelTest {
     }
 
     @Test
+    fun aNewKeyRefusedForAnUnseenKitShowsTheKitInsteadOfThePasswordForm() {
+        openedJoined()
+        gateway.runStatus = status(SyncOutcome.NEEDS_NEW_KEY)
+        model.syncNow()
+        settle()
+        gateway.pendingKit = interruptedKit()
+        gateway.takeKeyFailure = uniffi.sesame_mobile.SyncFailure.KeyChangeUnfinished()
+        model.takeNewKey("fictional-otter-meadow-42".toByteArray())
+        settle()
+        val kit = model.stage as SyncStage.ShowKit
+        assertEquals(SyncKitKind.Pending, kit.kind)
+        assertEquals("HJKLM-NPQRS-TUVWX-YZ234-56789", String(kit.kit, Charsets.UTF_8))
+    }
+
+    @Test
     fun eachProblemOutcomeShowsTheMatchingScreen() {
         val expected = mapOf(
             SyncOutcome.IDENTITY_LOST to SyncProblemKind.IdentityLost,

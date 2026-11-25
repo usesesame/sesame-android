@@ -427,7 +427,9 @@ class SyncViewModel(
                 },
                 onFailure = {
                     val problem = problemOrNull(it)
-                    if (problem != null) {
+                    if (it.toSyncErrorKind() == SyncErrorKind.KeyChangeUnfinished) {
+                        showKitOrFinishKeyChange()
+                    } else if (problem != null) {
                         stage = problem
                     } else {
                         val shown = stage as? SyncStage.NeedsNewKey ?: return@takeNewKey

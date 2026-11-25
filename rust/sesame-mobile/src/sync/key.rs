@@ -389,6 +389,9 @@ pub(crate) fn take_new_key(
     let journal = match pending_adoption(inner, session, list, &state.vault_id)? {
         Some(journal) => journal,
         None => {
+            if journal_kit_in_the_vault(inner, session)?.is_some() {
+                return Err(SyncFailure::KeyChangeUnfinished);
+            }
             if refreshed.server.activated_epoch >= epoch && state.activated_epoch >= epoch {
                 return Err(SyncFailure::ServerRefused);
             }
