@@ -2195,6 +2195,71 @@ fn an_edit_made_after_the_same_changes_were_found_is_kept_and_asked_about() {
     assert_eq!(snapshot_posts(&run.server), 0);
 }
 
+const EDIT_AT_A_SETTLE_LOCK: &str = "Fictional edit made before a lock of a settle";
+
+fn settle_with_an_edit_before_lock(
+    nth: usize,
+) -> (
+    bool,
+    Result<crate::sync::SyncRunStatus, SyncFailure>,
+    ConflictRun,
+) {
+    let run = killed_between_the_vault_commit_and_the_state_save(|_| {});
+    let calls = std::rc::Rc::new(std::cell::Cell::new(0usize));
+    let fired = std::rc::Rc::new(std::cell::Cell::new(false));
+    {
+        let calls = std::rc::Rc::clone(&calls);
+        let fired = std::rc::Rc::clone(&fired);
+        let editor = Arc::clone(&run.session);
+        crate::session::BEFORE_LOCK.with(|slot| {
+            *slot.borrow_mut() = Some(Box::new(move || {
+                calls.set(calls.get() + 1);
+                if calls.get() == nth {
+                    fired.set(true);
+                    rename(&editor, EDIT_AT_A_SETTLE_LOCK);
+                }
+            }));
+        });
+    }
+    let first = run.service.sync_now(Arc::clone(&run.session));
+    crate::session::BEFORE_LOCK.with(|slot| *slot.borrow_mut() = None);
+    (fired.get(), first, run)
+}
+
+#[test]
+fn no_edit_is_lost_when_it_lands_before_any_session_lock_of_a_settle() {
+    let mut fired_runs = 0;
+    for nth in 1..=30 {
+        let (fired, first, run) = settle_with_an_edit_before_lock(nth);
+        if !fired {
+            continue;
+        }
+        fired_runs += 1;
+        assert_eq!(
+            run.session.vault_name().expect("name"),
+            EDIT_AT_A_SETTLE_LOCK,
+            "edit lost by the first run, before lock {nth}, result {first:?}"
+        );
+        assert_eq!(snapshot_posts(&run.server), 0, "lock {nth}");
+        let second = run.service.sync_now(Arc::clone(&run.session));
+        assert_eq!(
+            run.session.vault_name().expect("name"),
+            EDIT_AT_A_SETTLE_LOCK,
+            "edit lost by the second run, before lock {nth}, result {second:?}"
+        );
+        assert!(
+            matches!(&second, Ok(status) if status.outcome == SyncOutcome::Conflict),
+            "lock {nth}: first {first:?}, second {second:?}"
+        );
+        assert_eq!(
+            snapshot_posts(&run.server),
+            0,
+            "lock {nth} after the second run"
+        );
+    }
+    assert!(fired_runs >= 5, "the hook fired in only {fired_runs} runs");
+}
+
 fn running_as_root() -> bool {
     std::fs::read_to_string("/proc/self/status")
         .ok()
