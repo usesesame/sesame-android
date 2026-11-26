@@ -2954,3 +2954,32 @@ fn a_real_difference_in_any_single_field_stays_a_conflict() {
         assert_eq!(backup_count(&run.service), 0, "{name}");
     }
 }
+
+#[test]
+fn a_failed_keep_this_device_is_asked_again_and_a_retry_of_the_choice_still_uploads() {
+    let run = conflicted();
+    run.world.lock().expect("world").overrides.push((
+        "POST",
+        "/v1/sync/snapshots",
+        FakeReply::json(500, json!({"error":{"code":"sync_internal"}})),
+    ));
+    let failed = run
+        .service
+        .sync_resolve_conflict(Arc::clone(&run.session), SyncConflictChoice::ThisDevice);
+    assert!(failed.is_err(), "{failed:?}");
+    run.world.lock().expect("world").overrides.clear();
+    let other_head = state_of(&run.service).head_revision();
+
+    let next = run
+        .service
+        .sync_now(Arc::clone(&run.session))
+        .expect("sync");
+
+    assert_eq!(next.outcome, SyncOutcome::Conflict);
+    assert_eq!(state_of(&run.service).head_revision(), other_head);
+    let retried = run
+        .service
+        .sync_resolve_conflict(Arc::clone(&run.session), SyncConflictChoice::ThisDevice)
+        .expect("retry of keep this device");
+    assert_eq!(retried.revision, 3);
+}

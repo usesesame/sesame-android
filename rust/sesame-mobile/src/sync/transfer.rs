@@ -692,7 +692,6 @@ pub(crate) fn upload(
             header: header.clone(),
             payload_digest: digest.clone(),
         });
-        staged.head = base.previous.cloned();
         staged
     };
     save_state(inner, &staged)?;
