@@ -2891,3 +2891,66 @@ fn a_key_that_cannot_be_deleted_does_not_block_removing_a_vault_that_never_used_
     );
     assert!(!directory.path("vault.sesame").exists());
 }
+
+fn single_field_edit_names() -> [&'static str; 13] {
+    [
+        "favourite",
+        "notes",
+        "tag",
+        "username",
+        "password",
+        "address",
+        "extra address",
+        "one time code seed",
+        "backup code",
+        "recovery email",
+        "match rule",
+        "never save site",
+        "removed login",
+    ]
+}
+
+fn apply_single_field_edit(kind: usize, payload: &mut VaultPayload) {
+    match kind {
+        0 => payload.entries[0].favourite = !payload.entries[0].favourite,
+        1 => payload.entries[0].notes = Some("Fictional note".to_string()),
+        2 => payload.entries[0].tags.push("fictional-tag".to_string()),
+        3 => payload.entries[0].username.push('x'),
+        4 => payload.entries[0].password.push('x'),
+        5 => payload.entries[0].url.push('x'),
+        6 => payload.entries[0]
+            .urls
+            .push("https://fictional.example.test".to_string()),
+        7 => payload.entries[0].totp = Some("JBSWY3DPEHPK3PXP".to_string()),
+        8 => payload.entries[0]
+            .backup_codes
+            .push("fictional-code".to_string()),
+        9 => payload.entries[0].recovery_email = Some("fictional@example.test".to_string()),
+        10 => payload.entries[0].match_rule = sesame_core::types::MatchRule::Never,
+        11 => payload
+            .never_save_sites
+            .push("fictional.example.test".to_string()),
+        _ => {
+            payload.entries.remove(0);
+        }
+    }
+}
+
+#[test]
+fn a_real_difference_in_any_single_field_stays_a_conflict() {
+    for (kind, name) in single_field_edit_names().iter().enumerate() {
+        let run = killed_between_the_vault_commit_and_the_state_save(|payload| {
+            apply_single_field_edit(kind, payload)
+        });
+
+        let status = run
+            .service
+            .sync_now(Arc::clone(&run.session))
+            .expect("sync");
+
+        assert_eq!(status.outcome, SyncOutcome::Conflict, "{name}");
+        assert_eq!(state_of(&run.service).head_revision(), 1, "{name}");
+        assert_eq!(snapshot_posts(&run.server), 0, "{name}");
+        assert_eq!(backup_count(&run.service), 0, "{name}");
+    }
+}
