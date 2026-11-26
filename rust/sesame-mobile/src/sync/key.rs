@@ -173,11 +173,22 @@ pub(crate) fn pending_recovery_kit(
             vault_epoch: epoch,
         }));
     }
-    clear_marks_the_vault_disproves(inner)?;
+    clear_marks_the_vault_disproves(inner, session)?;
     Ok(None)
 }
 
-fn clear_marks_the_vault_disproves(inner: &Inner) -> Result<(), SyncFailure> {
+fn clear_marks_the_vault_disproves(
+    inner: &Inner,
+    session: &VaultSession,
+) -> Result<(), SyncFailure> {
+    let Ok(_marks) = inner.kit_marks.try_lock() else {
+        return Ok(());
+    };
+    if journal_kit_in_the_vault(inner, session)?.is_some()
+        || join_kit_in_the_vault(inner, session)?.is_some()
+    {
+        return Ok(());
+    }
     if journal_holding_a_kit(inner)?.is_some() {
         files::clear_kit_written(&inner.dir)?;
     }
@@ -430,6 +441,7 @@ pub(crate) fn take_new_key(
         .package_digest
         .as_deref()
         .ok_or(SyncFailure::Internal)?;
+    let _marks = inner.kit_marks.lock().map_err(|_| SyncFailure::Internal)?;
     files::mark_kit_written(inner, package_digest)?;
     let rewriting = Cell::new(false);
     if let Err(failure) =

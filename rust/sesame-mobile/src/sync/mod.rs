@@ -383,6 +383,7 @@ pub(crate) struct Inner {
     pub(crate) join_cancel: AtomicBool,
     pub(crate) pause: Arc<dyn Pause>,
     pub(crate) retirement: Arc<retirement::Retirement>,
+    pub(crate) kit_marks: std::sync::Mutex<()>,
     #[cfg(feature = "e2e")]
     pub(crate) e2e: bool,
 }
@@ -503,6 +504,7 @@ impl SyncService {
                 join_cancel: AtomicBool::new(false),
                 pause,
                 retirement,
+                kit_marks: std::sync::Mutex::new(()),
                 #[cfg(feature = "e2e")]
                 e2e: false,
             }),
@@ -573,6 +575,7 @@ impl SyncService {
                 join_cancel: AtomicBool::new(false),
                 pause: Arc::new(ThreadPause),
                 retirement,
+                kit_marks: std::sync::Mutex::new(()),
                 e2e: true,
             }),
         });

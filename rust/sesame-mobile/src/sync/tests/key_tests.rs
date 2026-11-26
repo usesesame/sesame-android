@@ -1908,3 +1908,156 @@ fn the_kit_marker_is_refused_once_removal_began() {
         "fictional-package-digest"
     ));
 }
+
+struct PendingCheckGate {
+    inner: Arc<FakeProtector>,
+    pending_unprotects: std::sync::atomic::AtomicUsize,
+    entered: Mutex<std::sync::mpsc::Sender<()>>,
+    release: Mutex<std::sync::mpsc::Receiver<()>>,
+}
+
+impl SyncDeviceProtector for PendingCheckGate {
+    fn protect(&self, plaintext: Vec<u8>) -> Result<Vec<u8>, crate::sync::SyncProtectionError> {
+        self.inner.protect(plaintext)
+    }
+
+    fn unprotect(&self, blob: Vec<u8>) -> Result<Vec<u8>, crate::sync::SyncProtectionError> {
+        if std::thread::current().name() == Some("pending-check") {
+            let call = self
+                .pending_unprotects
+                .fetch_add(1, std::sync::atomic::Ordering::SeqCst)
+                + 1;
+            if call == 3 {
+                self.entered
+                    .lock()
+                    .expect("entered")
+                    .send(())
+                    .expect("signal");
+                self.release
+                    .lock()
+                    .expect("release")
+                    .recv_timeout(std::time::Duration::from_secs(60))
+                    .expect("released");
+            }
+        }
+        self.inner.unprotect(blob)
+    }
+
+    fn ensure_available(&self) -> Result<(), crate::sync::SyncProtectionError> {
+        self.inner.ensure_available()
+    }
+
+    fn create_key(&self) -> Result<(), crate::sync::SyncProtectionError> {
+        self.inner.create_key()
+    }
+
+    fn delete_key(&self) -> Result<bool, crate::sync::SyncProtectionError> {
+        self.inner.delete_key()
+    }
+}
+
+#[test]
+fn a_pending_kit_check_racing_a_key_change_never_clears_the_marker_of_the_kit_it_writes() {
+    use std::sync::mpsc::channel;
+    use std::time::Duration;
+
+    let world = KeyWorld::new();
+    let keys = world.lock().expect("world").keys.clone();
+    let (activation_reached, activation_seen) = channel::<()>();
+    let (activation_go, activation_wait) = channel::<()>();
+    let activation_reached = Mutex::new(activation_reached);
+    let activation_wait = Mutex::new(activation_wait);
+    let server = FakeServer::new({
+        let world = Arc::clone(&world);
+        move |request| {
+            let endpoint = request.endpoint().split('?').next().unwrap_or_default();
+            if request.method == "POST" && endpoint == "/v1/sync/activate" {
+                activation_reached
+                    .lock()
+                    .expect("reached")
+                    .send(())
+                    .expect("signal");
+                activation_wait
+                    .lock()
+                    .expect("wait")
+                    .recv_timeout(Duration::from_secs(60))
+                    .expect("activation released");
+            }
+            world.lock().expect("world").handle(request)
+        }
+    });
+    let (pending_entered, pending_inside) = channel::<()>();
+    let (pending_go, pending_wait) = channel::<()>();
+    let protector = Arc::new(PendingCheckGate {
+        inner: FakeProtector::new(),
+        pending_unprotects: std::sync::atomic::AtomicUsize::new(0),
+        entered: Mutex::new(pending_entered),
+        release: Mutex::new(pending_wait),
+    });
+    let service = SyncService::build(
+        super::link_tests::test_dir(),
+        "0.1.0".to_string(),
+        super::fake::OFFICIAL_URL.to_string(),
+        keys.public_key(),
+        server,
+        protector,
+        RecordingPause::new(),
+    )
+    .expect("service");
+    service
+        .link_official("a".repeat(32), "Android phone".to_string())
+        .expect("linked");
+    let (session, directory) = local_session();
+    install_state(
+        &service,
+        &world.lock().expect("world"),
+        local_digest(&session),
+    );
+
+    let take = {
+        let service = Arc::clone(&service);
+        let session = Arc::clone(&session);
+        std::thread::Builder::new()
+            .name("take-key".to_string())
+            .spawn(move || service.sync_take_new_key(session, PASSWORD.as_bytes().to_vec()))
+            .expect("take thread")
+    };
+    activation_seen
+        .recv_timeout(Duration::from_secs(60))
+        .expect("take_new_key reached the activation");
+    assert!(
+        journal_pending(&service),
+        "setup: the journal is saved before the activation"
+    );
+
+    let pending = {
+        let service = Arc::clone(&service);
+        let session = Arc::clone(&session);
+        std::thread::Builder::new()
+            .name("pending-check".to_string())
+            .spawn(move || service.sync_pending_recovery_kit(session))
+            .expect("pending thread")
+    };
+    pending_inside
+        .recv_timeout(Duration::from_secs(60))
+        .expect("the pending check read the vault and is about to clear the marks");
+
+    activation_go.send(()).expect("release activation");
+    std::thread::sleep(Duration::from_millis(500));
+    pending_go.send(()).expect("release pending");
+    let seen = pending
+        .join()
+        .expect("pending thread")
+        .expect("pending check");
+    assert!(seen.is_none());
+    let taken = take.join().expect("take thread").expect("took the key");
+    kit_opens(&directory, &taken.recovery_kit);
+
+    let reset = service.unlink();
+
+    assert!(
+        matches!(reset, Err(SyncFailure::KeyChangeUnfinished)),
+        "Reset Sync was allowed while the vault holds a kit nobody saw: {reset:?}"
+    );
+    assert!(journal_pending(&service));
+}
