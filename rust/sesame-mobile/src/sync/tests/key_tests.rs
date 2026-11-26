@@ -1821,3 +1821,76 @@ fn a_join_kit_file_the_vault_may_hold_still_blocks_reset_sync() {
     );
     assert!(crate::sync::join_kit::load(inner(&prepared.service)).is_some());
 }
+
+#[test]
+fn a_marker_left_by_a_kill_before_the_rewrite_is_cleared_once_the_unlocked_vault_disproves_it() {
+    let run = interrupted(Activation::Busy);
+    let old_key = run.prepared.world.lock().expect("world").old_key;
+    assert!(run
+        .prepared
+        .service
+        .sync_take_new_key(
+            Arc::clone(&run.prepared.session),
+            PASSWORD.as_bytes().to_vec(),
+        )
+        .is_err());
+    let dir = inner(&run.prepared.service).dir.clone();
+    let adapter = ProtectionAdapter::new(Arc::clone(&inner(&run.prepared.service).protector));
+    let journal =
+        sesame_sync::rekey_journal::Journal::load_with(&files::journal_path(&dir), &adapter)
+            .expect("journal");
+    files::mark_kit_written(
+        inner(&run.prepared.service),
+        journal.package_digest.as_deref().expect("digest"),
+    )
+    .expect("marker");
+    assert_eq!(
+        file_key(&run.prepared.directory.path("vault.sesame")),
+        old_key
+    );
+    assert!(matches!(
+        run.prepared.service.unlink(),
+        Err(SyncFailure::KeyChangeUnfinished)
+    ));
+
+    assert!(waiting_kit(&run.prepared.service, &run.prepared.session).is_none());
+
+    assert!(run.prepared.service.unlink().is_ok());
+}
+
+#[test]
+fn a_join_kit_flag_left_by_a_kill_before_the_rewrite_is_cleared_once_the_unlocked_vault_disproves_it(
+) {
+    let prepared = prepared();
+    let service_inner = inner(&prepared.service);
+    crate::sync::join_kit::remember(service_inner, "FICTIONAL-KIT-THE-VAULT-DOES-NOT-HOLD", 1)
+        .expect("remembered");
+    crate::sync::join_kit::mark_written(service_inner).expect("marked");
+    assert!(matches!(
+        prepared.service.unlink(),
+        Err(SyncFailure::KeyChangeUnfinished)
+    ));
+
+    assert!(waiting_kit(&prepared.service, &prepared.session).is_none());
+
+    assert!(prepared.service.unlink().is_ok());
+    assert!(!crate::sync::join_kit::join_kit_path(&service_inner.dir).exists());
+}
+
+#[test]
+fn the_kit_marker_is_refused_once_removal_began() {
+    let prepared = prepared();
+    let service_inner = inner(&prepared.service);
+    service_inner.retirement.retire();
+
+    let marked = files::mark_kit_written(service_inner, "fictional-package-digest");
+
+    assert!(
+        matches!(marked, Err(SyncFailure::StorageFailed)),
+        "{marked:?}"
+    );
+    assert!(!files::kit_written(
+        &service_inner.dir,
+        "fictional-package-digest"
+    ));
+}

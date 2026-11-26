@@ -167,12 +167,21 @@ pub(crate) fn pending_recovery_kit(
             vault_epoch: journal.epoch_after,
         }));
     }
-    Ok(
-        join_kit_in_the_vault(inner, session)?.map(|(kit, epoch)| SyncTakeKeyResult {
+    if let Some((kit, epoch)) = join_kit_in_the_vault(inner, session)? {
+        return Ok(Some(SyncTakeKeyResult {
             recovery_kit: kit.to_string(),
             vault_epoch: epoch,
-        }),
-    )
+        }));
+    }
+    clear_marks_the_vault_disproves(inner)?;
+    Ok(None)
+}
+
+fn clear_marks_the_vault_disproves(inner: &Inner) -> Result<(), SyncFailure> {
+    if journal_holding_a_kit(inner)?.is_some() {
+        files::clear_kit_written(&inner.dir)?;
+    }
+    crate::sync::join_kit::unmark_written(inner)
 }
 
 pub(crate) fn acknowledge_recovery_kit(
@@ -421,7 +430,7 @@ pub(crate) fn take_new_key(
         .package_digest
         .as_deref()
         .ok_or(SyncFailure::Internal)?;
-    files::mark_kit_written(&inner.dir, package_digest)?;
+    files::mark_kit_written(inner, package_digest)?;
     let rewriting = Cell::new(false);
     if let Err(failure) =
         install_journal_key(inner, session, &journal, secret, expected_epoch, &rewriting)

@@ -43,8 +43,9 @@ fn kit_written_path(dir: &Path) -> PathBuf {
     dir.join(KIT_WRITTEN_FILE_NAME)
 }
 
-pub(crate) fn mark_kit_written(dir: &Path, package_digest: &str) -> Result<(), SyncFailure> {
-    atomic_replace(&kit_written_path(dir), package_digest.as_bytes())
+pub(crate) fn mark_kit_written(inner: &Inner, package_digest: &str) -> Result<(), SyncFailure> {
+    require_writable(inner)?;
+    atomic_replace(&kit_written_path(&inner.dir), package_digest.as_bytes())
         .map_err(|_| SyncFailure::StorageFailed)
 }
 

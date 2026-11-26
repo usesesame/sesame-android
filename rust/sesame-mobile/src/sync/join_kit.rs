@@ -24,14 +24,25 @@ pub(crate) fn join_kit_path(dir: &Path) -> PathBuf {
 }
 
 pub(crate) fn remember(inner: &Inner, kit: &str, epoch: u64) -> Result<(), SyncFailure> {
+    let written = false;
     store(
         inner,
         &Stored {
             kit: kit.to_string(),
             epoch,
-            written: false,
+            written,
         },
     )
+}
+
+pub(crate) fn unmark_written(inner: &Inner) -> Result<(), SyncFailure> {
+    match read(inner) {
+        Some(mut stored) if stored.written => {
+            stored.written = false;
+            store(inner, &stored)
+        }
+        _ => Ok(()),
+    }
 }
 
 pub(crate) fn mark_written(inner: &Inner) -> Result<(), SyncFailure> {
