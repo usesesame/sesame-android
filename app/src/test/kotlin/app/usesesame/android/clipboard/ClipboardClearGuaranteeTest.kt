@@ -414,7 +414,7 @@ class ClipboardClearGuaranteeTest {
     }
 
     @Test
-    fun aProcessStartDaysAfterTheCopyKeepsAnotherAppsCopyAndForgetsTheRecord() {
+    fun aProcessStartDaysAfterTheCopyKeepsAnotherAppsCopyAndLetsTheFocusedWindowDecide() {
         val rig = Rig()
         rig.clipboard.copy("fictional-secret")
         rig.port.focused = false
@@ -425,12 +425,33 @@ class ClipboardClearGuaranteeTest {
         )
         restarted.settle()
         assertEquals("fictional-copy-made-a-minute-ago", rig.port.text)
+        assertNotNull(rig.store.clip)
+        assertTrue((rig.alarm.scheduledAt ?: 0L) <= rig.now)
+        rig.port.focused = true
+        restarted.settle(windowFocused = true)
+        assertEquals("fictional-copy-made-a-minute-ago", rig.port.text)
         assertNull(rig.store.clip)
-        assertNull(rig.alarm.scheduledAt)
     }
 
     @Test
-    fun anAlarmLaterThanTheLastClearLimitForgetsTheRecordWithoutClearing() {
+    fun aProcessStartDaysAfterTheCopyStillClearsTheSecretOnceAWindowCanSeeIt() {
+        val rig = Rig()
+        rig.clipboard.copy("fictional-secret")
+        rig.port.focused = false
+        rig.now += 3L * 24 * 60 * 60 * 1000
+        val restarted = SensitiveClipboard(
+            rig.port, NoTimer, rig.store, rig.alarm, { rig.now }, { rig.boot }, { "restarted-token" },
+        )
+        restarted.settle()
+        assertEquals("fictional-secret", rig.port.text)
+        rig.port.focused = true
+        restarted.settle(windowFocused = true)
+        assertNull(rig.port.text)
+        assertNull(rig.store.clip)
+    }
+
+    @Test
+    fun anAlarmLaterThanTheLastClearLimitKeepsTheRecordWithoutClearing() {
         val rig = Rig()
         rig.clipboard.copy("fictional-secret")
         rig.port.focused = false
@@ -438,8 +459,8 @@ class ClipboardClearGuaranteeTest {
         rig.port.anotherAppCopies("fictional-other-app-text")
         rig.clipboard.settle(scheduled = true)
         assertEquals("fictional-other-app-text", rig.port.text)
-        assertNull(rig.store.clip)
-        assertNull(rig.alarm.scheduledAt)
+        assertNotNull(rig.store.clip)
+        assertTrue((rig.alarm.scheduledAt ?: 0L) <= rig.now)
     }
 
     @Test

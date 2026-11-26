@@ -68,7 +68,7 @@ object ClipClearRule {
                 !expired -> ClipStep.Arm(pending.deadline)
                 now - pending.deadline > CLIPBOARD_RECORD_LIFETIME_MS -> when {
                     pending.blindCleared -> ClipStep.Forget
-                    now - pending.deadline > LAST_CLEAR_LIMIT_MS -> ClipStep.Forget
+                    now - pending.deadline > LAST_CLEAR_LIMIT_MS -> ClipStep.Nothing
                     scheduled -> ClipStep.Clear
                     else -> ClipStep.Arm(now + CLIPBOARD_RETRY_MS)
                 }
