@@ -2061,3 +2061,39 @@ fn a_pending_kit_check_racing_a_key_change_never_clears_the_marker_of_the_kit_it
     );
     assert!(journal_pending(&service));
 }
+
+#[test]
+fn a_poisoned_kit_lock_still_lets_the_unlocked_vault_clear_a_stale_marker() {
+    let run = interrupted(Activation::Busy);
+    assert!(run
+        .prepared
+        .service
+        .sync_take_new_key(
+            Arc::clone(&run.prepared.session),
+            PASSWORD.as_bytes().to_vec()
+        )
+        .is_err());
+    let service_inner = inner(&run.prepared.service);
+    let adapter = ProtectionAdapter::new(Arc::clone(&service_inner.protector));
+    let journal = sesame_sync::rekey_journal::Journal::load_with(
+        &files::journal_path(&service_inner.dir),
+        &adapter,
+    )
+    .expect("journal");
+    files::mark_kit_written(
+        service_inner,
+        journal.package_digest.as_deref().expect("digest"),
+    )
+    .expect("marker");
+    let service = Arc::clone(&run.prepared.service);
+    let _ = std::thread::spawn(move || {
+        let _held = inner(&service).kit_marks.lock().expect("lock");
+        panic!("fictional panic while the kit lock is held");
+    })
+    .join();
+    assert!(inner(&run.prepared.service).kit_marks.is_poisoned());
+
+    assert!(waiting_kit(&run.prepared.service, &run.prepared.session).is_none());
+    let reset = run.prepared.service.unlink();
+    assert!(reset.is_ok(), "{reset:?}");
+}

@@ -557,7 +557,10 @@ fn complete_join(
         .map_err(|problem| failure(inner, problem))?;
     crate::sync::key_check::record(inner, &pending.vault_id, package.vault_epoch, &key)?;
     let plan = kit_for_join(inner, &key, package.vault_epoch, secrets.kept_kit)?;
-    let _marks = inner.kit_marks.lock().map_err(|_| SyncFailure::Internal)?;
+    let _marks = inner
+        .kit_marks
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
     if plan.remembered {
         crate::sync::join_kit::mark_written(inner)?;
     }

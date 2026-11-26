@@ -181,8 +181,10 @@ fn clear_marks_the_vault_disproves(
     inner: &Inner,
     session: &VaultSession,
 ) -> Result<(), SyncFailure> {
-    let Ok(_marks) = inner.kit_marks.try_lock() else {
-        return Ok(());
+    let _marks = match inner.kit_marks.try_lock() {
+        Ok(marks) => marks,
+        Err(std::sync::TryLockError::Poisoned(poisoned)) => poisoned.into_inner(),
+        Err(std::sync::TryLockError::WouldBlock) => return Ok(()),
     };
     if journal_kit_in_the_vault(inner, session)?.is_some()
         || join_kit_in_the_vault(inner, session)?.is_some()
@@ -441,7 +443,10 @@ pub(crate) fn take_new_key(
         .package_digest
         .as_deref()
         .ok_or(SyncFailure::Internal)?;
-    let _marks = inner.kit_marks.lock().map_err(|_| SyncFailure::Internal)?;
+    let _marks = inner
+        .kit_marks
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
     files::mark_kit_written(inner, package_digest)?;
     let rewriting = Cell::new(false);
     if let Err(failure) =
