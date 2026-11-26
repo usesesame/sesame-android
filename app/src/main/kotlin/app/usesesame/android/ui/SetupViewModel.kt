@@ -188,6 +188,10 @@ class SetupViewModel(
             problem = SetupProblem.NameInvalid
             return
         }
+        if (password.isEmpty()) {
+            problem = SetupProblem.Policy(PolicyRule.TooShort)
+            return
+        }
         if (!matches) {
             password.fill(0)
             problem = SetupProblem.PasswordsDiffer

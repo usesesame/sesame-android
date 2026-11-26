@@ -100,6 +100,19 @@ class SetupViewModelTest {
     }
 
     @Test
+    fun anEmptyPasswordAsksForALongerOneBeforeAnythingIsCreated() {
+        val model = model()
+        model.start()
+        model.name.setTextAndPlaceCursorAtEnd("Fictional phone vault")
+        model.create(ByteArray(0), ByteArray(0))
+        assertEquals(SetupProblem.Policy(PolicyRule.TooShort), model.problem)
+        assertFalse(model.busy)
+        scheduler.settle()
+        assertTrue(engine.creations.isEmpty())
+        assertEquals(SetupStep.Create, model.step)
+    }
+
+    @Test
     fun creatingRunsOffTheCallingThreadAndPassesTheTrimmedNameAndPath() {
         val model = model()
         model.start()
