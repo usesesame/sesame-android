@@ -393,7 +393,7 @@ class ClipboardClearGuaranteeTest {
         assertEquals("fictional-secret", rig.port.text)
         assertNotNull(rig.store.clip)
         rig.now += 1
-        rig.clipboard.settle()
+        rig.clipboard.settle(scheduled = true)
         assertNull(rig.port.text)
         assertNull(rig.store.clip)
         assertNull(rig.alarm.scheduledAt)
@@ -408,8 +408,57 @@ class ClipboardClearGuaranteeTest {
         rig.clipboard.settle()
         rig.port.anotherAppCopies("fictional-other-app-text")
         rig.now = 40_000L + CLIPBOARD_RECORD_LIFETIME_MS + 1
-        rig.clipboard.settle()
+        rig.clipboard.settle(scheduled = true)
         assertNull(rig.port.text)
+        assertNull(rig.store.clip)
+    }
+
+    @Test
+    fun aProcessStartDaysAfterTheCopyKeepsAnotherAppsCopyAndForgetsTheRecord() {
+        val rig = Rig()
+        rig.clipboard.copy("fictional-secret")
+        rig.port.focused = false
+        rig.now += 3L * 24 * 60 * 60 * 1000
+        rig.port.anotherAppCopies("fictional-copy-made-a-minute-ago")
+        val restarted = SensitiveClipboard(
+            rig.port, NoTimer, rig.store, rig.alarm, { rig.now }, { rig.boot }, { "restarted-token" },
+        )
+        restarted.settle()
+        assertEquals("fictional-copy-made-a-minute-ago", rig.port.text)
+        assertNull(rig.store.clip)
+        assertNull(rig.alarm.scheduledAt)
+    }
+
+    @Test
+    fun anAlarmLaterThanTheLastClearLimitForgetsTheRecordWithoutClearing() {
+        val rig = Rig()
+        rig.clipboard.copy("fictional-secret")
+        rig.port.focused = false
+        rig.now += CLIPBOARD_CLEAR_MS + LAST_CLEAR_LIMIT_MS + 1
+        rig.port.anotherAppCopies("fictional-other-app-text")
+        rig.clipboard.settle(scheduled = true)
+        assertEquals("fictional-other-app-text", rig.port.text)
+        assertNull(rig.store.clip)
+        assertNull(rig.alarm.scheduledAt)
+    }
+
+    @Test
+    fun aProcessStartAfterTheLifetimeArmsACheckInsteadOfClearingBeforeAWindowCanRead() {
+        val rig = Rig()
+        rig.clipboard.copy("fictional-secret")
+        rig.port.focused = false
+        rig.now += CLIPBOARD_CLEAR_MS + CLIPBOARD_RECORD_LIFETIME_MS + 1
+        rig.port.anotherAppCopies("fictional-other-app-text")
+        val restarted = SensitiveClipboard(
+            rig.port, NoTimer, rig.store, rig.alarm, { rig.now }, { rig.boot }, { "restarted-token" },
+        )
+        restarted.settle()
+        assertEquals("fictional-other-app-text", rig.port.text)
+        assertNotNull(rig.store.clip)
+        assertEquals(rig.now + CLIPBOARD_RETRY_MS, rig.alarm.scheduledAt)
+        rig.port.focused = true
+        restarted.settle(windowFocused = true)
+        assertEquals("fictional-other-app-text", rig.port.text)
         assertNull(rig.store.clip)
     }
 

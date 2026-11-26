@@ -6,6 +6,7 @@ const val CLIPBOARD_CLEAR_MS: Long = 30_000
 const val LATE_CLEAR_LIMIT_MS: Long = 10L * 60 * 1000
 const val CLIPBOARD_RETRY_MS: Long = 5L * 60 * 1000
 const val CLIPBOARD_RECORD_LIFETIME_MS: Long = 60L * 60 * 1000
+const val LAST_CLEAR_LIMIT_MS: Long = 2L * 60 * 60 * 1000
 const val BOOT_UNKNOWN: Long = -1
 
 sealed interface ClipReading {
@@ -51,6 +52,7 @@ object ClipClearRule {
         pending: PendingClip?,
         now: Long,
         boot: Long,
+        scheduled: Boolean = false,
         read: () -> ClipReading,
     ): ClipStep {
         if (pending == null) return ClipStep.Nothing
@@ -64,8 +66,12 @@ object ClipClearRule {
             }
             ClipReading.Unreadable -> when {
                 !expired -> ClipStep.Arm(pending.deadline)
-                now - pending.deadline > CLIPBOARD_RECORD_LIFETIME_MS ->
-                    if (pending.blindCleared) ClipStep.Forget else ClipStep.Clear
+                now - pending.deadline > CLIPBOARD_RECORD_LIFETIME_MS -> when {
+                    pending.blindCleared -> ClipStep.Forget
+                    now - pending.deadline > LAST_CLEAR_LIMIT_MS -> ClipStep.Forget
+                    scheduled -> ClipStep.Clear
+                    else -> ClipStep.Arm(now + CLIPBOARD_RETRY_MS)
+                }
                 pending.blindCleared || now - pending.deadline > LATE_CLEAR_LIMIT_MS -> ClipStep.Arm(now + CLIPBOARD_RETRY_MS)
                 else -> ClipStep.BlindClear
             }
@@ -110,7 +116,7 @@ class SensitiveClipboard(
         }
     }
 
-    fun settle(windowFocused: Boolean = false) {
+    fun settle(windowFocused: Boolean = false, scheduled: Boolean = false) {
         val pending = unsaved ?: store.load() ?: return
         val read = {
             when (val reading = port.read()) {
@@ -118,7 +124,7 @@ class SensitiveClipboard(
                 is ClipReading.Readable -> reading
             }
         }
-        when (val step = ClipClearRule.decide(pending, clock(), boot(), read)) {
+        when (val step = ClipClearRule.decide(pending, clock(), boot(), scheduled, read)) {
             ClipStep.Nothing -> Unit
             ClipStep.Clear -> {
                 port.clear()
@@ -136,7 +142,7 @@ class SensitiveClipboard(
 
     private fun arm(at: Long) {
         scheduler.cancel()
-        scheduler.postDelayed((at - clock()).coerceAtLeast(0)) { settle() }
+        scheduler.postDelayed((at - clock()).coerceAtLeast(0)) { settle(scheduled = true) }
         alarm.schedule(at)
     }
 

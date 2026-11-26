@@ -294,7 +294,7 @@ class SensitiveClipboardTest {
         assertNotNull(store.clip)
         assertEquals("fictional-secret", port.text)
         clock.now += 1
-        clipboard.settle()
+        clipboard.settle(scheduled = true)
         assertNull(port.text)
         assertNull(store.clip)
         assertNull(alarm.scheduledAt)
@@ -390,8 +390,8 @@ class SensitiveClipboardTest {
         val other = { ClipReading.Readable(null) }
         val unreadable = { ClipReading.Unreadable }
         val limit = 1_000L + LATE_CLEAR_LIMIT_MS
-        fun decide(clip: PendingClip?, now: Long, boot: Long = 3L, read: () -> ClipReading) =
-            ClipClearRule.decide(clip, now, boot, read)
+        fun decide(clip: PendingClip?, now: Long, boot: Long = 3L, scheduled: Boolean = false, read: () -> ClipReading) =
+            ClipClearRule.decide(clip, now, boot, scheduled, read)
 
         assertEquals(ClipStep.Nothing, decide(null, 0L) { throw AssertionError("read") })
         assertEquals(ClipStep.Forget, decide(pending, 0L, boot = 4L) { throw AssertionError("read") })
@@ -409,7 +409,11 @@ class SensitiveClipboardTest {
         assertEquals(ClipStep.BlindClear, decide(pending, limit, read = unreadable))
         assertEquals(ClipStep.Arm(limit + 1 + 300_000L), decide(pending, limit + 1, read = unreadable))
         assertEquals(ClipStep.Arm(3_901_000L), decide(pending, 3_601_000L, read = unreadable))
-        assertEquals(ClipStep.Clear, decide(pending, 3_601_001L, read = unreadable))
+        assertEquals(ClipStep.Clear, decide(pending, 3_601_001L, scheduled = true, read = unreadable))
+        assertEquals(ClipStep.Arm(3_901_001L), decide(pending, 3_601_001L, read = unreadable))
+        assertEquals(ClipStep.Clear, decide(pending, 7_201_000L, scheduled = true, read = unreadable))
+        assertEquals(ClipStep.Forget, decide(pending, 7_201_001L, scheduled = true, read = unreadable))
+        assertEquals(ClipStep.Forget, decide(pending, 7_201_001L, read = unreadable))
         val cleared = PendingClip("ours", 1_000L, 3L, blindCleared = true)
         assertEquals(ClipStep.Arm(1_000L), decide(cleared, 999L, read = unreadable))
         assertEquals(ClipStep.Arm(301_000L), decide(cleared, 1_000L, read = unreadable))

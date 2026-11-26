@@ -15,7 +15,7 @@ import java.util.UUID
 
 class ClipboardClearReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
-        context.sesame.clipboard.settle()
+        context.sesame.clipboard.settle(scheduled = true)
     }
 }
 
