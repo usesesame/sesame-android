@@ -1878,6 +1878,20 @@ fn a_join_kit_flag_left_by_a_kill_before_the_rewrite_is_cleared_once_the_unlocke
 }
 
 #[test]
+fn a_join_retry_with_the_same_kit_keeps_it_marked_as_written() {
+    let prepared = prepared();
+    let service_inner = inner(&prepared.service);
+    crate::sync::join_kit::remember(service_inner, "FICTIONAL-KIT-ONE", 1).expect("remembered");
+    crate::sync::join_kit::mark_written(service_inner).expect("marked");
+
+    crate::sync::join_kit::remember(service_inner, "FICTIONAL-KIT-ONE", 1).expect("retry");
+
+    assert!(crate::sync::join_kit::is_written(service_inner));
+    crate::sync::join_kit::remember(service_inner, "FICTIONAL-KIT-TWO", 1).expect("other kit");
+    assert!(!crate::sync::join_kit::is_written(service_inner));
+}
+
+#[test]
 fn the_kit_marker_is_refused_once_removal_began() {
     let prepared = prepared();
     let service_inner = inner(&prepared.service);

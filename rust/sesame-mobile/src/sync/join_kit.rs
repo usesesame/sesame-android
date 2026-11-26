@@ -24,7 +24,7 @@ pub(crate) fn join_kit_path(dir: &Path) -> PathBuf {
 }
 
 pub(crate) fn remember(inner: &Inner, kit: &str, epoch: u64) -> Result<(), SyncFailure> {
-    let written = false;
+    let written = read(inner).is_some_and(|stored| stored.written && stored.kit == kit);
     store(
         inner,
         &Stored {
