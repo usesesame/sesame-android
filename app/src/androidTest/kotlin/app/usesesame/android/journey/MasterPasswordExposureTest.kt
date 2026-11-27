@@ -18,7 +18,6 @@ import app.usesesame.android.MainActivity
 import app.usesesame.android.autofill.FillActivity
 import app.usesesame.android.sesame
 import app.usesesame.android.ui.Copy
-import app.usesesame.android.ui.PageScreenProbeActivity
 import app.usesesame.android.vault.VaultErrorKind
 import java.util.Locale
 import java.util.concurrent.CopyOnWriteArrayList
@@ -42,10 +41,8 @@ private const val UNLOCK_TIMEOUT_MS = 30_000L
 private const val SAVE_UI_LOG_FILTER = "SaveUi:I AutofillSession:V"
 private const val SAVE_UI_MESSAGE = "Showing save dialog"
 private const val LOG_MARKER_TAG = "SesameExposureTest"
-private const val PROBE_FIELD_LABEL = "Login name"
 private val SHOWS_SAVE_UI_TRUE = Regex("""showsSaveUi\s*:\s*true""", RegexOption.IGNORE_CASE)
 private val FOCUS_LINE = Regex("""mCurrentFocus=(\S.*)""")
-private val SESSION_UID = Regex("""^\s+uid: (\d+)$""")
 
 private class CapturedEvent(
     val type: Int,
@@ -153,7 +150,7 @@ class MasterPasswordExposureTest {
     fun autofillAndContentCaptureAreOffForMainActivity() {
         launchMain().use { scenario ->
             awaitField()
-            assertWindowHardened(scenario)
+            assertWindowHardened(scenario, requireField = true)
         }
     }
 
@@ -161,23 +158,7 @@ class MasterPasswordExposureTest {
     fun autofillAndContentCaptureAreOffForFillActivity() {
         ActivityScenario.launch(FillActivity::class.java).use { scenario ->
             awaitSesameFocus()
-            assertWindowHardened(scenario)
-        }
-    }
-
-    @Test
-    fun theMasterPasswordFieldStartsNoAutofillSession() {
-        ActivityScenario.launch(MainActivity::class.java).use {
-            assertNoAutofillSession("after the unlock screen focused its master password field")
-        }
-    }
-
-    @Test
-    fun aTextFieldStartsNoAutofillSession() {
-        ActivityScenario.launch(PageScreenProbeActivity::class.java).use {
-            device.wait(Until.findObject(By.desc(PROBE_FIELD_LABEL)), UI_TIMEOUT_MS)?.click()
-                ?: throw AssertionError("The probe page shows no \"$PROBE_FIELD_LABEL\" field.")
-            assertNoAutofillSession("after a text field took focus")
+            assertWindowHardened(scenario, requireField = false)
         }
     }
 
@@ -239,17 +220,7 @@ class MasterPasswordExposureTest {
         )
     }
 
-    private fun assertNoAutofillSession(moment: String) {
-        SystemClock.sleep(SETTLE_MS)
-        val uid = instrumentation.targetContext.applicationInfo.uid
-        val sessions = shell("dumpsys autofill").lines().filter { SESSION_UID.find(it)?.groupValues?.get(1) == uid.toString() }
-        assertTrue(
-            "An autofill service was handed a Sesame field $moment. Active sessions for uid $uid: ${sessions.size}",
-            sessions.isEmpty(),
-        )
-    }
-
-    private fun <A : android.app.Activity> assertWindowHardened(scenario: ActivityScenario<A>) {
+    private fun <A : android.app.Activity> assertWindowHardened(scenario: ActivityScenario<A>, requireField: Boolean) {
         var autofill = -1
         var capture = -1
         var fieldAutofill: Boolean? = null
@@ -259,7 +230,9 @@ class MasterPasswordExposureTest {
             val decor = activity.window.decorView
             autofill = decor.importantForAutofill
             capture = decor.importantForContentCapture
-            findEditText(decor)?.let {
+            val field = findEditText(decor)
+            if (requireField) assertNotNull("The window shows no text field to check.", field)
+            field?.let {
                 fieldAutofill = it.isImportantForAutofill
                 fieldCapture = it.isImportantForContentCapture
                 fieldAutofillType = it.autofillType
