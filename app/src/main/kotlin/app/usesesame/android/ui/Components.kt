@@ -436,7 +436,9 @@ fun PasswordField(
         FieldBox(focused, PaddingValues(0.dp), invalid) {
             AndroidView(
                 factory = { context ->
-                    EditText(context).apply {
+                    object : EditText(context) {
+                        override fun getAutofillType(): Int = View.AUTOFILL_TYPE_NONE
+                    }.apply {
                         inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD or
                             (if (multiline) InputType.TYPE_TEXT_FLAG_MULTI_LINE else 0)
                         imeOptions = imeAction
@@ -540,6 +542,7 @@ fun FilterField(
             decorator = { inner -> FieldBox(focused, inner = inner) },
             modifier = semanticsModifier
                 .fillMaxWidth()
+                .outsideAutofill()
                 .onFocusChanged { focused = it.isFocused },
         )
     }

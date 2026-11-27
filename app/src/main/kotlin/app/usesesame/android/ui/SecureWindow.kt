@@ -6,6 +6,10 @@ import android.os.Build
 import android.view.View
 import android.view.WindowManager
 import android.view.autofill.AutofillManager
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.autofill.ContentDataType
+import androidx.compose.ui.semantics.contentDataType
+import androidx.compose.ui.semantics.semantics
 
 fun Activity.applySecureWindow(hideOverlays: Boolean) {
     window.setFlags(WindowManager.LayoutParams.FLAG_SECURE, WindowManager.LayoutParams.FLAG_SECURE)
@@ -18,6 +22,8 @@ fun Activity.applySecureWindow(hideOverlays: Boolean) {
         window.setHideOverlayWindows(true)
     }
 }
+
+fun Modifier.outsideAutofill(): Modifier = semantics { contentDataType = ContentDataType.None }
 
 fun Context.endAutofillSession() {
     getSystemService(AutofillManager::class.java)?.cancel()
