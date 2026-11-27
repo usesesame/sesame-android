@@ -39,6 +39,7 @@ class FakeVaultEngine : VaultEngine {
     var healthReport = HealthReport(0, 0, emptyList(), emptyList())
     var strength = PasswordStrength(0, emptyList())
     var policy = PolicyResult(true, null)
+    var policyFailure: VaultException? = null
     val strengthCalls = mutableListOf<ByteArray>()
     val policyCalls = mutableListOf<ByteArray>()
 
@@ -119,6 +120,7 @@ class FakeVaultEngine : VaultEngine {
 
     override fun checkMasterPassword(password: ByteArray): PolicyResult {
         policyCalls.add(password)
+        policyFailure?.let { throw it }
         return policy
     }
 }

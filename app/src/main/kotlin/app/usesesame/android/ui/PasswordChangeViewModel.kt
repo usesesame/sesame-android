@@ -32,6 +32,8 @@ sealed interface PasswordChangeProblem {
 
     data object PasswordsDiffer : PasswordChangeProblem
 
+    data object PasswordTooLong : PasswordChangeProblem
+
     data object GroupsDiffer : PasswordChangeProblem
 
     data object GroupsStillDiffer : PasswordChangeProblem
@@ -167,6 +169,7 @@ class PasswordChangeViewModel(
         scheduler.runInBackground {
             val result = try {
                 runCatching {
+                    if (unreadable(newPassword)) throw NewPasswordUnreadable
                     sessions.withSession {
                         if (id != generation || sessions.currentEpoch() != epoch) throw VaultException(VaultErrorKind.Locked)
                         it.changeMasterPassword(password, recoveryKit, newPassword)
@@ -205,11 +208,19 @@ class PasswordChangeViewModel(
         val error = failure as? VaultException
         val kind = error?.kind ?: VaultErrorKind.Internal
         when {
+            failure === NewPasswordUnreadable -> problem = PasswordChangeProblem.PasswordTooLong
             kind == VaultErrorKind.Locked -> Unit
             error?.rule != null -> problem = PasswordChangeProblem.Policy(error.rule)
             kind in CREDENTIAL_KINDS -> backToCredentials(PasswordChangeProblem.Vault(kind))
             else -> problem = PasswordChangeProblem.Vault(kind)
         }
+    }
+
+    private fun unreadable(password: ByteArray): Boolean = try {
+        repository.checkMasterPassword(password.copyOf())
+        false
+    } catch (failure: VaultException) {
+        failure.kind == VaultErrorKind.InvalidInput
     }
 
     private fun backToCredentials(reason: PasswordChangeProblem?) {
@@ -348,6 +359,8 @@ class PasswordChangeViewModel(
         reset()
         scheduler.shutdown()
     }
+
+    private object NewPasswordUnreadable : Exception()
 
     private companion object {
         val WHITESPACE_RANGE: IntRange = 0..' '.code

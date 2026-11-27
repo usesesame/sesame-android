@@ -240,6 +240,26 @@ class PasswordChangeViewModelTest {
     }
 
     @Test
+    fun aNewPasswordTheCoreCannotReadStaysOnItsStepAndKeepsTheCredentials() {
+        reachNewPassword()
+        engine.policyFailure = VaultException(VaultErrorKind.InvalidInput)
+        val long = bytes("a".repeat(4097))
+        model.submit(long, bytes("a".repeat(4097)))
+        scheduler.settle()
+        assertEquals(PasswordChangeStep.NewPassword, model.step)
+        assertEquals(PasswordChangeProblem.PasswordTooLong, model.problem)
+        assertEquals(PasswordChangeCopy.NEW_PASSWORD_TOO_LONG, PasswordChangeCopy.problem(model.problem!!))
+        assertTrue(session().changeCalls.isEmpty())
+        assertWiped(long)
+        assertWiped(engine.policyCalls.single())
+        assertFalse(model.busy)
+        engine.policyFailure = null
+        submit()
+        assertEquals(PasswordChangeStep.Kit, model.step)
+        assertArrayEquals(bytes(SETUP_KIT), session().changeCalls.single().recoveryKitCopy)
+    }
+
+    @Test
     fun wrongCredentialsReturnToTheFirstStepWithTheirMessageAndEmptyTheSecrets() {
         val expected = mapOf(
             VaultErrorKind.WrongRecoveryKit to "That recovery kit is not correct.",
@@ -664,6 +684,7 @@ class PasswordChangeViewModelTest {
     fun everyMessageIsAPlainSentence() {
         val problems = listOf(
             PasswordChangeProblem.PasswordsDiffer,
+            PasswordChangeProblem.PasswordTooLong,
             PasswordChangeProblem.GroupsDiffer,
             PasswordChangeProblem.GroupsStillDiffer,
             PasswordChangeProblem.SaveFailed,
