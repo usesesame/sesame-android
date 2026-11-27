@@ -2,6 +2,7 @@ package app.usesesame.android.journey
 
 import android.content.ClipData
 import android.content.ClipboardManager
+import android.content.ComponentName
 import android.os.ParcelFileDescriptor
 import android.os.SystemClock
 import androidx.test.core.app.ActivityScenario
@@ -23,7 +24,6 @@ import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 
-private const val RECORDER = "app.usesesame.passwords.journey.test/app.usesesame.android.journey.RecordingAutofillService"
 private val PLATFORM_FLAGS = listOf(
     "trigger_fill_request_on_unimportant_view",
     "trigger_fill_request_on_filtered_important_views",
@@ -46,6 +46,7 @@ class AutofillIsolationTest {
     private val app = instrumentation.targetContext.sesame
     private val vault = VaultFixture(instrumentation)
     private val sesamePackage = instrumentation.targetContext.packageName
+    private val recorder = ComponentName(instrumentation.context, RecordingAutofillService::class.java)
     private var previousService = ""
     private val previousFlags = mutableMapOf<String, String>()
     private var logStart = ""
@@ -55,11 +56,13 @@ class AutofillIsolationTest {
         vault.restore()
         vault.replaceWithFictionalVault()
         device.wakeUp()
+        instrumentation.context.packageManager.getServiceInfo(recorder, 0)
+        shell("device_config set_sync_disabled_for_tests until_reboot")
         previousService = shell("settings get secure autofill_service").trim()
         PLATFORM_FLAGS.forEach { previousFlags[it] = shell("device_config get autofill $it").trim() }
-        shell("settings put secure autofill_service $RECORDER")
+        shell("settings put secure autofill_service ${recorder.flattenToString()}")
         PLATFORM_FLAGS.forEach { shell("device_config put autofill $it true") }
-        assertEquals(RECORDER, shell("settings get secure autofill_service").trim())
+        assertEquals(recorder.flattenToString(), shell("settings get secure autofill_service").trim())
         PLATFORM_FLAGS.forEach { assertEquals(it, "true", shell("device_config get autofill $it").trim()) }
         logStart = String.format(Locale.US, "%.3f", System.currentTimeMillis() / 1000.0)
     }
@@ -81,6 +84,7 @@ class AutofillIsolationTest {
                     shell("device_config put autofill $flag $value")
                 }
             }
+            shell("device_config set_sync_disabled_for_tests none")
             vault.restore()
         }
     }

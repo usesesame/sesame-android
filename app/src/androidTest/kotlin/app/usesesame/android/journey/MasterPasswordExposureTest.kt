@@ -155,7 +155,7 @@ class MasterPasswordExposureTest {
     }
 
     @Test
-    fun autofillAndContentCaptureAreOffForFillActivity() {
+    fun autofillAndContentCaptureAreOffForTheFillWindow() {
         ActivityScenario.launch(FillActivity::class.java).use { scenario ->
             awaitSesameFocus()
             assertWindowHardened(scenario, requireField = false)
