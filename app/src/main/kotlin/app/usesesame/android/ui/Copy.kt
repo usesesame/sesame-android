@@ -80,6 +80,7 @@ object Copy {
         "Sesame cannot show a new recovery kit for this vault. Lock it and restore a backup instead."
     const val RETRY = "Try again"
     const val SETUP_PASSWORDS_DIFFER = "Those master passwords do not match."
+    const val SETUP_PASSWORD_TOO_LONG = "That master password is too long, so choose a shorter one."
     const val SETUP_GROUPS_DIFFER = "One or more groups do not match. Check your written kit and try again."
     const val SETUP_GROUPS_STILL_DIFFER =
         "These groups still do not match. Look at your written kit again before trying once more."
@@ -323,6 +324,7 @@ object Copy {
         is SetupProblem.Policy -> policyMessage(problem.rule)
         SetupProblem.NameInvalid -> SETUP_NAME_INVALID
         SetupProblem.PasswordsDiffer -> SETUP_PASSWORDS_DIFFER
+        SetupProblem.PasswordTooLong -> SETUP_PASSWORD_TOO_LONG
         SetupProblem.GroupsDiffer -> SETUP_GROUPS_DIFFER
         SetupProblem.GroupsStillDiffer -> SETUP_GROUPS_STILL_DIFFER
         SetupProblem.SaveFailed -> SETUP_SAVE_FAILED
