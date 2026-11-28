@@ -12,6 +12,8 @@ kotlin_out="$repo_root/app/build/generated/uniffi/kotlin"
 
 cd "$repo_root/rust"
 
+export CARGO_ENCODED_RUSTFLAGS="--remap-path-prefix=$CARGO_HOME=/cargo"$'\x1f'"--remap-path-prefix=$repo_root=/sesame-android"
+
 build_target() {
   local triple="$1" abi="$2"
   local env_triple="${triple//-/_}"
