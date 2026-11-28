@@ -11,8 +11,18 @@ use sesame_mobile::{
 
 const PASSWORD: &str = "fictional-otter-meadow-42";
 const EXPECTED_SCHEMA: &str = "sesame.pc-link.expected/1";
-const ARTIFACT_NAME: &str = "desktop-current.sesame";
-const EXPECTED_NAME: &str = "desktop-current.expected.json";
+const CURRENT_ARTIFACT: &str = "desktop-0.6.0.sesame";
+const CURRENT_EXPECTED: &str = "desktop-0.6.0.expected.json";
+const OLDER_ARTIFACT: &str = "desktop-format-10.sesame";
+const OLDER_EXPECTED: &str = "desktop-format-10.expected.json";
+const CURRENT_FORMAT: u8 = 11;
+
+fn fixture(name: &str) -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("tests")
+        .join("fixtures")
+        .join(name)
+}
 
 struct Counts {
     attachments: usize,
@@ -273,17 +283,14 @@ fn assert_artifact_metadata(source: &[u8], expected: &Expected) {
     assert_eq!(opened.payload.revision, expected.revision);
 }
 
-#[ignore = "requires SESAME_PC_LINK_DIR with the desktop-generated artifact"]
 #[test]
 fn a_current_desktop_backup_imports_inspects_and_replaces_with_its_baseline() {
-    let directory_path = env::var("SESAME_PC_LINK_DIR")
-        .expect("set SESAME_PC_LINK_DIR to the pc-link validation directory");
-    let artifact_path = Path::new(&directory_path).join(ARTIFACT_NAME);
-    let expected_path = Path::new(&directory_path).join(EXPECTED_NAME);
+    let artifact_path = fixture(CURRENT_ARTIFACT);
+    let expected_path = fixture(CURRENT_EXPECTED);
     let source = fs::read(&artifact_path).expect("artifact");
     let expected = Expected::parse(&fs::read_to_string(&expected_path).expect("expected"));
 
-    assert_eq!(expected.artifact, ARTIFACT_NAME);
+    assert_eq!(expected.artifact, CURRENT_ARTIFACT);
     assert_eq!(expected.compatibility, "current");
     assert_eq!(expected.core_api_version, core_api_version());
     assert_eq!(expected.artifact_bytes, source.len());
@@ -359,17 +366,14 @@ fn a_current_desktop_backup_imports_inspects_and_replaces_with_its_baseline() {
     assert_eq!(fs::read(&artifact_path).expect("artifact"), source);
 }
 
-#[ignore = "requires SESAME_PC_LINK_DIR with the desktop-generated artifact"]
 #[test]
 fn the_current_desktop_backup_uses_its_expected_binding_through_the_pc_paths() {
-    let directory_path = env::var("SESAME_PC_LINK_DIR")
-        .expect("set SESAME_PC_LINK_DIR to the pc-link validation directory");
-    let artifact_path = Path::new(&directory_path).join(ARTIFACT_NAME);
-    let expected_path = Path::new(&directory_path).join(EXPECTED_NAME);
+    let artifact_path = fixture(CURRENT_ARTIFACT);
+    let expected_path = fixture(CURRENT_EXPECTED);
     let source = fs::read(&artifact_path).expect("artifact");
     let expected = Expected::parse(&fs::read_to_string(&expected_path).expect("expected"));
 
-    assert_eq!(expected.artifact, ARTIFACT_NAME);
+    assert_eq!(expected.artifact, CURRENT_ARTIFACT);
     assert_eq!(expected.compatibility, "current");
     assert_eq!(expected.artifact_bytes, source.len());
     assert_eq!(expected.source_sha256, expected.artifact_sha256);
@@ -519,4 +523,49 @@ fn the_current_desktop_backup_uses_its_expected_binding_through_the_pc_paths() {
     assert_baseline(&other, &expected);
     assert_eq!(fs::read(&candidate_path).expect("candidate"), source);
     assert_eq!(fs::read(&artifact_path).expect("artifact"), source);
+}
+
+#[test]
+fn an_older_desktop_backup_imports_unchanged_and_upgrades_when_first_unlocked() {
+    let source = fs::read(fixture(OLDER_ARTIFACT)).expect("artifact");
+    let expected = Expected::parse(&fs::read_to_string(fixture(OLDER_EXPECTED)).expect("expected"));
+    assert_eq!(expected.artifact, OLDER_ARTIFACT);
+    assert_eq!(expected.compatibility, "older");
+    assert!(expected.format_version < CURRENT_FORMAT);
+    assert_eq!(expected.artifact_bytes, source.len());
+    assert_eq!(expected.source_sha256, expected.artifact_sha256);
+
+    let directory = Directory::new();
+    let vault_path = directory.vault();
+    let imported = import_vault(
+        source.clone(),
+        PASSWORD.as_bytes().to_vec(),
+        vault_path.to_string_lossy().into_owned(),
+    )
+    .expect("import");
+    assert_eq!(imported.login_count, expected.counts.logins as u64);
+    assert_eq!(fs::read(&vault_path).expect("vault"), source);
+    assert_baseline(&directory, &expected);
+
+    let session = VaultSession::unlock(
+        vault_path.to_string_lossy().into_owned(),
+        PASSWORD.as_bytes().to_vec(),
+    )
+    .expect("unlock");
+    let upgraded = fs::read(&vault_path).expect("upgraded vault");
+    assert_ne!(upgraded, source);
+    let opened = VaultLoader::load(&upgraded, Credential::MasterPassword(PASSWORD))
+        .expect("upgraded vault authenticates");
+    assert_eq!(opened.file.format_version, CURRENT_FORMAT);
+    assert_eq!(
+        opened.payload.vault_id.as_deref(),
+        Some(expected.vault_id.as_str())
+    );
+    assert_eq!(opened.payload.revision, expected.revision + 1);
+    let status = session.backup_status().expect("status");
+    assert_eq!(status.revision, expected.revision + 1);
+    assert_eq!(status.item_count as usize, expected.counts.total_items);
+    assert!(!status.changed_on_phone);
+    assert_records(&session, &expected);
+    assert_eq!(fs::read(fixture(OLDER_ARTIFACT)).expect("artifact"), source);
 }
