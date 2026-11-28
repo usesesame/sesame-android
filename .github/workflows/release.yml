@@ -48,6 +48,11 @@ jobs:
           fi
           echo "version=$version" >> "$GITHUB_OUTPUT"
 
+      - name: Require release notes for the version
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: node scripts/release-notes.mjs "$VERSION" > /dev/null
+
       - name: Install the pinned toolchains
         run: scripts/ci-setup.sh
 
@@ -202,8 +207,20 @@ jobs:
           name: signed-release
           path: release
 
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          path: source
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+
       - name: Create a draft release for the owner to publish
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.ref_name }}
-        run: gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --draft --verify-tag --title "Sesame for Android $TAG" --notes "" release/*
+          VERSION: ${{ needs.build.outputs.version }}
+        run: |
+          node source/scripts/release-notes.mjs "$VERSION" > "$RUNNER_TEMP/notes.md"
+          gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --draft --verify-tag --title "Sesame for Android $VERSION" --notes-file "$RUNNER_TEMP/notes.md" release/*
