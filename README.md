@@ -37,6 +37,14 @@ Gradle dependency verification is on. After you change a dependency, run `./grad
 
 `assembleRelease` produces an unsigned APK unless four Gradle properties are present: `sesameReleaseStoreFile`, `sesameReleaseStorePassword`, `sesameReleaseKeyAlias` and `sesameReleaseKeyPassword`. Add them to `~/.gradle/gradle.properties` or pass them with `-P` flags. The store file path may be absolute or relative to the `app` module. Keep the keystore and its passwords out of this repository. When all four properties are present, Gradle signs the release with that key. When any property is missing, the build still produces `app/build/outputs/apk/release/app-release-unsigned.apk`.
 
+## CI and releases
+
+`.github/workflows/ci.yml` runs on every pull request and on main. It runs the release script tests, the Rust gate, the Android Sync client against `cmd/synctestserver` from server v0.6.0 with `scripts/run-sync-e2e.sh`, and the Gradle gate from an empty Gradle cache with strict dependency verification. `scripts/check-test-results.mjs` fails a job when any test failed, was ignored, filtered out or skipped. CI does not run the instrumented tests.
+
+`.github/workflows/release.yml` runs when a `v*` tag on main is pushed and the tag matches `versionName`. It builds the unsigned APK and bundle with `scripts/build-release.sh`, builds them again from another path and stops if any byte differs, then signs them in the `android-release-signing` environment. Signing needs the secrets `SESAME_ANDROID_KEYSTORE_BASE64`, `SESAME_ANDROID_KEYSTORE_PASSWORD`, `SESAME_ANDROID_KEY_ALIAS` and `SESAME_ANDROID_KEY_PASSWORD`, and the variable `SESAME_ANDROID_SIGNING_CERT_SHA256`. The draft release holds the signed APK and bundle, the CycloneDX SBOM, `SHA256SUMS` and its Sigstore bundle, and the notes come from the matching section of CHANGELOG.md.
+
+A build from a Git worktree records no commit in `META-INF/version-control-info.textproto`, so compare release bytes only between full clones.
+
 ## Isolated instrumented tests
 
 Use the isolated debug build for device tests. Its application ID is `app.usesesame.passwords.journey`, and the test APK is `app.usesesame.passwords.journey.test`. Journey fixtures check the application ID before clearing their disposable vault data. They refuse to clear the normal `app.usesesame.passwords` package.

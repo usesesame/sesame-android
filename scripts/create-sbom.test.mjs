@@ -3,6 +3,7 @@ import { test } from 'node:test'
 
 import {
   bom,
+  rustStdComponent,
   cargoComponents,
   gradleComponents,
   gradleRuntimeModules,
@@ -148,4 +149,27 @@ test('the document is sorted and its serial number depends only on its content',
 test('the app version comes from the build script', () => {
   assert.equal(versionName('versionCode = 1\n        versionName = "0.1.0"\n'), '0.1.0')
   assert.throws(() => versionName('versionCode = 1'), /no versionName/)
+})
+
+test('a strictly pinned module keeps its version and a project dependency is skipped', () => {
+  const modules = gradleRuntimeModules('+--- org.example:fictional-strict:{strictly 2.0}\n+--- org.example:fictional-pinned:{strictly 1.0} -> 1.1\n\\--- project :fictional-library\n')
+  assert.deepEqual(modules, [
+    { group: 'org.example', name: 'fictional-strict', version: '2.0' },
+    { group: 'org.example', name: 'fictional-pinned', version: '1.1' },
+  ])
+})
+
+test('an unresolved or unreadable dependency line is refused', () => {
+  assert.throws(() => gradleRuntimeModules('+--- org.example:fictional-missing:1.0 FAILED\n'), /could not resolve org.example:fictional-missing:1.0 FAILED/)
+  assert.throws(() => gradleRuntimeModules('+--- org.example:fictional-odd:1.0 [extra]\n'), /cannot read: org.example:fictional-odd:1.0 \[extra\]/)
+})
+
+test('the Rust standard library is listed at the pinned toolchain', () => {
+  assert.deepEqual(rustStdComponent('[toolchain]\nchannel = "1.98.1"\nprofile = "minimal"\n'), {
+    type: 'library',
+    name: 'rust-std',
+    version: '1.98.1',
+    purl: 'pkg:generic/rust-std@1.98.1',
+  })
+  assert.throws(() => rustStdComponent('[toolchain]\n'), /no channel/)
 })

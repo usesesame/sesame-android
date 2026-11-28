@@ -10,13 +10,11 @@ apk="$(readlink -f "$1")"
 work_dir="$(mktemp -d)"
 trap 'rm -rf "$work_dir"' EXIT
 
-unzip -q "$apk" 'lib/*/libsesame_mobile.so' -d "$work_dir"
+unzip -q "$apk" 'lib/*/libsesame_mobile.so' -d "$work_dir" || true
 
 status=0
-checked=0
 for lib in "$work_dir"/lib/*/libsesame_mobile.so; do
   [ -e "$lib" ] || continue
-  checked=$((checked + 1))
   found="$(LC_ALL=C grep -a -o -E '(/home/|/Users/|/root/|/tmp/|[A-Za-z]:\\Users\\)[[:print:]]{0,60}' "$lib" | sort -u | head -n 5 || true)"
   if [ -n "$found" ]; then
     echo "FAIL ${lib#"$work_dir"/} holds build machine paths:"
@@ -27,9 +25,11 @@ for lib in "$work_dir"/lib/*/libsesame_mobile.so; do
   fi
 done
 
-if [ "$checked" -eq 0 ]; then
-  echo "FAIL no libsesame_mobile.so found in $apk"
-  exit 1
-fi
+for abi in arm64-v8a x86_64; do
+  if [ ! -e "$work_dir/lib/$abi/libsesame_mobile.so" ]; then
+    echo "FAIL $apk has no lib/$abi/libsesame_mobile.so"
+    status=1
+  fi
+done
 
 exit "$status"

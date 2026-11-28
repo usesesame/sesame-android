@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { test } from 'node:test'
 
-import { cargoProblems, cargoTotals, junitProblems, junitTotals } from './check-test-results.mjs'
+import { cargoProblems, cargoTotals, junitProblems, junitTotals, nodeProblems, nodeTotals } from './check-test-results.mjs'
 
 const script = path.join(import.meta.dirname, 'check-test-results.mjs')
 const okLine = (passed, ignored = 0) =>
@@ -83,4 +83,26 @@ test('the command refuses a missing folder, no arguments and unknown flags', () 
   assert.equal(run([]).status, 2)
   assert.equal(run(['--other', 'x']).status, 2)
   assert.equal(run(['--cargo']).status, 2)
+})
+
+const nodeSummary = ({ pass = 3, fail = 0, skipped = 0, todo = 0, cancelled = 0 } = {}, mark = 'ℹ') =>
+  [`${mark} tests ${pass + fail + skipped + todo}`, `${mark} suites 0`, `${mark} pass ${pass}`, `${mark} fail ${fail}`, `${mark} cancelled ${cancelled}`, `${mark} skipped ${skipped}`, `${mark} todo ${todo}`].join('\n')
+
+test('a clean node test log in spec or tap form has no problems', () => {
+  assert.deepEqual(nodeProblems(nodeTotals(nodeSummary())), [])
+  assert.deepEqual(nodeProblems(nodeTotals(nodeSummary({}, '#'))), [])
+})
+
+test('a skipped, todo, failed or empty node run is a problem', () => {
+  assert.match(nodeProblems(nodeTotals(nodeSummary({ skipped: 1 }))).join(), /skipped 1 tests/)
+  assert.match(nodeProblems(nodeTotals(nodeSummary({ todo: 2 }))).join(), /2 as todo/)
+  assert.match(nodeProblems(nodeTotals(nodeSummary({ fail: 1 }))).join(), /1 failed/)
+  assert.match(nodeProblems(nodeTotals('no summary here')).join(), /no summary/)
+  assert.match(nodeProblems(nodeTotals(nodeSummary({ pass: 0 }))).join(), /no passing tests/)
+})
+
+test('the command fails a node log with a skip', () => {
+  const root = folder({ 'clean.log': nodeSummary(), 'skipped.log': nodeSummary({ skipped: 1 }) })
+  assert.equal(run(['--node', path.join(root, 'clean.log')]).status, 0)
+  assert.equal(run(['--node', path.join(root, 'skipped.log')]).status, 1)
 })

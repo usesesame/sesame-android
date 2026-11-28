@@ -31,7 +31,10 @@ jobs:
           node-version: 24
 
       - name: Test the release scripts
-        run: node --test scripts/
+        run: node --test --test-reporter=spec scripts/ 2>&1 | tee "$RUNNER_TEMP/node-test.log"
+
+      - name: Fail on any failed, skipped or todo script test
+        run: node scripts/check-test-results.mjs --node "$RUNNER_TEMP/node-test.log"
 
   rust:
     runs-on: ubuntu-24.04
@@ -64,6 +67,43 @@ jobs:
 
       - name: Fail on any failed, ignored or filtered test
         run: node scripts/check-test-results.mjs --cargo "$RUNNER_TEMP/cargo-test.log"
+
+  sync-e2e:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          repository: usesesame/sesame-server
+          ref: 6edf66c0e5f38dbbf8954d6c5b41279af323fa52
+          path: sesame-server
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: sesame-server/go.mod
+          cache: false
+
+      - name: Build the Sync test server from server v0.6.0
+        working-directory: sesame-server
+        run: go build -trimpath -o "$RUNNER_TEMP/synctestserver" ./cmd/synctestserver
+
+      - name: Install the pinned toolchains
+        run: scripts/ci-setup.sh
+
+      - name: Run the Android Sync client against the test server
+        run: scripts/run-sync-e2e.sh "$RUNNER_TEMP/synctestserver" "$RUNNER_TEMP/sync-e2e.log"
+
+      - name: Fail on any failed, ignored or filtered test
+        run: node scripts/check-test-results.mjs --cargo "$RUNNER_TEMP/sync-e2e.log"
 
   android:
     runs-on: ubuntu-24.04

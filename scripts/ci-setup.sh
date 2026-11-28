@@ -23,7 +23,7 @@ if [ "$published" != "$actual" ]; then
   exit 1
 fi
 
-yes | sdkmanager --licenses > /dev/null
+sdkmanager --licenses < <(yes) > /dev/null
 sdkmanager --install \
   "platform-tools" \
   "platforms;android-36" \

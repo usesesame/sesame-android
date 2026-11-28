@@ -61,6 +61,26 @@ export function junitProblems(totals) {
   return problems
 }
 
+export function nodeTotals(log) {
+  const totals = { summaries: 0, tests: 0, pass: 0, fail: 0, cancelled: 0, skipped: 0, todo: 0 }
+  for (const line of log.split('\n')) {
+    const match = line.trim().match(/^(?:ℹ|#) (tests|pass|fail|cancelled|skipped|todo) (\d+)$/)
+    if (!match) continue
+    if (match[1] === 'tests') totals.summaries += 1
+    totals[match[1]] += Number(match[2])
+  }
+  return totals
+}
+
+export function nodeProblems(totals) {
+  const problems = []
+  if (totals.summaries === 0) problems.push('The node test log has no summary.')
+  if (totals.pass === 0) problems.push('node ran no passing tests.')
+  if (totals.fail > 0 || totals.cancelled > 0) problems.push(`node reported ${totals.fail} failed and ${totals.cancelled} cancelled tests.`)
+  if (totals.skipped > 0 || totals.todo > 0) problems.push(`node skipped ${totals.skipped} tests and left ${totals.todo} as todo.`)
+  return problems
+}
+
 function reportFiles(directory) {
   if (!statSync(directory, { throwIfNoEntry: false })?.isDirectory()) {
     throw new Error(`${directory} is not a folder.`)
@@ -73,15 +93,17 @@ function reportFiles(directory) {
 function main(argv) {
   const cargoLogs = []
   const junitDirectories = []
+  const nodeLogs = []
   for (let index = 0; index < argv.length; index += 2) {
     const [flag, value] = [argv[index], argv[index + 1]]
     if (value === undefined) throw new Error(`${flag} needs a value.`)
     if (flag === '--cargo') cargoLogs.push(value)
     else if (flag === '--junit') junitDirectories.push(value)
+    else if (flag === '--node') nodeLogs.push(value)
     else throw new Error(`Unknown argument ${flag}.`)
   }
-  if (cargoLogs.length === 0 && junitDirectories.length === 0) {
-    throw new Error('usage: check-test-results.mjs [--cargo <log>]... [--junit <folder>]...')
+  if (cargoLogs.length === 0 && junitDirectories.length === 0 && nodeLogs.length === 0) {
+    throw new Error('usage: check-test-results.mjs [--cargo <log>]... [--junit <folder>]... [--node <log>]...')
   }
   const problems = []
   for (const log of cargoLogs) {
@@ -93,6 +115,11 @@ function main(argv) {
     const totals = junitTotals(reportFiles(directory).map((file) => readFileSync(file, 'utf8')))
     console.log(`${directory}: ${totals.tests} tests, ${totals.failures} failures, ${totals.errors} errors, ${totals.skipped} skipped in ${totals.files} reports`)
     problems.push(...junitProblems(totals).map((problem) => `${directory}: ${problem}`))
+  }
+  for (const log of nodeLogs) {
+    const totals = nodeTotals(readFileSync(log, 'utf8'))
+    console.log(`${log}: ${totals.pass} passed, ${totals.fail} failed, ${totals.skipped} skipped, ${totals.todo} todo`)
+    problems.push(...nodeProblems(totals).map((problem) => `${log}: ${problem}`))
   }
   for (const problem of problems) console.error(problem)
   return problems.length === 0 ? 0 : 1

@@ -4,16 +4,21 @@ import { readFileSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
-const ANDROID_TARGET = 'aarch64-linux-android'
+const ANDROID_TARGETS = ['aarch64-linux-android', 'x86_64-linux-android']
+
+const MODULE_LINE = /^([^\s:]+):([^\s:]+)(?::(\{strictly [^}\s]+\}|[^\s{}]+))?(?: -> ([^\s]+))?(?: \(([*cn])\))?$/
 
 export function gradleRuntimeModules(dependencyReport) {
   const modules = new Map()
   for (const line of dependencyReport.split('\n')) {
-    const match = line.match(/[+\\]--- ([^\s:]+):([^\s:]+)(?::([^\s]+))?(?: -> ([^\s]+))?(?: \(([*cn])\))?\s*$/)
-    if (!match) continue
+    const entry = line.match(/[+\\]--- (.*)$/)?.[1]?.trim()
+    if (entry === undefined || entry.startsWith('project ')) continue
+    if (/\bFAILED\b/.test(entry)) throw new Error(`Gradle could not resolve ${entry}.`)
+    const match = entry.match(MODULE_LINE)
+    if (!match) throw new Error(`The dependency report has a line this script cannot read: ${entry}`)
     const [, group, name, requested, resolved, marker] = match
     if (marker === 'c' || marker === 'n') continue
-    const version = resolved ?? requested
+    const version = resolved ?? requested?.replace(/^\{strictly (.*)\}$/, '$1')
     if (!version) throw new Error(`The dependency report names ${group}:${name} without a version.`)
     modules.set(`${group}:${name}:${version}`, { group, name, version })
   }
@@ -78,6 +83,12 @@ export function shippedCrates(treeOutput) {
   return crates
 }
 
+export function rustStdComponent(toolchain) {
+  const channel = toolchain.match(/^channel = "([^"]+)"$/m)?.[1]
+  if (!channel) throw new Error('rust-toolchain.toml has no channel.')
+  return { type: 'library', name: 'rust-std', version: channel, purl: `pkg:generic/rust-std@${channel}` }
+}
+
 export function bom({ version, commit, timestamp, components }) {
   const sorted = [...components].sort((left, right) => left.purl.localeCompare(right.purl))
   const body = {
@@ -114,14 +125,17 @@ function main(argv) {
   const root = path.resolve(import.meta.dirname, '..')
   const read = (file) => readFileSync(path.join(root, file), 'utf8')
   const git = (...args) => execFileSync('git', args, { cwd: root, encoding: 'utf8' }).trim()
-  const tree = execFileSync(
-    'cargo',
-    ['tree', '--locked', '-p', 'sesame-mobile', '-e', 'normal', '--target', ANDROID_TARGET, '--prefix', 'none'],
-    { cwd: path.join(root, 'rust'), encoding: 'utf8' },
-  )
+  const tree = ANDROID_TARGETS.map((target) =>
+    execFileSync(
+      'cargo',
+      ['tree', '--locked', '-p', 'sesame-mobile', '-e', 'normal,no-proc-macro', '--target', target, '--prefix', 'none'],
+      { cwd: path.join(root, 'rust'), encoding: 'utf8' },
+    ),
+  ).join('\n')
   const components = [
     ...gradleComponents(gradleRuntimeModules(readFileSync(dependencyReportPath, 'utf8')), verifiedArtifactHashes(read('gradle/verification-metadata.xml'))),
     ...cargoComponents(read('rust/Cargo.lock'), shippedCrates(tree)),
+    rustStdComponent(read('rust-toolchain.toml')),
   ]
   const commit = git('rev-parse', 'HEAD')
   const timestamp = new Date(Number(git('show', '-s', '--format=%ct', 'HEAD')) * 1000).toISOString()
