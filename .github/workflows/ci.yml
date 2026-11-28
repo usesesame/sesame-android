@@ -1,0 +1,112 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_call:
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  scripts:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+
+      - name: Test the release scripts
+        run: node --test scripts/
+
+  rust:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+
+      - name: Install the pinned toolchains
+        run: scripts/ci-setup.sh
+
+      - name: Check formatting and lints
+        run: |
+          . scripts/env.sh
+          cd rust
+          cargo fmt --check
+          cargo clippy --locked --all-targets -- -D warnings
+          cargo clippy --locked --all-targets --features e2e -- -D warnings
+
+      - name: Run the Rust tests
+        run: |
+          . scripts/env.sh
+          cd rust
+          cargo test --locked 2>&1 | tee "$RUNNER_TEMP/cargo-test.log"
+
+      - name: Fail on any failed, ignored or filtered test
+        run: node scripts/check-test-results.mjs --cargo "$RUNNER_TEMP/cargo-test.log"
+
+  android:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+
+      - name: Install the pinned toolchains
+        run: scripts/ci-setup.sh
+
+      - name: Build, lint and run the JVM tests from an empty Gradle cache
+        run: |
+          . scripts/env.sh
+          test ! -e "$GRADLE_USER_HOME/caches"
+          ./gradlew --no-daemon --dependency-verification strict clean assembleDebug assembleRelease bundleRelease :filltarget:assembleDebug lintDebug testDebugUnitTest :app:assembleDebugAndroidTest
+
+      - name: Fail on any failed or skipped JVM test
+        run: node scripts/check-test-results.mjs --junit app/build/test-results/testDebugUnitTest
+
+      - name: Check 16 KiB alignment
+        run: |
+          scripts/check-16k.sh app/build/outputs/apk/debug/app-debug.apk
+          scripts/check-16k.sh app/build/outputs/apk/release/app-release-unsigned.apk
+
+      - name: Check that the native library holds no build machine paths
+        run: scripts/check-native-paths.sh app/build/outputs/apk/release/app-release-unsigned.apk
+
+      - name: Build the isolated test build
+        run: |
+          . scripts/env.sh
+          ./gradlew --no-daemon --dependency-verification strict -PsesameIsolatedTest=true :app:assembleDebug :app:assembleDebugAndroidTest :filltarget:assembleDebug
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: failure()
+        with:
+          name: android-reports
+          path: |
+            app/build/reports/
+            app/build/test-results/
+          retention-days: 7
