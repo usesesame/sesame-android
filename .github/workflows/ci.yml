@@ -137,6 +137,9 @@ jobs:
       - name: Check that the native library holds no build machine paths
         run: scripts/check-native-paths.sh app/build/outputs/apk/release/app-release-unsigned.apk
 
+      - name: Test the release signing script with fictional keys
+        run: scripts/sign-release.test.sh app/build/outputs/apk/release/app-release-unsigned.apk app/build/outputs/bundle/release/app-release.aab
+
       - name: Build the isolated test build
         run: |
           . scripts/env.sh
