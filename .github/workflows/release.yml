@@ -83,7 +83,7 @@ jobs:
           echo "apk=$(sha256sum "sesame-android-$VERSION-unsigned.apk" | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
           echo "aab=$(sha256sum "sesame-android-$VERSION-unsigned.aab" | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
           echo "sbom=$(sha256sum "sesame-android-$VERSION.cdx.json" | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
-          echo "java=$(java -version 2>&1 | head -n 1)" >> "$GITHUB_OUTPUT"
+          echo "java=$(java -XshowSettings:properties -version 2>&1 | grep -E '^ +java\.(vendor|vendor\.version|runtime\.version|vm\.version) = ' | tr -s ' ' | paste -sd ';')" >> "$GITHUB_OUTPUT"
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -116,7 +116,8 @@ jobs:
           EXPECTED_JAVA: ${{ needs.build.outputs.java }}
         run: |
           . elsewhere/sesame-android/scripts/env.sh
-          actual="$(java -version 2>&1 | head -n 1)"
+          actual="$(java -XshowSettings:properties -version 2>&1 | grep -E '^ +java\.(vendor|vendor\.version|runtime\.version|vm\.version) = ' | tr -s ' ' | paste -sd ';')"
+          test -n "$actual"
           if [ "$actual" != "$EXPECTED_JAVA" ]; then
             echo "The rebuild runs $actual, but the build ran $EXPECTED_JAVA." >&2
             exit 1
@@ -212,7 +213,12 @@ jobs:
           cp "sesame-android-$VERSION-unsigned.aab" "sesame-android-$VERSION.aab"
           jarsigner -keystore "$keystore" -storepass:env KEYSTORE_PASSWORD -keypass:env KEY_PASSWORD \
             "sesame-android-$VERSION.aab" "$KEY_ALIAS" > /dev/null
-          jarsigner -verify "sesame-android-$VERSION.aab" | grep -q '^jar verified\.$'
+          jarsigner -verify "sesame-android-$VERSION.aab" > "$RUNNER_TEMP/aab-verify.txt"
+          grep -q '^jar verified\.$' "$RUNNER_TEMP/aab-verify.txt"
+          if grep -q -i 'unsigned entries' "$RUNNER_TEMP/aab-verify.txt"; then
+            echo "The bundle has entries the signature does not cover." >&2
+            exit 1
+          fi
           keytool -printcert -jarfile "sesame-android-$VERSION.aab" | sed -n 's/^[[:space:]]*SHA256: //p' | tr -d ':' | tr 'A-F' 'a-f' > "$RUNNER_TEMP/aab-certs.txt"
           if [ "$(wc -l < "$RUNNER_TEMP/aab-certs.txt")" -ne 1 ] || [ "$(cat "$RUNNER_TEMP/aab-certs.txt")" != "$EXPECTED_CERT_SHA256" ]; then
             echo "The bundle is not signed by the pinned certificate alone." >&2

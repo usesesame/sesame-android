@@ -94,7 +94,7 @@ jobs:
 
       - name: Build the Sync test server from server v0.6.0
         working-directory: sesame-server
-        run: go build -trimpath -o "$RUNNER_TEMP/synctestserver" ./cmd/synctestserver
+        run: go build -tags synctestserver -trimpath -o "$RUNNER_TEMP/synctestserver" ./cmd/synctestserver
 
       - name: Install the pinned toolchains
         run: scripts/ci-setup.sh
