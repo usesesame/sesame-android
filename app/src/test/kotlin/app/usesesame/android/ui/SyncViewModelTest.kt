@@ -16,8 +16,10 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
+import uniffi.sesame_mobile.SyncConflictBackup
 import uniffi.sesame_mobile.SyncConflictChoice
 import uniffi.sesame_mobile.SyncConnectionStatus
+import uniffi.sesame_mobile.SyncFailure
 import uniffi.sesame_mobile.SyncLocalStatus
 import uniffi.sesame_mobile.SyncOutcome
 
@@ -298,6 +300,122 @@ class SyncViewModelTest {
         assertTrue(password.all { it == 0.toByte() })
     }
 
+    private fun interruptedKit() = uniffi.sesame_mobile.SyncTakeKeyResult(
+        recoveryKit = "HJKLM-NPQRS-TUVWX-YZ234-56789",
+        vaultEpoch = 4UL,
+    )
+
+    @Test
+    fun aKitLeftBehindByAnInterruptedChangeIsShownWhenSyncIsOpened() {
+        unlock()
+        joinedLocal()
+        gateway.pendingKit = interruptedKit()
+
+        open()
+
+        val kit = model.stage as SyncStage.ShowKit
+        assertEquals(SyncKitKind.Pending, kit.kind)
+        assertEquals("HJKLM-NPQRS-TUVWX-YZ234-56789", String(kit.kit, Charsets.UTF_8))
+        assertEquals(0, gateway.acknowledgeCalls)
+    }
+
+    @Test
+    fun lockingWhileTheKitIsShownBringsTheKitBackAfterTheNextUnlock() {
+        unlock()
+        joinedLocal()
+        gateway.pendingKit = interruptedKit()
+        open()
+        val shown = model.stage as SyncStage.ShowKit
+
+        sessions.lock()
+        settle()
+
+        assertTrue(model.stage is SyncStage.Loading)
+        assertTrue(shown.kit.all { it == 0.toByte() })
+        assertEquals(0, gateway.acknowledgeCalls)
+        assertEquals("HJKLM-NPQRS-TUVWX-YZ234-56789", gateway.pendingKit?.recoveryKit)
+
+        unlock()
+        open()
+
+        val again = model.stage as SyncStage.ShowKit
+        assertEquals("HJKLM-NPQRS-TUVWX-YZ234-56789", String(again.kit, Charsets.UTF_8))
+    }
+
+    @Test
+    fun theKitIsAcknowledgedOnlyWhenThePersonContinues() {
+        unlock()
+        joinedLocal()
+        gateway.pendingKit = interruptedKit()
+        open()
+        val shown = model.stage as SyncStage.ShowKit
+        assertEquals(0, gateway.acknowledgeCalls)
+
+        model.continueAfterKit()
+        settle()
+
+        assertEquals(1, gateway.acknowledgeCalls)
+        assertTrue(shown.kit.all { it == 0.toByte() })
+        val joined = model.stage as SyncStage.Joined
+        assertEquals(SyncCopy.NEW_KEY_NOTICE, joined.notice)
+    }
+
+    @Test
+    fun aKitThatCouldNotBeAcknowledgedStaysOnScreenAndCanBeTriedAgain() {
+        unlock()
+        joinedLocal()
+        gateway.pendingKit = interruptedKit()
+        open()
+        gateway.acknowledgeFailure = uniffi.sesame_mobile.SyncFailure.StorageFailed()
+
+        model.continueAfterKit()
+        settle()
+
+        val kept = model.stage as SyncStage.ShowKit
+        assertEquals(SyncCopy.KIT_NOT_CONFIRMED, kept.error)
+        assertEquals("HJKLM-NPQRS-TUVWX-YZ234-56789", String(kept.kit, Charsets.UTF_8))
+
+        gateway.acknowledgeFailure = null
+        model.continueAfterKit()
+        settle()
+
+        assertEquals(2, gateway.acknowledgeCalls)
+        assertTrue(model.stage is SyncStage.Joined)
+    }
+
+    @Test
+    fun theNewKeyKitIsAcknowledgedBeforeTheJoinedScreenReturns() {
+        openedJoined()
+        gateway.runStatus = status(SyncOutcome.NEEDS_NEW_KEY)
+        model.syncNow()
+        settle()
+        model.takeNewKey("fictional-otter-meadow-42".toByteArray())
+        settle()
+        assertEquals(0, gateway.acknowledgeCalls)
+        gateway.pendingKit = interruptedKit()
+
+        model.continueAfterKit()
+        settle()
+
+        assertEquals(1, gateway.acknowledgeCalls)
+        assertNull(gateway.pendingKit)
+    }
+
+    @Test
+    fun aResetRefusedForAnUnseenKitShowsTheKitInsteadOfAPasswordForm() {
+        openedJoined()
+        gateway.pendingKit = interruptedKit()
+        model.requestUnlink()
+        gateway.failure = uniffi.sesame_mobile.SyncFailure.KeyChangeUnfinished()
+
+        model.unlink()
+        settle()
+
+        val kit = model.stage as SyncStage.ShowKit
+        assertEquals(SyncKitKind.Pending, kit.kind)
+        assertEquals("HJKLM-NPQRS-TUVWX-YZ234-56789", String(kit.kit, Charsets.UTF_8))
+    }
+
     @Test
     fun aWrongKeyPasswordStaysOnThePasswordForm() {
         openedJoined()
@@ -312,6 +430,21 @@ class SyncViewModelTest {
     }
 
     @Test
+    fun aNewKeyRefusedForAnUnseenKitShowsTheKitInsteadOfThePasswordForm() {
+        openedJoined()
+        gateway.runStatus = status(SyncOutcome.NEEDS_NEW_KEY)
+        model.syncNow()
+        settle()
+        gateway.pendingKit = interruptedKit()
+        gateway.takeKeyFailure = uniffi.sesame_mobile.SyncFailure.KeyChangeUnfinished()
+        model.takeNewKey("fictional-otter-meadow-42".toByteArray())
+        settle()
+        val kit = model.stage as SyncStage.ShowKit
+        assertEquals(SyncKitKind.Pending, kit.kind)
+        assertEquals("HJKLM-NPQRS-TUVWX-YZ234-56789", String(kit.kit, Charsets.UTF_8))
+    }
+
+    @Test
     fun eachProblemOutcomeShowsTheMatchingScreen() {
         val expected = mapOf(
             SyncOutcome.IDENTITY_LOST to SyncProblemKind.IdentityLost,
@@ -320,6 +453,11 @@ class SyncViewModelTest {
             SyncOutcome.OFFLINE to SyncProblemKind.Offline,
             SyncOutcome.SERVER_REFUSED to SyncProblemKind.ServerRefused,
             SyncOutcome.FORK_ALARM to SyncProblemKind.Fork,
+            SyncOutcome.TRY_LATER to SyncProblemKind.TryLater,
+            SyncOutcome.TOO_LARGE to SyncProblemKind.TooLarge,
+            SyncOutcome.LINK_ENDED to SyncProblemKind.LinkEnded,
+            SyncOutcome.OTHER_VAULT to SyncProblemKind.OtherVault,
+            SyncOutcome.OTHER_KEY to SyncProblemKind.OtherKey,
         )
         expected.forEach { (outcome, kind) ->
             setUp()
@@ -328,6 +466,35 @@ class SyncViewModelTest {
             model.syncNow()
             settle()
             assertEquals(outcome.name, kind, (model.stage as SyncStage.Problem).kind)
+            model.release()
+        }
+    }
+
+    @Test
+    fun aBusyServerSaysWhenSesameChecksAgain() {
+        openedJoined()
+        gateway.runStatus = status(SyncOutcome.TRY_LATER, retryAfterSecs = 42UL)
+        model.syncNow()
+        settle()
+        val stage = model.stage as SyncStage.Problem
+        assertEquals(SyncProblemKind.TryLater, stage.kind)
+        assertEquals("Sesame will check again in 42 seconds.", stage.detail)
+    }
+
+    @Test
+    fun theNewSyncFailuresShowTheirOwnScreens() {
+        val expected = mapOf(
+            SyncFailure.TryLater() to SyncProblemKind.TryLater,
+            SyncFailure.TooLarge() to SyncProblemKind.TooLarge,
+            SyncFailure.LinkEnded() to SyncProblemKind.LinkEnded,
+        )
+        expected.forEach { (failure, kind) ->
+            setUp()
+            openedJoined()
+            gateway.failure = failure
+            model.syncNow()
+            settle()
+            assertEquals(failure.toString(), kind, (model.stage as SyncStage.Problem).kind)
             model.release()
         }
     }
@@ -347,6 +514,51 @@ class SyncViewModelTest {
         assertEquals("this-device.sesame", gateway.lastRestoredName)
         val joined = model.stage as SyncStage.Joined
         assertEquals(SyncCopy.RESTORED, joined.notice)
+    }
+
+    @Test
+    fun aPhoneWithItemsIsToldTheJoinReplacesThemAndWhereTheCopyGoes() {
+        unlock()
+        linkedNotJoinedLocal()
+        open()
+        val stage = model.stage as SyncStage.LinkedNotJoined
+        assertEquals(4, stage.overview.phoneItemCount)
+        assertEquals(SyncCopy.joinWarning(4), stage.replaceWarning)
+        assertTrue(stage.replaceWarning!!.contains("4 items"))
+    }
+
+    @Test
+    fun aPhoneWithAnEmptyVaultIsNotWarnedBeforeJoining() {
+        unlock()
+        val session = engine.sessions.last()
+        session.backupStatusValue = session.backupStatusValue.copy(itemCount = 0)
+        linkedNotJoinedLocal()
+        open()
+        val stage = model.stage as SyncStage.LinkedNotJoined
+        assertEquals(0, stage.overview.phoneItemCount)
+        assertNull(stage.replaceWarning)
+    }
+
+    @Test
+    fun aPhoneWhoseItemsCannotBeCountedIsStillWarned() {
+        linkedNotJoinedLocal()
+        open()
+        val stage = model.stage as SyncStage.LinkedNotJoined
+        assertNull(stage.overview.phoneItemCount)
+        assertEquals(SyncCopy.JOIN_REPLACES_UNKNOWN, stage.replaceWarning)
+    }
+
+    @Test
+    fun aCopyThisVaultKeyCannotOpenIsListedButNotOfferedForRestore() {
+        val unopenable = SyncConflictBackup("old.sesame", "this-device", 4UL, 0UL, "1793870000", false)
+        gateway.backups = gateway.backups + unopenable
+        openedJoined()
+        model.openBackups()
+        settle()
+        val backups = model.stage as SyncStage.Backups
+        assertEquals(2, backups.backups?.size)
+        model.requestRestore(unopenable)
+        assertNull((model.stage as SyncStage.Backups).confirming)
     }
 
     @Test
@@ -386,6 +598,50 @@ class SyncViewModelTest {
         settle()
         assertTrue(model.stage is SyncStage.NotLinked)
         assertEquals(1, gateway.unlinkCalls)
+    }
+
+    @Test
+    fun resettingSyncWithAnUnshownKitLeadsToFinishingTheKeyChange() {
+        openedJoined()
+        model.requestUnlink()
+        gateway.failure = uniffi.sesame_mobile.SyncFailure.KeyChangeUnfinished()
+        model.unlink()
+        settle()
+        val stage = model.stage as SyncStage.NeedsNewKey
+        assertTrue(stage.unfinished)
+        assertEquals(1, gateway.unlinkCalls)
+
+        gateway.failure = null
+        val password = "fictional-otter-meadow-42".toByteArray()
+        model.takeNewKey(password)
+        settle()
+        val kit = model.stage as SyncStage.ShowKit
+        assertEquals("HJKLM-NPQRS-TUVWX-YZ234-56789", String(kit.kit, Charsets.UTF_8))
+    }
+
+    @Test
+    fun leavingSyncWithAnUnshownKitLeadsToFinishingTheKeyChange() {
+        openedJoined()
+        model.requestLeave()
+        gateway.leaveFailure = uniffi.sesame_mobile.SyncFailure.KeyChangeUnfinished()
+        model.leave("fictional-otter-meadow-42".toByteArray())
+        settle()
+        val stage = model.stage as SyncStage.NeedsNewKey
+        assertTrue(stage.unfinished)
+        assertEquals(1, gateway.leaveCalls)
+    }
+
+    @Test
+    fun anUnfinishedKeyChangeIsOfferedAgainWhenSyncIsOpenedLater() {
+        openedJoined()
+        model.requestUnlink()
+        gateway.failure = uniffi.sesame_mobile.SyncFailure.KeyChangeUnfinished()
+        model.unlink()
+        settle()
+        model.leave()
+        gateway.failure = null
+        open()
+        assertTrue(model.stage is SyncStage.NeedsNewKey)
     }
 
     @Test

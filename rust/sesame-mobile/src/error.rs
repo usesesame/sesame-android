@@ -63,6 +63,10 @@ pub enum MobileError {
     ImportTooLarge,
     ImportParseFailed,
     ImportStale,
+    VaultNewerFormat,
+    UpgradeNotSaved,
+    VaultDamaged,
+    VaultUnreadable,
     Validation {
         reason: ValidationReason,
         key: String,
@@ -127,6 +131,14 @@ impl fmt::Display for MobileError {
             Self::ImportTooLarge => "This import file is too large for Sesame to process safely.",
             Self::ImportParseFailed => "Sesame could not read that export file.",
             Self::ImportStale => "That import is no longer pending. Choose the export file again.",
+            Self::VaultNewerFormat => "This vault needs a newer version of Sesame.",
+            Self::VaultDamaged => {
+                "Sesame could not open the vault file because it is damaged or in a form Sesame cannot use."
+            }
+            Self::VaultUnreadable => "Sesame could not read the vault file.",
+            Self::UpgradeNotSaved => {
+                "Sesame could not keep a copy of this vault before upgrading it, so the vault was not changed."
+            }
             Self::Validation { .. } => "The item did not pass validation.",
         })
     }

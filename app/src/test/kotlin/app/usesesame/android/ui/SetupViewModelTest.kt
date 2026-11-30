@@ -100,6 +100,58 @@ class SetupViewModelTest {
     }
 
     @Test
+    fun anEmptyPasswordAsksForALongerOneBeforeAnythingIsCreated() {
+        val model = model()
+        model.start()
+        model.name.setTextAndPlaceCursorAtEnd("Fictional phone vault")
+        model.create(ByteArray(0), ByteArray(0))
+        assertEquals(SetupProblem.Policy(PolicyRule.TooShort), model.problem)
+        assertFalse(model.busy)
+        scheduler.settle()
+        assertTrue(engine.creations.isEmpty())
+        assertEquals(SetupStep.Create, model.step)
+    }
+
+    @Test
+    fun anEmptyPasswordWithATypedConfirmationAsksForALongerOneAndWipesTheConfirmation() {
+        val model = model()
+        model.start()
+        val confirmation = bytes()
+        model.create(ByteArray(0), confirmation)
+        assertEquals(SetupProblem.Policy(PolicyRule.TooShort), model.problem)
+        assertArrayEquals(ByteArray(confirmation.size), confirmation)
+        scheduler.settle()
+        assertTrue(engine.creations.isEmpty())
+    }
+
+    @Test
+    fun anEmptyPasswordForSyncAsksForALongerOneBeforeAnythingIsCreated() {
+        val model = model()
+        model.startForSync()
+        model.create(ByteArray(0), ByteArray(0))
+        assertEquals(SetupProblem.Policy(PolicyRule.TooShort), model.problem)
+        scheduler.settle()
+        assertTrue(engine.creations.isEmpty())
+    }
+
+    @Test
+    fun aPasswordTheCoreCannotReadIsCalledTooLongInBothFlows() {
+        for (forSync in listOf(false, true)) {
+            engine.createFailure = VaultException(VaultErrorKind.InvalidInput)
+            val model = model()
+            if (forSync) model.startForSync() else model.start()
+            val secret = bytes("a".repeat(4097))
+            model.create(secret, bytes("a".repeat(4097)))
+            scheduler.settle()
+            assertEquals(SetupProblem.PasswordTooLong, model.problem)
+            assertEquals(Copy.SETUP_PASSWORD_TOO_LONG, Copy.setupProblem(model.problem!!))
+            assertEquals(SetupStep.Create, model.step)
+            assertArrayEquals(ByteArray(secret.size), secret)
+            model.release()
+        }
+    }
+
+    @Test
     fun creatingRunsOffTheCallingThreadAndPassesTheTrimmedNameAndPath() {
         val model = model()
         model.start()
@@ -159,7 +211,7 @@ class SetupViewModelTest {
         engine.createFailure = VaultException(VaultErrorKind.InvalidInput)
         model.create(bytes(), bytes())
         scheduler.settle()
-        assertEquals(SetupProblem.NameInvalid, model.problem)
+        assertEquals(SetupProblem.PasswordTooLong, model.problem)
         engine.createFailure = VaultException(VaultErrorKind.StorageFailed, IOException())
         model.create(bytes(), bytes())
         scheduler.settle()

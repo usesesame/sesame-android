@@ -39,6 +39,7 @@ class FakeVaultEngine : VaultEngine {
     var healthReport = HealthReport(0, 0, emptyList(), emptyList())
     var strength = PasswordStrength(0, emptyList())
     var policy = PolicyResult(true, null)
+    var policyFailure: VaultException? = null
     val strengthCalls = mutableListOf<ByteArray>()
     val policyCalls = mutableListOf<ByteArray>()
 
@@ -119,6 +120,7 @@ class FakeVaultEngine : VaultEngine {
 
     override fun checkMasterPassword(password: ByteArray): PolicyResult {
         policyCalls.add(password)
+        policyFailure?.let { throw it }
         return policy
     }
 }
@@ -165,7 +167,11 @@ class FakeSession(
     var vaultIdValue: String? = "fictional-vault-id"
     var deleteLocalVaultFailure: VaultException? = null
     var deleteLocalVaultCalls = 0
+    var removalSyncOutcome = RemovalSyncOutcome.NotInSync
+    var vaultRemoval = VaultRemoval.Removed
     var deletedLocally = false
+    var duringDelete: (() -> Unit)? = null
+    var failAfterDeleting: VaultException? = null
     var locked = false
     var closed = false
     var lockCalls = 0
@@ -262,16 +268,19 @@ class FakeSession(
 
     override fun vaultId() = vaultIdValue
 
-    override fun deleteLocalVault(masterPassword: ByteArray) {
+    override fun deleteLocalVault(masterPassword: ByteArray): RemovalResult {
         check(!locked && !closed)
         deleteLocalVaultCalls += 1
         try {
             if (!masterPassword.contentEquals(this.masterPassword)) {
                 throw VaultException(VaultErrorKind.PasswordIncorrect)
             }
+            duringDelete?.invoke()
             deleteLocalVaultFailure?.let { throw it }
-            deletedLocally = true
-            locked = true
+            if (vaultRemoval != VaultRemoval.SyncNotWiped) locked = true
+            deletedLocally = vaultRemoval == VaultRemoval.Removed || vaultRemoval == VaultRemoval.LeftoverFiles
+            failAfterDeleting?.let { throw it }
+            return RemovalResult(removalSyncOutcome, vaultRemoval)
         } finally {
             masterPassword.fill(0)
         }
@@ -303,6 +312,14 @@ class FakeSession(
     override fun logins(): List<LoginSummary> {
         check(!locked && !closed)
         return logins
+    }
+
+    val loginsForTargets = mutableListOf<FillTarget>()
+
+    override fun loginsFor(target: FillTarget): List<LoginSummary> {
+        check(!locked && !closed)
+        loginsForTargets.add(target)
+        return if (target.webOrigin == null) logins else logins.filter { "https://${it.site}" == target.webOrigin }
     }
 
     override fun items(kind: ItemKind?): List<ItemSummary> {

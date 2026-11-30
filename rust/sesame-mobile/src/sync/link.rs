@@ -1,5 +1,3 @@
-use std::sync::Arc;
-
 use sesame_core::types::{
     DesktopLinkResponse, DesktopServiceStatusResponse, ServiceConnectionFile,
 };
@@ -19,6 +17,7 @@ use crate::sync::files::{
     bind_token, read_connection, remove_connection, write_connection, StoredConnection, Target,
 };
 use crate::sync::http::{Call, CallProblem};
+use crate::sync::protector::{require_key, KeyUse};
 use crate::sync::{
     Inner, SyncConnectionStatus, SyncFailure, SyncInspection, SyncLinkStatus,
     SERVICE_RESPONSE_LIMIT,
@@ -49,7 +48,7 @@ pub(crate) fn validate_device_name(raw: &str) -> Result<String, SyncFailure> {
 
 fn fetch_capabilities<F>(inner: &Inner, base_url: &str, verify: F) -> Result<Document, SyncFailure>
 where
-    F: FnOnce(&[u8], chrono::DateTime<chrono::Utc>) -> Result<Document, CapabilityError>,
+    F: FnOnce(&[u8], time::OffsetDateTime) -> Result<Document, CapabilityError>,
 {
     let url = format!("{base_url}/v1/capabilities");
     let body = crate::sync::http::send_raw(
@@ -61,7 +60,7 @@ where
         MAX_CAPABILITY_BYTES as i64,
     )
     .map_err(|error| capability_problem(inner, error))?;
-    verify(&body, chrono::Utc::now()).map_err(|error| match error {
+    verify(&body, time::OffsetDateTime::now_utc()).map_err(|error| match error {
         CapabilityError::Untrusted => SyncFailure::ServerRefused,
         CapabilityError::ClockDifference => SyncFailure::ServerRefused,
         CapabilityError::Unavailable(_) => SyncFailure::Incompatible,
@@ -70,7 +69,8 @@ where
 
 fn capability_problem(inner: &Inner, problem: CallProblem) -> SyncFailure {
     match problem {
-        CallProblem::Offline | CallProblem::RateLimited(_) => SyncFailure::Offline,
+        CallProblem::Offline => SyncFailure::Offline,
+        CallProblem::TryLater(_) => SyncFailure::TryLater,
         CallProblem::TooLarge | CallProblem::Rejected | CallProblem::NotFound => {
             SyncFailure::Incompatible
         }
@@ -89,7 +89,8 @@ fn fetch_instance(inner: &Inner, address: &ServerAddress) -> Result<InstanceInfo
         MAX_INSTANCE_BYTES as i64,
     )
     .map_err(|problem| match problem {
-        CallProblem::Offline | CallProblem::RateLimited(_) => SyncFailure::Offline,
+        CallProblem::Offline => SyncFailure::Offline,
+        CallProblem::TryLater(_) => SyncFailure::TryLater,
         _ => SyncFailure::Incompatible,
     })?;
     parse_instance(&body, &inner.app_version, sesame_sync::ANDROID_PLATFORM).map_err(|failure| {
@@ -171,8 +172,18 @@ fn store_link(
     let device_name = file.device_name.clone();
     let result = write_connection(inner, file, token_bytes.clone());
     token_bytes.zeroize();
+    if result.is_err() {
+        let _ = crate::sync::http::send_token(
+            &inner.transport,
+            "DELETE",
+            format!("{server_address}/v1/desktop/connection"),
+            &linked.access_token,
+            None,
+            SERVICE_RESPONSE_LIMIT,
+        );
+    }
     linked.access_token.zeroize();
-    result?;
+    result.map_err(|_| SyncFailure::LinkNotSaved)?;
     Ok(SyncLinkStatus {
         device_name,
         server_address,
@@ -189,8 +200,10 @@ fn store_link(
 
 fn expiry_seconds(value: Option<&str>) -> Option<u64> {
     value
-        .and_then(|text| chrono::DateTime::parse_from_rfc3339(text).ok())
-        .and_then(|moment| u64::try_from(moment.timestamp()).ok())
+        .and_then(|text| {
+            time::OffsetDateTime::parse(text, &time::format_description::well_known::Rfc3339).ok()
+        })
+        .and_then(|moment| u64::try_from(moment.unix_timestamp()).ok())
 }
 
 fn parse_link_response(body: &[u8]) -> Result<DesktopLinkResponse, SyncFailure> {
@@ -234,7 +247,8 @@ fn link_request(
 
 fn link_problem(inner: &Inner, problem: CallProblem) -> SyncFailure {
     match problem {
-        CallProblem::Offline | CallProblem::RateLimited(_) => SyncFailure::Offline,
+        CallProblem::Offline => SyncFailure::Offline,
+        CallProblem::TryLater(_) => SyncFailure::TryLater,
         CallProblem::TooLarge | CallProblem::Rejected | CallProblem::NotFound => {
             SyncFailure::ServerRefused
         }
@@ -252,6 +266,8 @@ pub(crate) fn link_official(
     let document = official_document(inner)?;
     require_linking_enabled(&document, &inner.app_version, sesame_sync::ANDROID_PLATFORM)
         .map_err(|_| SyncFailure::Incompatible)?;
+    inner.retirement.reopen_when_idle(&inner.coordinator);
+    require_key(&inner.dir, &inner.protector, KeyUse::Write)?;
     let linked = link_request(inner, inner.official_address.as_str(), &code, &name)?;
     let token = linked.access_token.as_bytes().to_vec();
     let result = store_link(
@@ -322,9 +338,10 @@ pub(crate) fn link_custom_server(
     if info.fingerprint != confirmed {
         return Err(SyncFailure::ServerRefused);
     }
-    let mut linked = link_request(inner, parsed.address.as_str(), &code, &name)?;
+    inner.retirement.reopen_when_idle(&inner.coordinator);
+    require_key(&inner.dir, &inner.protector, KeyUse::Write)?;
+    let linked = link_request(inner, parsed.address.as_str(), &code, &name)?;
     let bound = bind_token(&parsed.address, &linked.access_token);
-    linked.access_token.zeroize();
     let pin = info.pin();
     let result = store_link(
         inner,
@@ -361,7 +378,7 @@ pub(crate) fn connect(inner: &Inner) -> Result<Call, SyncFailure> {
                 token,
                 inner.official_key.clone(),
                 true,
-                Arc::clone(&inner.transport),
+                inner.run_transport(),
             ))
         }
         Target::Custom { address, pin } => {
@@ -373,7 +390,7 @@ pub(crate) fn connect(inner: &Inner) -> Result<Call, SyncFailure> {
                 token,
                 pin.capability_public_key,
                 false,
-                Arc::clone(&inner.transport),
+                inner.run_transport(),
             ))
         }
     }
@@ -381,7 +398,8 @@ pub(crate) fn connect(inner: &Inner) -> Result<Call, SyncFailure> {
 
 fn expired(expires_at: Option<u64>) -> bool {
     expires_at.is_some_and(|expires_at| {
-        u64::try_from(chrono::Utc::now().timestamp()).is_ok_and(|now| expires_at <= now)
+        u64::try_from(time::OffsetDateTime::now_utc().unix_timestamp())
+            .is_ok_and(|now| expires_at <= now)
     })
 }
 
@@ -469,7 +487,7 @@ pub(crate) fn refresh_connection_status(
     let heartbeat_status = match heartbeat {
         Ok((status, _)) => status,
         Err(CallProblem::Offline) => return Ok(status_from(&stored, true, "offline", false)),
-        Err(CallProblem::RateLimited(_)) => {
+        Err(CallProblem::TryLater(_)) => {
             return Ok(status_from(&stored, true, "rateLimited", false))
         }
         Err(_) => return Ok(status_from(&stored, true, "needsAttention", false)),
@@ -566,28 +584,36 @@ pub(crate) fn refresh_connection_status(
     })
 }
 
-pub(crate) fn unlink(inner: &Inner) -> Result<bool, SyncFailure> {
-    let stored = read_connection(inner)?;
-    let revoked = match stored {
-        Some(stored) => {
-            let pinned = match &stored.target {
-                Target::Official { .. } => true,
-                Target::Custom { address, pin } => pinned_document(inner, address, pin).is_ok(),
-            };
-            let base_url = stored.target.base_url().to_string();
-            pinned
-                && crate::sync::http::send_token(
-                    &inner.transport,
-                    "DELETE",
-                    format!("{base_url}/v1/desktop/connection"),
-                    &stored.token,
-                    None,
-                    SERVICE_RESPONSE_LIMIT,
-                )
-                .is_ok()
-        }
-        None => true,
+fn revoke_stored(inner: &Inner, stored: Option<StoredConnection>) -> bool {
+    let Some(stored) = stored else {
+        return true;
     };
+    let pinned = match &stored.target {
+        Target::Official { .. } => true,
+        Target::Custom { address, pin } => pinned_document(inner, address, pin).is_ok(),
+    };
+    let base_url = stored.target.base_url().to_string();
+    pinned
+        && crate::sync::http::send_token(
+            &inner.transport,
+            "DELETE",
+            format!("{base_url}/v1/desktop/connection"),
+            &stored.token,
+            None,
+            SERVICE_RESPONSE_LIMIT,
+        )
+        .is_ok()
+}
+
+pub(crate) fn revoke_connection(inner: &Inner) -> bool {
+    match read_connection(inner) {
+        Ok(stored) => revoke_stored(inner, stored),
+        Err(_) => false,
+    }
+}
+
+pub(crate) fn unlink(inner: &Inner) -> Result<bool, SyncFailure> {
+    let revoked = revoke_stored(inner, read_connection(inner)?);
     remove_connection(inner)?;
     crate::sync::files::remove_state(&inner.dir)?;
     crate::sync::files::remove_identity(&inner.dir)?;

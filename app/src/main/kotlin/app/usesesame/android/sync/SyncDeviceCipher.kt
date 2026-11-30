@@ -7,5 +7,7 @@ interface SyncDeviceCipher {
 
     fun ensureAvailable()
 
+    fun createKey()
+
     fun deleteKey(): Boolean
 }

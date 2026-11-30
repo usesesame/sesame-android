@@ -22,7 +22,7 @@ object AssistStructureReader {
         val budget = Budget()
         return try {
             (0 until structure.windowNodeCount).mapNotNull { index ->
-                convert(structure.getWindowNodeAt(index).rootViewNode, 1, budget)
+                convert(structure.getWindowNodeAt(index).rootViewNode, 1, budget, WebDocument.NONE)
             }
         } catch (_: LimitExceeded) {
             null
@@ -33,12 +33,14 @@ object AssistStructureReader {
         node: AssistStructure.ViewNode,
         depth: Int,
         budget: Budget,
+        inherited: WebDocument,
     ): FormNode<AutofillId>? {
         if (depth > FormLimits.MAX_DEPTH) throw LimitExceeded()
         budget.nodes += 1
         if (budget.nodes > FormLimits.MAX_NODES) throw LimitExceeded()
+        val document = inherited.child(node.webScheme, node.webDomain)
         val children = (0 until node.childCount).mapNotNull { index ->
-            convert(node.getChildAt(index), depth + 1, budget)
+            convert(node.getChildAt(index), depth + 1, budget, document)
         }
         if (node.visibility != View.VISIBLE) return null
         val html = node.htmlInfo
@@ -61,8 +63,11 @@ object AssistStructureReader {
             hints = hints,
             inputType = node.inputType,
             htmlInputType = htmlType,
+            hasHtmlInfo = html != null,
             isFocused = node.isFocused,
             children = children,
+            webScheme = document.scheme,
+            webDomain = document.domain,
         )
     }
 }

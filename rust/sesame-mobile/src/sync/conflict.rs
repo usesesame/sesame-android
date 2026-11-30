@@ -1,5 +1,7 @@
+use std::path::{Path, PathBuf};
+
 use sesame_core::types::VaultPayload;
-use sesame_core::unix_timestamp;
+use sesame_core::{unix_timestamp, UnlockedVault};
 use sesame_sync::conflict_backup::{
     backup_dir, list, prune_counting, read_verified, write_verified, Side,
 };
@@ -12,7 +14,8 @@ use crate::sync::link::connect;
 use crate::sync::protector::load_identity;
 use crate::sync::transfer::{
     decrypt_remote_payload, fetch_remote, load_state, mobile_error, refresh, require_active,
-    run_failure, save_state, session_failure, upload, Remote, RunError,
+    require_joined_vault, run_failure, save_state, session_failure, upload, JoinedVault, Remote,
+    RunError,
 };
 use crate::sync::{
     Inner, SyncConflictBackup, SyncConflictChoice, SyncConflictDetails, SyncConflictResolution,
@@ -38,7 +41,7 @@ fn file_name_of(path: &std::path::Path) -> String {
         .unwrap_or_default()
 }
 
-pub(crate) fn write_backups(
+fn write_backups(
     inner: &Inner,
     session: &VaultSession,
     state: &SyncState,
@@ -50,12 +53,16 @@ pub(crate) fn write_backups(
     let remote_revision = i64::try_from(remote.header.revision).unwrap_or(i64::MAX);
     session
         .with_core(|core| {
+            crate::sync::files::require_writable(inner).map_err(|_| MobileError::StorageFailed)?;
             let vault = core.vault_ref()?;
             let local = vault.open_payload().map_err(|_| MobileError::Internal)?;
             let local_bytes = serde_json::to_vec(&*local).map_err(|_| MobileError::Internal)?;
             let local_digest = payload_digest(&local_bytes);
             let local_entries = local.entries.len() as u64;
-            let (remote_bytes, remote_payload) = decrypt_remote_payload(vault, remote)?;
+            let (remote_bytes, remote_payload) = match decrypt_remote_payload(vault, remote) {
+                Ok(opened) => opened,
+                Err(refusal) => return Ok(Err(refusal)),
+            };
             let remote_entries = remote_payload.entries.len() as u64;
             let local_path = write_verified(
                 &directory,
@@ -76,21 +83,21 @@ pub(crate) fn write_backups(
             )
             .map_err(|_| MobileError::StorageFailed)?;
             let pruned = prune_counting(&directory, &[local_path.clone(), remote_path.clone()]);
-            Ok(WrittenBackups {
+            Ok(Ok(WrittenBackups {
                 local_digest,
                 local_entries,
                 remote_entries,
                 remote_payload,
                 recovery_copies: vec![file_name_of(&local_path), file_name_of(&remote_path)],
                 removed_old_copies: u32::try_from(pruned.removed).unwrap_or(u32::MAX),
-            })
+            }))
         })
         .map_err(|error| match error {
             MobileError::StorageFailed => RunError::Storage(
                 "Sesame could not write a recovery copy, so nothing was changed.".to_string(),
             ),
             other => mobile_error(other),
-        })
+        })?
 }
 
 fn load_joined_state(inner: &Inner) -> Result<SyncState, SyncFailure> {
@@ -128,7 +135,10 @@ pub(crate) fn conflict_details(
         .with_core(|core| {
             let vault = core.vault_ref()?;
             let local = vault.open_payload().map_err(|_| MobileError::Internal)?;
-            let (_, remote_payload) = decrypt_remote_payload(vault, &remote)?;
+            let (_, remote_payload) = match decrypt_remote_payload(vault, &remote) {
+                Ok(opened) => opened,
+                Err(refusal) => return Ok(Err(refusal)),
+            };
             let label = refreshed
                 .update
                 .list
@@ -147,7 +157,7 @@ pub(crate) fn conflict_details(
                         .flatten()
                 })
                 .unwrap_or_else(|| OTHER_LABEL.to_string());
-            Ok(SyncConflictDetails {
+            Ok(Ok(SyncConflictDetails {
                 this_device: SyncConflictSide {
                     device_label: LOCAL_LABEL.to_string(),
                     revision: state.head_revision(),
@@ -160,9 +170,10 @@ pub(crate) fn conflict_details(
                     changed_at: remote.accepted_at.clone(),
                     entry_count: remote_payload.entries.len() as u64,
                 },
-            })
+            }))
         })
-        .map_err(session_failure)
+        .map_err(session_failure)?
+        .map_err(run_failure)
 }
 
 pub(crate) fn resolve_conflict(
@@ -178,7 +189,9 @@ pub(crate) fn resolve_conflict(
     let mut state = load_joined_state(inner)?;
     let client = connect(inner)?;
     let refreshed = refresh(&client, &state).map_err(run_failure)?;
-    require_active(&refreshed, &state.device_id).map_err(run_failure)?;
+    require_active(inner, &refreshed, &state).map_err(run_failure)?;
+    let joined = JoinedVault::load(inner, &state);
+    require_joined_vault(session, &joined).map_err(run_failure)?;
     let remote = fetch_remote(&client, &refreshed).map_err(run_failure)?;
     let expected_epoch = session_epoch(session)?;
     let written = write_backups(inner, session, &state, &remote).map_err(run_failure)?;
@@ -217,6 +230,7 @@ pub(crate) fn resolve_conflict(
         SyncConflictChoice::OtherDevice => {
             let digest = crate::sync::transfer::apply_remote(
                 session,
+                &joined,
                 expected_epoch,
                 written.remote_payload,
             )
@@ -237,6 +251,116 @@ pub(crate) fn resolve_conflict(
     }
 }
 
+const SIDES: [(Side, &str); 2] = [
+    (Side::ThisDevice, "this-device"),
+    (Side::OtherDevice, "other-device"),
+];
+
+struct CopyName {
+    side: Side,
+    slug: &'static str,
+    stamp: String,
+    revision: i64,
+}
+
+fn parse_copy_name(name: &str) -> Option<CopyName> {
+    let stem = name.strip_suffix(".sesame")?;
+    SIDES.iter().find_map(|(side, slug)| {
+        let (stamp, rest) = stem.split_once(&format!("-{slug}-"))?;
+        let revision = rest.split('-').next()?.parse().ok()?;
+        Some(CopyName {
+            side: *side,
+            slug,
+            stamp: stamp.to_string(),
+            revision,
+        })
+    })
+}
+
+fn copy_files(directory: &Path) -> Vec<PathBuf> {
+    let Ok(entries) = std::fs::read_dir(directory) else {
+        return Vec::new();
+    };
+    entries
+        .flatten()
+        .filter(|entry| entry.file_type().is_ok_and(|kind| kind.is_file()))
+        .map(|entry| entry.path())
+        .filter(|path| path.extension().and_then(|value| value.to_str()) == Some("sesame"))
+        .collect()
+}
+
+fn unopenable(name: String) -> SyncConflictBackup {
+    let parsed = parse_copy_name(&name);
+    SyncConflictBackup {
+        side: parsed
+            .as_ref()
+            .map(|copy| copy.slug.to_string())
+            .unwrap_or_default(),
+        revision: parsed
+            .as_ref()
+            .and_then(|copy| u64::try_from(copy.revision).ok())
+            .unwrap_or(0),
+        entry_count: 0,
+        created_at: parsed.map(|copy| copy.stamp).unwrap_or_default(),
+        readable: false,
+        name,
+    }
+}
+
+fn listing_with_key(directory: &Path, key: &[u8; 32]) -> Vec<SyncConflictBackup> {
+    let mut found: Vec<SyncConflictBackup> = list(directory, key)
+        .into_iter()
+        .map(|entry| SyncConflictBackup {
+            name: entry.file_name,
+            side: entry.side,
+            revision: u64::try_from(entry.revision).unwrap_or(0),
+            entry_count: entry.entry_count as u64,
+            created_at: entry.created_at,
+            readable: true,
+        })
+        .collect();
+    for path in copy_files(directory) {
+        let name = file_name_of(&path);
+        if !found.iter().any(|listed| listed.name == name) {
+            found.push(unopenable(name));
+        }
+    }
+    found.sort_by(|left, right| {
+        right
+            .created_at
+            .cmp(&left.created_at)
+            .then_with(|| left.name.cmp(&right.name))
+    });
+    found
+}
+
+pub(crate) fn reseal_backups(directory: &Path, vault: &UnlockedVault, old_key: &[u8; 32]) -> bool {
+    let mut complete = true;
+    for path in copy_files(directory) {
+        let Some(name) = parse_copy_name(&file_name_of(&path)) else {
+            continue;
+        };
+        let Ok(recovered) = read_verified(&path, old_key) else {
+            continue;
+        };
+        let resealed = write_verified(
+            directory,
+            vault,
+            name.side,
+            recovered.revision,
+            recovered.payload.bytes(),
+            &name.stamp,
+        );
+        match resealed {
+            Ok(_) => {
+                let _ = std::fs::remove_file(&path);
+            }
+            Err(_) => complete = false,
+        }
+    }
+    complete
+}
+
 pub(crate) fn list_backups(
     inner: &Inner,
     session: &VaultSession,
@@ -246,19 +370,10 @@ pub(crate) fn list_backups(
     session
         .with_core(|core| {
             let vault = core.vault_ref()?;
-            let listing = vault
-                .expose_vault_key(|key| Ok(list(&directory, key)))
-                .map_err(|_| MobileError::Internal)?;
-            Ok(listing
-                .into_iter()
-                .map(|entry| SyncConflictBackup {
-                    name: entry.file_name,
-                    side: entry.side,
-                    revision: u64::try_from(entry.revision).unwrap_or(0),
-                    entry_count: entry.entry_count as u64,
-                    created_at: entry.created_at,
-                })
-                .collect())
+            crate::sync::reseal::finish(inner, vault);
+            vault
+                .expose_vault_key(|key| Ok(listing_with_key(&directory, key)))
+                .map_err(|_| MobileError::Internal)
         })
         .map_err(session_failure)
 }

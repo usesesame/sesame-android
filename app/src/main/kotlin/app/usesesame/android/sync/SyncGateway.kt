@@ -63,6 +63,10 @@ interface SyncGateway {
 
     fun takeNewKey(session: VaultSessionHandle, masterPassword: ByteArray): SyncTakeKeyResult
 
+    fun pendingRecoveryKit(session: VaultSessionHandle): SyncTakeKeyResult?
+
+    fun acknowledgeRecoveryKit(session: VaultSessionHandle)
+
     fun leave(session: VaultSessionHandle, masterPassword: ByteArray): Boolean
 }
 
@@ -121,6 +125,12 @@ class RustSyncGateway(private val createService: () -> SyncService) : SyncGatewa
         masterPassword: ByteArray,
     ): SyncTakeKeyResult = service.syncTakeNewKey(session.rustSession(), masterPassword)
 
+    override fun pendingRecoveryKit(session: VaultSessionHandle): SyncTakeKeyResult? =
+        service.syncPendingRecoveryKit(session.rustSession())
+
+    override fun acknowledgeRecoveryKit(session: VaultSessionHandle) =
+        service.syncAcknowledgeRecoveryKit(session.rustSession())
+
     override fun leave(session: VaultSessionHandle, masterPassword: ByteArray): Boolean =
         service.leave(session.rustSession(), masterPassword)
 }
@@ -176,6 +186,14 @@ class UniFfiSyncDeviceProtector(private val protector: DeviceProtector) : SyncDe
     override fun ensureAvailable() {
         try {
             protector.ensureAvailable()
+        } catch (error: SyncProtectionException) {
+            throw error.toUniFfi()
+        }
+    }
+
+    override fun createKey() {
+        try {
+            protector.createKey()
         } catch (error: SyncProtectionException) {
             throw error.toUniFfi()
         }

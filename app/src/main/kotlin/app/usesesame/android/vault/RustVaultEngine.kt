@@ -2,6 +2,8 @@ package app.usesesame.android.vault
 
 import uniffi.sesame_mobile.InternalException
 import uniffi.sesame_mobile.MobileException
+import uniffi.sesame_mobile.SyncLeaveResult
+import uniffi.sesame_mobile.SyncService
 import uniffi.sesame_mobile.VaultSession
 import uniffi.sesame_mobile.DraftField as RustDraftField
 import uniffi.sesame_mobile.DraftSecret as RustDraftSecret
@@ -24,7 +26,9 @@ import uniffi.sesame_mobile.importPcVault as rustImportPcVault
 import uniffi.sesame_mobile.importVault as rustImportVault
 import uniffi.sesame_mobile.passwordStrength as rustPasswordStrength
 
-class RustVaultEngine : VaultEngine {
+class RustVaultEngine(
+    private val syncService: () -> SyncService? = { null },
+) : VaultEngine {
     override fun importVault(
         source: ByteArray,
         masterPassword: ByteArray,
@@ -50,16 +54,28 @@ class RustVaultEngine : VaultEngine {
         masterPassword: ByteArray,
     ): NewVault = guarded {
         val created = rustCreateVault(destination, vaultName, masterPassword)
-        NewVault(RustSession(created.session), created.recoveryKit)
+        NewVault(RustSession(created.session, syncService), created.recoveryKit)
     }
 
     override fun unlock(path: String, masterPassword: ByteArray): VaultSessionHandle = guarded {
-        RustSession(VaultSession.unlock(path, masterPassword))
+        val sync = syncService()
+        val session = if (sync == null) {
+            VaultSession.unlock(path, masterPassword)
+        } else {
+            VaultSession.unlockWithSync(path, masterPassword, sync)
+        }
+        RustSession(session, syncService)
     }
 
     override fun unlockRecovery(path: String, recoveryKit: ByteArray): VaultSessionHandle = guarded {
         try {
-            RustSession(VaultSession.unlockRecovery(path, recoveryKit))
+            val sync = syncService()
+            val session = if (sync == null) {
+                VaultSession.unlockRecovery(path, recoveryKit)
+            } else {
+                VaultSession.unlockRecoveryWithSync(path, recoveryKit, sync)
+            }
+            RustSession(session, syncService)
         } finally {
             recoveryKit.fill(0)
         }
@@ -76,7 +92,10 @@ class RustVaultEngine : VaultEngine {
     }
 }
 
-private class RustSession(private val session: VaultSession) :
+private class RustSession(
+    private val session: VaultSession,
+    private val syncService: () -> SyncService?,
+) :
     VaultSessionHandle,
     ImportOps by RustImportOps(session),
     BackupOps by RustBackupOps(session),
@@ -90,9 +109,22 @@ private class RustSession(private val session: VaultSession) :
 
     override fun vaultId(): String? = guarded { session.vaultId() }
 
-    override fun deleteLocalVault(masterPassword: ByteArray) = guarded {
+    override fun deleteLocalVault(masterPassword: ByteArray): RemovalResult = guarded {
         try {
-            session.deleteLocalVault(masterPassword)
+            val outcome = session.deleteLocalVault(masterPassword, syncService())
+            RemovalResult(
+                when (outcome.sync) {
+                    SyncLeaveResult.NOT_IN_SYNC -> RemovalSyncOutcome.NotInSync
+                    SyncLeaveResult.LEFT -> RemovalSyncOutcome.Left
+                    SyncLeaveResult.NOT_REACHED -> RemovalSyncOutcome.NotReached
+                },
+                when (outcome.vault) {
+                    uniffi.sesame_mobile.VaultRemoval.REMOVED -> VaultRemoval.Removed
+                    uniffi.sesame_mobile.VaultRemoval.KEPT -> VaultRemoval.Kept
+                    uniffi.sesame_mobile.VaultRemoval.LEFTOVER_FILES -> VaultRemoval.LeftoverFiles
+                    uniffi.sesame_mobile.VaultRemoval.SYNC_NOT_WIPED -> VaultRemoval.SyncNotWiped
+                },
+            )
         } finally {
             masterPassword.fill(0)
         }
@@ -106,6 +138,10 @@ private class RustSession(private val session: VaultSession) :
 
     override fun logins(): List<LoginSummary> = guarded {
         session.logins().map { LoginSummary(it.id, it.title, it.username, it.site) }
+    }
+
+    override fun loginsFor(target: FillTarget): List<LoginSummary> = guarded {
+        session.loginsFor(target.toRust()).map { LoginSummary(it.id, it.title, it.username, it.site) }
     }
 
     override fun items(kind: ItemKind?): List<ItemSummary> = guarded {
@@ -245,7 +281,7 @@ private class RustSession(private val session: VaultSession) :
     override fun close() = session.close()
 }
 
-private fun FillTarget.toRust() = RustFillTarget(packageName, signingCertSha256)
+private fun FillTarget.toRust() = RustFillTarget(packageName, signingCertSha256, webOrigin)
 
 private fun ItemKind.toRust(): RustItemKind = when (this) {
     ItemKind.Login -> RustItemKind.LOGIN
@@ -419,5 +455,9 @@ private fun MobileException.toKind(): VaultErrorKind = when (this) {
     is MobileException.SyncStale -> VaultErrorKind.Internal
     is MobileException.PcVaultMismatch -> VaultErrorKind.PcVaultMismatch
     is MobileException.SafetyCopyNotFound -> VaultErrorKind.SafetyCopyNotFound
+    is MobileException.VaultNewerFormat -> VaultErrorKind.VaultNewerFormat
+    is MobileException.UpgradeNotSaved -> VaultErrorKind.UpgradeNotSaved
+    is MobileException.VaultDamaged -> VaultErrorKind.VaultDamaged
+    is MobileException.VaultUnreadable -> VaultErrorKind.VaultUnreadable
     is MobileException.Validation -> VaultErrorKind.Validation
 }

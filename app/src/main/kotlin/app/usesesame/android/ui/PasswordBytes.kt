@@ -1,5 +1,8 @@
 package app.usesesame.android.ui
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import java.nio.ByteBuffer
 import java.nio.CharBuffer
 
@@ -46,14 +49,22 @@ class PasswordInput(internal val initialText: CharSequence = "") {
     private var attached: PasswordText? = null
     private var parked: ByteArray? = null
     internal var afterWipe: (() -> Unit)? = null
+    private var filled by mutableStateOf(false)
 
-    val isEmpty: Boolean get() = (attached?.length ?: 0) == 0 && (parked?.isEmpty() ?: true)
+    val isEmpty: Boolean get() = !filled
+
+    internal fun contentChanged() {
+        filled = (attached?.length ?: 0) > 0 || (parked?.isNotEmpty() ?: false)
+    }
 
     internal fun attach(text: PasswordText) {
         attached = text
-        val held = parked ?: return
-        parked = null
-        place(text, held)
+        val held = parked
+        if (held != null) {
+            parked = null
+            place(text, held)
+        }
+        contentChanged()
     }
 
     fun refill(bytes: ByteArray) {
@@ -64,6 +75,7 @@ class PasswordInput(internal val initialText: CharSequence = "") {
         } else {
             place(current, bytes)
         }
+        contentChanged()
     }
 
     private fun place(text: PasswordText, bytes: ByteArray) {
@@ -77,6 +89,7 @@ class PasswordInput(internal val initialText: CharSequence = "") {
         text.wipe()
         afterWipe?.invoke()
         if (attached === text) attached = null
+        contentChanged()
     }
 
     fun park() {
@@ -85,6 +98,7 @@ class PasswordInput(internal val initialText: CharSequence = "") {
         parked?.fill(0)
         parked = encodePassword(current)
         current.wipe()
+        contentChanged()
     }
 
     internal fun <T> inspect(block: (CharSequence) -> T): T? = attached?.let(block)
@@ -99,12 +113,14 @@ class PasswordInput(internal val initialText: CharSequence = "") {
         val held = parked
         if (held != null) {
             parked = null
+            contentChanged()
             return held
         }
         val current = attached ?: return ByteArray(0)
         val bytes = encodePassword(current)
         current.wipe()
         afterWipe?.invoke()
+        contentChanged()
         return bytes
     }
 
@@ -113,6 +129,7 @@ class PasswordInput(internal val initialText: CharSequence = "") {
         parked = null
         attached?.wipe()
         afterWipe?.invoke()
+        contentChanged()
     }
 
     fun fill(text: CharSequence): Boolean {
@@ -123,6 +140,7 @@ class PasswordInput(internal val initialText: CharSequence = "") {
         } else {
             current.replaceWith(text)
         }
+        contentChanged()
         return true
     }
 }

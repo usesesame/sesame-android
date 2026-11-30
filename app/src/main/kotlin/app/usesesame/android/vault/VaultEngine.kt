@@ -3,6 +3,7 @@ package app.usesesame.android.vault
 data class FillTarget(
     val packageName: String,
     val signingCertSha256: List<String>,
+    val webOrigin: String? = null,
 )
 
 data class LoginSummary(
@@ -202,6 +203,10 @@ enum class VaultErrorKind {
     BackupCaseMismatch,
     PcVaultMismatch,
     SafetyCopyNotFound,
+    VaultNewerFormat,
+    UpgradeNotSaved,
+    VaultDamaged,
+    VaultUnreadable,
 }
 
 class VaultException(
@@ -212,17 +217,24 @@ class VaultException(
     val rule: PolicyRule? = null,
 ) : Exception(kind.name, cause)
 
+enum class RemovalSyncOutcome { NotInSync, Left, NotReached }
+
+enum class VaultRemoval { Removed, Kept, LeftoverFiles, SyncNotWiped }
+
+data class RemovalResult(val sync: RemovalSyncOutcome, val vault: VaultRemoval)
+
 data class RecoveryReplacementStatus(val pending: Boolean, val secondsRemaining: ULong, val ready: Boolean)
 
 interface VaultSessionHandle : AutoCloseable, ImportOps, BackupOps, AttachmentOps {
     fun isLocked(): Boolean
     fun vaultName(): String
     fun vaultId(): String?
-    fun deleteLocalVault(masterPassword: ByteArray)
+    fun deleteLocalVault(masterPassword: ByteArray): RemovalResult
     fun setupComplete(): Boolean
     fun resumeRecoverySetup(): ByteArray
     fun completeRecoverySetup(kit: ByteArray)
     fun logins(): List<LoginSummary>
+    fun loginsFor(target: FillTarget): List<LoginSummary>
     fun items(kind: ItemKind?): List<ItemSummary>
     fun home(): VaultHome
     fun search(query: String, kind: ItemKind?, limit: Int): List<ItemSummary>

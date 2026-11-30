@@ -4,11 +4,11 @@ import android.content.ClipData
 import android.content.ClipDescription
 import android.content.ClipboardManager
 import android.content.Context
-import android.os.Build
 import android.os.PersistableBundle
 
 private const val CLIP_LABEL = "Sesame"
 private const val TOKEN_KEY = "app.usesesame.android.clip_token"
+const val SENSITIVE_EXTRA_KEY = "android.content.extra.IS_SENSITIVE"
 
 class AndroidClipboardPort(context: Context) : ClipboardPort {
     private val manager = context.getSystemService(ClipboardManager::class.java)
@@ -17,17 +17,21 @@ class AndroidClipboardPort(context: Context) : ClipboardPort {
         val description = ClipDescription(CLIP_LABEL, arrayOf(ClipDescription.MIMETYPE_TEXT_PLAIN))
         description.extras = PersistableBundle().apply {
             putString(TOKEN_KEY, token)
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                putBoolean(ClipDescription.EXTRA_IS_SENSITIVE, true)
-            }
+            putBoolean(SENSITIVE_EXTRA_KEY, true)
         }
         manager.setPrimaryClip(ClipData(description, ClipData.Item(text)))
     }
 
-    override fun holds(token: String): Boolean =
-        manager.primaryClipDescription?.extras?.getString(TOKEN_KEY) == token
+    override fun read(): ClipReading {
+        val description = manager.primaryClipDescription ?: return ClipReading.Unreadable
+        return ClipReading.Readable(description.extras?.getString(TOKEN_KEY))
+    }
 
     override fun clear() {
         manager.clearPrimaryClip()
+    }
+
+    override fun watch(onChange: () -> Unit) {
+        manager.addPrimaryClipChangedListener { onChange() }
     }
 }

@@ -119,6 +119,7 @@ fun SearchField(
         },
         modifier = modifier
             .fillMaxWidth()
+            .outsideAutofill()
             .semantics { contentDescription = label }
             .onFocusChanged { focused = it.isFocused },
     )

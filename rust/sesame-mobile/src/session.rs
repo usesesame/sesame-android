@@ -3,11 +3,11 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
-use sesame_core::loader::{Credential, VaultLoader};
+use sesame_core::loader::{Credential, LoadFailure, VaultLoader};
 use sesame_core::pending_import::PendingImport;
 use sesame_core::record_store::OpenedPayload;
-use sesame_core::storage::commit_payload_change;
-use sesame_core::types::{Folder, TaggedItem, VaultPayload};
+use sesame_core::storage::{commit_payload_change, persist_session};
+use sesame_core::types::{Folder, MatchRule, TaggedItem, VaultEntry, VaultPayload};
 use sesame_core::{fill_secret, UnlockedVault};
 use zeroize::Zeroizing;
 
@@ -16,6 +16,7 @@ use crate::codes::{self, CodeSummary, CurrentCode};
 use crate::detail::{self, ItemDetail};
 use crate::error::{commit_error, MobileError};
 use crate::health::{self, HealthReport};
+use crate::origin::{login_match, NormalizedOrigin, MAX_MATCHING_LOGINS};
 use crate::password::password_text;
 use crate::presence::{verify_master_password, Presence};
 use crate::rotation::{self, ChangedMasterPassword, Refusal};
@@ -59,12 +60,34 @@ pub(crate) struct SessionCore {
     presence: Presence,
     pub(crate) pending_restore: Option<PendingRestore>,
     pub(crate) pending_import: Option<PendingImport>,
+    pub(crate) sync: Option<Arc<crate::sync::Inner>>,
 }
 
 fn new_ticket() -> Result<String, MobileError> {
     let mut bytes = [0_u8; TICKET_BYTES];
     fill_secret(&mut bytes).map_err(|_| MobileError::Internal)?;
     Ok(bytes.iter().map(|byte| format!("{byte:02x}")).collect())
+}
+
+fn login_fillable_for(entry: &VaultEntry, origin: Option<&NormalizedOrigin>) -> bool {
+    match origin {
+        Some(origin) => login_match(entry, origin).is_some(),
+        None => entry.match_rule != MatchRule::Never,
+    }
+}
+
+fn login_allowed_for(
+    vault: &UnlockedVault,
+    item_id: &str,
+    origin: Option<&NormalizedOrigin>,
+) -> bool {
+    vault
+        .open_item(item_id)
+        .ok()
+        .is_some_and(|item| match &*item {
+            TaggedItem::Login(entry) => login_fillable_for(entry, origin),
+            _ => false,
+        })
 }
 
 fn login_revision(vault: &UnlockedVault, item_id: &str) -> Option<u32> {
@@ -75,18 +98,98 @@ fn login_revision(vault: &UnlockedVault, item_id: &str) -> Option<u32> {
     }
 }
 
+#[cfg(any(test, feature = "fixtures"))]
 pub(crate) fn open_vault(
     path: &Path,
     master_password: &[u8],
 ) -> Result<UnlockedVault, MobileError> {
     let secret = password_text(master_password)?;
-    let bytes = VaultLoader::read_bytes(path).map_err(|_| MobileError::UnlockFailed)?;
-    let opened = VaultLoader::load(&bytes, Credential::MasterPassword(secret))
-        .map_err(|_| MobileError::UnlockFailed)?;
+    unlock_file(
+        path,
+        Credential::MasterPassword(secret),
+        MobileError::UnlockFailed,
+        None,
+    )
+}
+
+fn unlock_refusal(failure: LoadFailure, refused: MobileError) -> MobileError {
+    match failure {
+        LoadFailure::NewerFormat { .. } => MobileError::VaultNewerFormat,
+        LoadFailure::InvalidStructure
+        | LoadFailure::Authentication
+        | LoadFailure::RecoveryRequired { .. }
+        | LoadFailure::UnsupportedFormat { .. }
+        | LoadFailure::UnsafeKdf
+        | LoadFailure::SizeLimit => MobileError::VaultDamaged,
+        LoadFailure::LocalIo => MobileError::VaultUnreadable,
+        LoadFailure::WrongPassword | LoadFailure::WrongRecoveryKit | LoadFailure::WrongSecret => {
+            refused
+        }
+    }
+}
+
+#[cfg(test)]
+thread_local! {
+    pub(crate) static INDEXING_FAILS: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+fn index_vault(
+    path: PathBuf,
+    opened: &sesame_core::api::OpenedVault,
+) -> Result<UnlockedVault, MobileError> {
+    #[cfg(test)]
+    let built = if INDEXING_FAILS.with(std::cell::Cell::get) {
+        Err("The test made indexing fail.".to_string())
+    } else {
+        UnlockedVault::from_opened(path, opened)
+    };
+    #[cfg(not(test))]
+    let built = UnlockedVault::from_opened(path, opened);
+    built.map_err(|_| MobileError::VaultDamaged)
+}
+
+fn save_format_upgrade(vault: &mut UnlockedVault) -> Result<(), MobileError> {
+    let before = vault
+        .open_payload()
+        .map_err(|_| MobileError::UnlockFailed)?
+        .revision;
+    let vault_id = vault.snapshot().vault_id.clone();
+    persist_session(vault).map_err(|_| MobileError::UpgradeNotSaved)?;
+    let after = vault
+        .open_payload()
+        .map_err(|_| MobileError::Internal)?
+        .revision;
+    crate::backups::carry_baseline(&vault.path, vault_id.as_deref(), before, after);
+    Ok(())
+}
+
+pub(crate) fn unlock_file(
+    path: &Path,
+    credential: Credential<'_>,
+    refused: MobileError,
+    sync: Option<&crate::sync::Inner>,
+) -> Result<UnlockedVault, MobileError> {
+    let bytes = VaultLoader::read_bytes(path)
+        .map_err(|failure| unlock_refusal(failure, MobileError::UnlockFailed))?;
+    let file = VaultLoader::parse(&bytes)
+        .map_err(|failure| unlock_refusal(failure, MobileError::UnlockFailed))?;
     drop(bytes);
-    let vault = UnlockedVault::from_opened(path.to_path_buf(), &opened)
-        .map_err(|_| MobileError::UnlockFailed)?;
+    let opened =
+        VaultLoader::open(&file, credential).map_err(|failure| unlock_refusal(failure, refused))?;
+    let mut vault = index_vault(path.to_path_buf(), &opened)?;
+    crate::sync::upgrade::remember(&mut vault, &file, &opened);
+    drop(file);
+    if let Some(inner) = sync {
+        crate::sync::upgrade::record(inner, &mut vault);
+    }
+    if opened.migrated && vault.setup_complete {
+        save_format_upgrade(&mut vault)?;
+    }
     drop(opened);
+    if let Some(inner) = sync {
+        crate::sync::upgrade::settle_after_unlock(inner, &mut vault);
+        crate::sync::reseal::finish(inner, &vault);
+    }
     Ok(vault)
 }
 
@@ -100,8 +203,43 @@ impl SessionCore {
         path: &str,
         master_password: &[u8],
     ) -> Result<Self, MobileError> {
-        let vault = open_vault(&PathBuf::from(path), master_password)?;
+        Self::open_with_sync(now, path, master_password, None)
+    }
+
+    pub(crate) fn open_with_sync(
+        now: Instant,
+        path: &str,
+        master_password: &[u8],
+        sync: Option<&crate::sync::Inner>,
+    ) -> Result<Self, MobileError> {
+        let secret = password_text(master_password)?;
+        let vault = unlock_file(
+            &PathBuf::from(path),
+            Credential::MasterPassword(secret),
+            MobileError::UnlockFailed,
+            sync,
+        )?;
         Self::from_vault_at(now, vault)
+    }
+
+    pub(crate) fn open_recovery(
+        path: &str,
+        recovery_kit: &[u8],
+        sync: Option<&crate::sync::Inner>,
+    ) -> Result<Self, MobileError> {
+        if recovery_kit.is_empty() || recovery_kit.len() > 256 {
+            return Err(MobileError::InvalidInput);
+        }
+        let text = std::str::from_utf8(recovery_kit).map_err(|_| MobileError::InvalidInput)?;
+        let vault = unlock_file(
+            Path::new(path),
+            Credential::RecoveryKit(text),
+            MobileError::WrongRecoveryKit,
+            sync,
+        )?;
+        let mut core = Self::from_vault(vault)?;
+        core.presence.revoke();
+        Ok(core)
     }
 
     pub(crate) fn from_vault(vault: UnlockedVault) -> Result<Self, MobileError> {
@@ -120,6 +258,7 @@ impl SessionCore {
             presence,
             pending_restore: None,
             pending_import: None,
+            sync: None,
         })
     }
 
@@ -185,6 +324,13 @@ impl SessionCore {
     }
 
     pub(crate) fn logins(&self) -> Result<Vec<LoginSummary>, MobileError> {
+        self.login_summaries(|_| true)
+    }
+
+    fn login_summaries(
+        &self,
+        keep: impl Fn(&VaultEntry) -> bool,
+    ) -> Result<Vec<LoginSummary>, MobileError> {
         let vault = self.vault()?;
         let mut logins = Vec::new();
         for summary in vault.snapshot().entries {
@@ -192,6 +338,9 @@ impl SessionCore {
                 .open_item(&summary.id)
                 .map_err(|_| MobileError::Internal)?;
             if let TaggedItem::Login(entry) = &*item {
+                if !keep(entry) {
+                    continue;
+                }
                 logins.push(LoginSummary {
                     id: entry.id.clone(),
                     title: entry.title.clone(),
@@ -202,6 +351,38 @@ impl SessionCore {
         }
         logins.sort_by_cached_key(|login| (login.title.to_lowercase(), login.id.clone()));
         Ok(logins)
+    }
+
+    pub(crate) fn logins_for(&self, target: &FillTarget) -> Result<Vec<LoginSummary>, MobileError> {
+        let target = CanonicalTarget::new(target).ok_or(MobileError::InvalidInput)?;
+        let Some(origin) = &target.web_origin else {
+            return self.login_summaries(|entry| login_fillable_for(entry, None));
+        };
+        let vault = self.vault()?;
+        let mut matches = Vec::new();
+        for summary in vault.snapshot().entries {
+            let item = vault
+                .open_item(&summary.id)
+                .map_err(|_| MobileError::Internal)?;
+            if let TaggedItem::Login(entry) = &*item {
+                if let Some(kind) = login_match(entry, origin) {
+                    matches.push((
+                        kind,
+                        LoginSummary {
+                            id: entry.id.clone(),
+                            title: entry.title.clone(),
+                            username: entry.username.clone(),
+                            site: site_of(&entry.url),
+                        },
+                    ));
+                }
+            }
+        }
+        matches.sort_by_cached_key(|(kind, login)| {
+            (*kind, login.title.to_lowercase(), login.id.clone())
+        });
+        matches.truncate(MAX_MATCHING_LOGINS);
+        Ok(matches.into_iter().map(|(_, login)| login).collect())
     }
 
     pub(crate) fn index(&self) -> Result<&SearchIndex, MobileError> {
@@ -234,6 +415,9 @@ impl SessionCore {
         let vault = self.vault.as_ref().ok_or(MobileError::Locked)?;
         let target = CanonicalTarget::new(target).ok_or(MobileError::InvalidInput)?;
         let revision = login_revision(vault, item_id).ok_or(MobileError::ItemNotFound)?;
+        if !login_allowed_for(vault, item_id, target.web_origin.as_ref()) {
+            return Err(MobileError::ReleaseRefused);
+        }
         self.pending.retain(|_, pending| pending.deadline > now);
         if self.pending.len() >= MAX_PENDING_TICKETS {
             return Err(MobileError::TooManyPendingReleases);
@@ -277,10 +461,15 @@ impl SessionCore {
             .open_item(&pending.item_id)
             .map_err(|_| MobileError::ReleaseRefused)?;
         match &*item {
-            TaggedItem::Login(entry) if entry.revision == pending.revision => Ok(ReleasedLogin {
-                username: entry.username.as_bytes().to_vec(),
-                password: entry.password.as_bytes().to_vec(),
-            }),
+            TaggedItem::Login(entry)
+                if entry.revision == pending.revision
+                    && login_fillable_for(entry, pending.target.web_origin.as_ref()) =>
+            {
+                Ok(ReleasedLogin {
+                    username: entry.username.as_bytes().to_vec(),
+                    password: entry.password.as_bytes().to_vec(),
+                })
+            }
             _ => Err(MobileError::ReleaseRefused),
         }
     }
@@ -452,8 +641,30 @@ impl VaultSession {
         &self,
         operation: impl FnOnce(&mut SessionCore) -> Result<T, MobileError>,
     ) -> Result<T, MobileError> {
+        #[cfg(test)]
+        run_before_lock();
         let mut core = self.core.lock().map_err(|_| MobileError::Internal)?;
         operation(&mut core)
+    }
+}
+
+#[cfg(test)]
+thread_local! {
+    pub(crate) static BEFORE_LOCK: std::cell::RefCell<Option<Box<dyn FnMut()>>> =
+        const { std::cell::RefCell::new(None) };
+}
+
+#[cfg(test)]
+fn run_before_lock() {
+    let taken = BEFORE_LOCK.with(|slot| slot.borrow_mut().take());
+    if let Some(mut hook) = taken {
+        hook();
+        BEFORE_LOCK.with(|slot| {
+            let mut slot = slot.borrow_mut();
+            if slot.is_none() {
+                *slot = Some(hook);
+            }
+        });
     }
 }
 
@@ -467,22 +678,39 @@ impl VaultSession {
     }
 
     #[uniffi::constructor]
+    pub fn unlock_with_sync(
+        path: String,
+        master_password: Vec<u8>,
+        sync: Arc<crate::sync::SyncService>,
+    ) -> Result<Arc<Self>, MobileError> {
+        let master_password = Zeroizing::new(master_password);
+        let mut core = SessionCore::open_with_sync(
+            Instant::now(),
+            &path,
+            &master_password,
+            Some(sync.inner()),
+        )?;
+        core.sync = Some(sync.shared_inner());
+        Ok(Self::from_core(core))
+    }
+
+    #[uniffi::constructor]
     pub fn unlock_recovery(path: String, recovery_kit: Vec<u8>) -> Result<Arc<Self>, MobileError> {
         let kit = Zeroizing::new(recovery_kit);
-        if kit.is_empty() || kit.len() > 256 {
-            return Err(MobileError::InvalidInput);
-        }
-        let text = std::str::from_utf8(&kit).map_err(|_| MobileError::InvalidInput)?;
-        let bytes =
-            VaultLoader::read_bytes(Path::new(&path)).map_err(|_| MobileError::UnlockFailed)?;
-        let opened = VaultLoader::load(&bytes, Credential::RecoveryKit(text))
-            .map_err(|_| MobileError::WrongRecoveryKit)?;
-        let vault = UnlockedVault::from_opened(PathBuf::from(path), &opened)
-            .map_err(|_| MobileError::UnlockFailed)?;
-        drop(opened);
-        drop(bytes);
-        let mut core = SessionCore::from_vault(vault)?;
-        core.presence.revoke();
+        Ok(Self::from_core(SessionCore::open_recovery(
+            &path, &kit, None,
+        )?))
+    }
+
+    #[uniffi::constructor]
+    pub fn unlock_recovery_with_sync(
+        path: String,
+        recovery_kit: Vec<u8>,
+        sync: Arc<crate::sync::SyncService>,
+    ) -> Result<Arc<Self>, MobileError> {
+        let kit = Zeroizing::new(recovery_kit);
+        let mut core = SessionCore::open_recovery(&path, &kit, Some(sync.inner()))?;
+        core.sync = Some(sync.shared_inner());
         Ok(Self::from_core(core))
     }
 
@@ -509,6 +737,10 @@ impl VaultSession {
 
     pub fn logins(&self) -> Result<Vec<LoginSummary>, MobileError> {
         self.with_core(|core| core.logins())
+    }
+
+    pub fn logins_for(&self, target: FillTarget) -> Result<Vec<LoginSummary>, MobileError> {
+        self.with_core(|core| core.logins_for(&target))
     }
 
     pub fn items(&self, kind: Option<ItemKind>) -> Result<Vec<ItemSummary>, MobileError> {

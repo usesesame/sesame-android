@@ -2,8 +2,10 @@ use std::path::Path;
 use std::time::{Duration, Instant};
 
 use sesame_core::api::create_vault;
+use sesame_core::loader::{Credential, VaultLoader};
 use sesame_core::storage::{
     commit_payload_change_without_previous, complete_recovery_setup_for_session,
+    persist_session_without_previous,
 };
 use sesame_core::types::{
     Attachment, Card, CustomFieldEntry, CustomRecord, DocumentMetadata, Folder, Identity,
@@ -154,7 +156,21 @@ pub fn build_vault(path: &Path, change: impl FnOnce(&mut VaultPayload)) -> Resul
     complete_recovery_setup_for_session(&mut session, &recovery_kit)?;
     let mut payload = (*session.open_payload()?).clone();
     change(&mut payload);
-    commit_payload_change_without_previous(&mut session, payload)
+    commit_payload_change_without_previous(&mut session, payload)?;
+    drop(session);
+    settle_written_vault(path)
+}
+
+fn settle_written_vault(path: &Path) -> Result<(), String> {
+    let bytes = VaultLoader::read_bytes(path).map_err(|failure| failure.to_string())?;
+    let opened = VaultLoader::load(&bytes, Credential::MasterPassword(FIXTURE_PASSWORD))
+        .map_err(|failure| failure.to_string())?;
+    if !opened.migrated {
+        return Ok(());
+    }
+    let mut session = UnlockedVault::from_opened(path.to_path_buf(), &opened)?;
+    drop(opened);
+    persist_session_without_previous(&mut session)
 }
 
 pub fn build_fixture_vault(path: &Path, logins: usize) -> Result<(), String> {

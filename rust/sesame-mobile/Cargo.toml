@@ -19,18 +19,20 @@ path = "tests/sync_e2e.rs"
 required-features = ["e2e"]
 
 [dependencies]
-sesame-core = { git = "file:///home/domka/.t3/worktrees/Sesame/extract-sync-crate-1ffb4290c4e299ba", rev = "0b52706a9430c6726a937b06896b78b04e61920f" }
-sesame-sync = { git = "file:///home/domka/.t3/worktrees/Sesame/extract-sync-crate-1ffb4290c4e299ba", rev = "0b52706a9430c6726a937b06896b78b04e61920f" }
+sesame-core = { git = "https://github.com/usesesame/sesame-desktop", rev = "cbde29516cf2f830e02e5bc0b4d8aef79116deab" }
+sesame-sync = { git = "https://github.com/usesesame/sesame-desktop", rev = "cbde29516cf2f830e02e5bc0b4d8aef79116deab" }
 uniffi = { version = "=0.32.2", default-features = false }
 zeroize = "=1.9.1"
 rand = "=0.10.3"
 unicode-normalization = "=0.1.26"
 base64 = "=0.23.1"
-chrono = "=0.4.45"
+time = { version = "=0.3.55", default-features = false, features = ["std", "parsing"] }
 serde = "=1.0.229"
 serde_json = "=1.0.154"
+url = "=2.5.8"
+psl = "=2.1.251"
 
 [dev-dependencies]
 sesame-mobile = { path = ".", features = ["fixtures"] }
-sesame-sync = { git = "file:///home/domka/.t3/worktrees/Sesame/extract-sync-crate-1ffb4290c4e299ba", rev = "0b52706a9430c6726a937b06896b78b04e61920f", features = ["test-util"] }
+sesame-sync = { git = "https://github.com/usesesame/sesame-desktop", rev = "cbde29516cf2f830e02e5bc0b4d8aef79116deab", features = ["test-util"] }
 ed25519-dalek = "=3.0.0"

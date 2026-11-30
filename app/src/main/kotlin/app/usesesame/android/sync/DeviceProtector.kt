@@ -7,6 +7,8 @@ interface DeviceProtector {
 
     fun ensureAvailable()
 
+    fun createKey()
+
     fun deleteKey(): Boolean
 }
 

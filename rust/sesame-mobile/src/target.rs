@@ -1,3 +1,5 @@
+use crate::origin::NormalizedOrigin;
+
 const MAX_PACKAGE_NAME_CHARS: usize = 255;
 const MAX_DIGESTS: usize = 16;
 const DIGEST_HEX_CHARS: usize = 64;
@@ -6,12 +8,14 @@ const DIGEST_HEX_CHARS: usize = 64;
 pub struct FillTarget {
     pub package_name: String,
     pub signing_cert_sha256: Vec<String>,
+    pub web_origin: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct CanonicalTarget {
     package_name: String,
     digests: Vec<String>,
+    pub(crate) web_origin: Option<NormalizedOrigin>,
 }
 
 impl CanonicalTarget {
@@ -40,9 +44,20 @@ impl CanonicalTarget {
         }
         digests.sort();
         digests.dedup();
+        let web_origin = match &target.web_origin {
+            None => None,
+            Some(value) => {
+                let origin = NormalizedOrigin::from_request(value)?;
+                if origin.canonical() != *value {
+                    return None;
+                }
+                Some(origin)
+            }
+        };
         Some(Self {
             package_name: package_name.clone(),
             digests,
+            web_origin,
         })
     }
 }
@@ -59,7 +74,44 @@ mod tests {
         FillTarget {
             package_name: package.to_string(),
             signing_cert_sha256: digests.to_vec(),
+            web_origin: None,
         }
+    }
+
+    fn web(origin: &str) -> FillTarget {
+        FillTarget {
+            web_origin: Some(origin.to_string()),
+            ..target("test.example.browser", &[digest('a')])
+        }
+    }
+
+    #[test]
+    fn a_web_origin_must_be_in_its_canonical_form() {
+        let canonical = CanonicalTarget::new(&web("https://northwind.test"));
+        assert!(canonical.is_some());
+        assert_ne!(
+            canonical,
+            CanonicalTarget::new(&target("test.example.browser", &[digest('a')]))
+        );
+        for origin in [
+            "https://northwind.test/",
+            "https://NorthWind.test",
+            "https://northwind.test:443",
+            "https://northwind.test/path",
+            "http://northwind.test",
+            "northwind.test",
+            "",
+        ] {
+            assert!(CanonicalTarget::new(&web(origin)).is_none(), "{origin:?}");
+        }
+    }
+
+    #[test]
+    fn targets_on_different_origins_differ() {
+        assert_ne!(
+            CanonicalTarget::new(&web("https://northwind.test")),
+            CanonicalTarget::new(&web("https://www.northwind.test"))
+        );
     }
 
     #[test]

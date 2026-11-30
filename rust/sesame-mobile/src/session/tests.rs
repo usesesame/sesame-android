@@ -19,12 +19,13 @@ use crate::fixtures::{
     NEEDLE_SSH_PRIVATE_KEY, NEEDLE_SSH_PUBLIC_KEY, NEEDLE_WIFI_NOTES, NEEDLE_WIFI_PASSWORD,
     NEEDLE_WIFI_SECURITY_TYPE,
 };
+use crate::origin::MAX_MATCHING_LOGINS;
 use crate::test_support::{
     digest, fixture_bytes, target, unlocked_all_kinds_core, unlocked_core, write_all_kinds,
     write_fixture, TestDir,
 };
 use sesame_core::storage::{commit_payload_change, payload_with_saved_login};
-use sesame_core::types::{LegacyField, SecureNote, VaultEntry, VaultPayload};
+use sesame_core::types::{LegacyField, MatchRule, SecureNote, VaultEntry, VaultPayload};
 
 fn app() -> FillTarget {
     target("test.example.app", &[digest('a'), digest('b')])
@@ -140,7 +141,7 @@ fn unlock_writes_nothing() {
 }
 
 #[test]
-fn a_wrong_password_and_a_damaged_file_both_fail_to_unlock() {
+fn a_wrong_password_a_damaged_file_and_a_missing_file_fail_differently() {
     let directory = TestDir::new();
     let path = write_fixture(&directory);
     let wrong = VaultSession::unlock(path.clone(), b"fictional wrong password".to_vec());
@@ -153,14 +154,14 @@ fn a_wrong_password_and_a_damaged_file_both_fail_to_unlock() {
         damaged.to_string_lossy().into_owned(),
         FIXTURE_PASSWORD.as_bytes().to_vec(),
     );
-    assert!(matches!(result, Err(MobileError::UnlockFailed)));
+    assert!(matches!(result, Err(MobileError::VaultDamaged)));
 
     let missing = directory.path("missing.sesame");
     let result = VaultSession::unlock(
         missing.to_string_lossy().into_owned(),
         FIXTURE_PASSWORD.as_bytes().to_vec(),
     );
-    assert!(matches!(result, Err(MobileError::UnlockFailed)));
+    assert!(matches!(result, Err(MobileError::VaultUnreadable)));
 
     let garbage = directory.path("garbage.sesame");
     std::fs::write(&garbage, b"not a vault").expect("garbage file");
@@ -168,7 +169,7 @@ fn a_wrong_password_and_a_damaged_file_both_fail_to_unlock() {
         garbage.to_string_lossy().into_owned(),
         FIXTURE_PASSWORD.as_bytes().to_vec(),
     );
-    assert!(matches!(result, Err(MobileError::UnlockFailed)));
+    assert!(matches!(result, Err(MobileError::VaultDamaged)));
 }
 
 #[test]
@@ -577,6 +578,12 @@ fn planted_strings(item: &TaggedItem) -> Vec<String> {
             strings.extend(entry.urls.clone());
             strings.extend(entry.backup_codes.clone());
             strings.extend(legacy(&entry.legacy_fields));
+            strings.extend(
+                entry
+                    .custom_fields
+                    .iter()
+                    .flat_map(|field| [field.label.clone(), field.value.clone()]),
+            );
             strings
         }
         TaggedItem::Identity(identity) => {
@@ -953,4 +960,672 @@ fn the_exported_session_clamps_the_limit_and_filters_by_kind() {
         .search("fennick", Some(ItemKind::Card), 500)
         .expect("search");
     assert_eq!(ids(cards), vec!["kind-card"]);
+}
+
+fn with_changed_field(bytes: &[u8], field: &str) -> Vec<u8> {
+    let mut value: serde_json::Value = serde_json::from_slice(bytes).expect("vault json");
+    let ciphertext = value[field]["ciphertext"]
+        .as_str()
+        .expect("ciphertext")
+        .to_string();
+    let mut chars: Vec<char> = ciphertext.chars().collect();
+    let middle = chars.len() / 2;
+    chars[middle] = if chars[middle] == 'A' { 'B' } else { 'A' };
+    value[field]["ciphertext"] = serde_json::json!(chars.into_iter().collect::<String>());
+    serde_json::to_vec(&value).expect("changed bytes")
+}
+
+fn unlock_bytes(directory: &TestDir, bytes: &[u8], password: &[u8]) -> Option<MobileError> {
+    let path = directory.path("vault.sesame");
+    std::fs::write(&path, bytes).expect("vault file");
+    let result = VaultSession::unlock(path.to_string_lossy().into_owned(), password.to_vec()).err();
+    assert_eq!(std::fs::read(&path).expect("vault file"), bytes);
+    assert_eq!(directory.file_count(), 1);
+    result
+}
+
+#[test]
+fn a_truncated_vault_reads_as_damaged_and_not_as_a_wrong_password() {
+    let directory = TestDir::new();
+    let bytes = fixture_bytes();
+    for length in [1, bytes.len() / 2, bytes.len() - 1] {
+        assert_eq!(
+            unlock_bytes(&directory, &bytes[..length], FIXTURE_PASSWORD.as_bytes()),
+            Some(MobileError::VaultDamaged),
+            "{length}"
+        );
+        assert_eq!(
+            unlock_bytes(&directory, &bytes[..length], b"fictional wrong password"),
+            Some(MobileError::VaultDamaged),
+            "{length}"
+        );
+    }
+    assert_eq!(
+        unlock_bytes(&directory, bytes, b"fictional wrong password"),
+        Some(MobileError::UnlockFailed)
+    );
+}
+
+#[test]
+fn a_changed_payload_byte_reads_as_damaged_with_the_right_password() {
+    let directory = TestDir::new();
+    let changed = with_changed_field(fixture_bytes(), "payload");
+    assert_eq!(
+        unlock_bytes(&directory, &changed, FIXTURE_PASSWORD.as_bytes()),
+        Some(MobileError::VaultDamaged)
+    );
+    assert_eq!(
+        unlock_bytes(&directory, &changed, b"fictional wrong password"),
+        Some(MobileError::UnlockFailed)
+    );
+}
+
+#[test]
+fn a_changed_key_wrap_byte_cannot_be_told_from_a_wrong_password() {
+    let directory = TestDir::new();
+    let changed = with_changed_field(fixture_bytes(), "keyWrap");
+    assert_eq!(
+        unlock_bytes(&directory, &changed, FIXTURE_PASSWORD.as_bytes()),
+        Some(MobileError::UnlockFailed)
+    );
+}
+
+#[test]
+fn a_damaged_vault_reads_as_damaged_with_a_recovery_kit_too() {
+    let directory = TestDir::new();
+    let path = directory.path("vault.sesame");
+    let bytes = fixture_bytes();
+    std::fs::write(&path, &bytes[..bytes.len() / 2]).expect("vault file");
+    let result = VaultSession::unlock_recovery(
+        path.to_string_lossy().into_owned(),
+        b"AAAAA-AAAAA-AAAAA-AAAAA-AAAAA".to_vec(),
+    );
+    assert!(matches!(result, Err(MobileError::VaultDamaged)));
+    assert_eq!(
+        std::fs::read(&path).expect("vault file"),
+        &bytes[..bytes.len() / 2]
+    );
+}
+
+#[test]
+fn a_vault_file_that_cannot_be_read_says_so_and_not_a_wrong_password() {
+    let directory = TestDir::new();
+    let path = directory.path("vault.sesame");
+    std::fs::create_dir(&path).expect("directory in place of the file");
+    let path = path.to_string_lossy().into_owned();
+
+    let password = VaultSession::unlock(path.clone(), FIXTURE_PASSWORD.as_bytes().to_vec());
+    let wrong = VaultSession::unlock(path.clone(), b"fictional wrong password".to_vec());
+    let recovery = VaultSession::unlock_recovery(path, b"AAAAA-AAAAA-AAAAA-AAAAA-AAAAA".to_vec());
+
+    assert!(matches!(password, Err(MobileError::VaultUnreadable)));
+    assert!(matches!(wrong, Err(MobileError::VaultUnreadable)));
+    assert!(matches!(recovery, Err(MobileError::VaultUnreadable)));
+    assert_eq!(
+        MobileError::VaultUnreadable.to_string(),
+        "Sesame could not read the vault file."
+    );
+}
+
+struct IndexingFails;
+
+impl IndexingFails {
+    fn begin() -> Self {
+        INDEXING_FAILS.with(|flag| flag.set(true));
+        Self
+    }
+}
+
+impl Drop for IndexingFails {
+    fn drop(&mut self) {
+        INDEXING_FAILS.with(|flag| flag.set(false));
+    }
+}
+
+#[test]
+fn a_payload_that_opens_with_the_right_password_but_cannot_be_indexed_reads_as_damaged() {
+    let directory = TestDir::new();
+    let _failing = IndexingFails::begin();
+
+    assert_eq!(
+        unlock_bytes(&directory, fixture_bytes(), FIXTURE_PASSWORD.as_bytes()),
+        Some(MobileError::VaultDamaged)
+    );
+    assert_eq!(
+        unlock_bytes(&directory, fixture_bytes(), b"fictional wrong password"),
+        Some(MobileError::UnlockFailed)
+    );
+}
+
+fn browser(origin: &str) -> FillTarget {
+    FillTarget {
+        web_origin: Some(origin.to_string()),
+        ..target("test.example.browser", &[digest('c')])
+    }
+}
+
+fn web_login(id: &str, title: &str, url: &str) -> VaultEntry {
+    let mut entry = login(id, title);
+    entry.url = url.to_string();
+    entry.username = format!("{id}@example.test");
+    entry.password = "fictional-otter-meadow-42".to_string();
+    entry
+}
+
+fn login_ids(logins: Vec<LoginSummary>) -> Vec<String> {
+    logins.into_iter().map(|login| login.id).collect()
+}
+
+#[test]
+fn an_app_target_lists_every_login() {
+    let directory = TestDir::new();
+    let core = unlocked_core(&directory);
+    let all = login_ids(core.logins().expect("logins"));
+    assert_eq!(login_ids(core.logins_for(&app()).expect("for app")), all);
+}
+
+#[test]
+fn a_web_target_lists_only_logins_saved_for_that_origin() {
+    let directory = TestDir::new();
+    let core = unlocked_core(&directory);
+    assert_eq!(
+        login_ids(
+            core.logins_for(&browser("https://login.example.test"))
+                .expect("for site")
+        ),
+        vec![first_id()]
+    );
+    for origin in [
+        "https://example.test",
+        "https://evil.login.example.test",
+        "https://login.example.test.evil.test",
+        "https://login.example.test:8443",
+        "https://192.0.2.10",
+    ] {
+        assert!(
+            core.logins_for(&browser(origin))
+                .expect("for site")
+                .is_empty(),
+            "{origin}"
+        );
+    }
+}
+
+#[test]
+fn web_matches_list_exact_addresses_before_www_aliases_and_skip_unusable_logins() {
+    let directory = TestDir::new();
+    let mut core = unlocked_core(&directory);
+    edit_payload(&mut core, |payload| {
+        payload.entries.clear();
+        payload
+            .entries
+            .push(web_login("id-alias", "Alpha", "https://www.northwind.test"));
+        payload.entries.push(web_login(
+            "id-exact",
+            "Zulu",
+            "https://northwind.test/sign-in",
+        ));
+        let mut never = web_login("id-never", "Never", "https://northwind.test");
+        never.match_rule = MatchRule::Never;
+        payload.entries.push(never);
+        let mut empty = web_login("id-empty", "Empty", "https://northwind.test");
+        empty.password.clear();
+        payload.entries.push(empty);
+        payload
+            .entries
+            .push(web_login("id-other", "Other", "https://other.test"));
+    });
+    assert_eq!(
+        login_ids(
+            core.logins_for(&browser("https://northwind.test"))
+                .expect("matches")
+        ),
+        vec!["id-exact".to_string(), "id-alias".to_string()]
+    );
+}
+
+#[test]
+fn web_matches_are_capped() {
+    let directory = TestDir::new();
+    let mut core = unlocked_core(&directory);
+    edit_payload(&mut core, |payload| {
+        payload.entries.clear();
+        for index in 0..40 {
+            payload.entries.push(web_login(
+                &format!("id-{index:02}"),
+                &format!("Login {index:02}"),
+                "https://northwind.test",
+            ));
+        }
+    });
+    let matches = core
+        .logins_for(&browser("https://northwind.test"))
+        .expect("matches");
+    assert_eq!(matches.len(), MAX_MATCHING_LOGINS);
+}
+
+#[test]
+fn a_malformed_web_target_is_refused() {
+    let directory = TestDir::new();
+    let mut core = unlocked_core(&directory);
+    for origin in [
+        "login.example.test",
+        "http://login.example.test",
+        "https://login.example.test/",
+    ] {
+        assert!(matches!(
+            core.logins_for(&browser(origin)),
+            Err(MobileError::InvalidInput)
+        ));
+        assert!(matches!(
+            core.begin_release(Instant::now(), &first_id(), &browser(origin)),
+            Err(MobileError::InvalidInput)
+        ));
+    }
+}
+
+#[test]
+fn a_login_for_another_site_is_never_released_to_a_web_target() {
+    let directory = TestDir::new();
+    let mut core = unlocked_core(&directory);
+    let now = Instant::now();
+    for origin in [
+        "https://evil.test",
+        "https://login.example.test.evil.test",
+        "https://example.test",
+    ] {
+        assert!(matches!(
+            core.begin_release(now, &first_id(), &browser(origin)),
+            Err(MobileError::ReleaseRefused)
+        ));
+    }
+    assert!(core.pending.is_empty());
+    let site = browser("https://login.example.test");
+    let ticket = core.begin_release(now, &first_id(), &site).expect("ticket");
+    let released = core.redeem(now, &ticket, &site).expect("released");
+    assert_eq!(released.password, FIXTURE_FIRST_PASSWORD.as_bytes());
+}
+
+#[test]
+fn a_web_ticket_is_redeemed_only_for_the_same_origin() {
+    let directory = TestDir::new();
+    let mut core = unlocked_core(&directory);
+    let now = Instant::now();
+    let site = browser("https://login.example.test");
+    for presented in [
+        browser("https://evil.test"),
+        browser("https://www.login.example.test"),
+        target("test.example.browser", &[digest('c')]),
+    ] {
+        let ticket = core.begin_release(now, &first_id(), &site).expect("ticket");
+        assert!(matches!(
+            core.redeem(now, &ticket, &presented),
+            Err(MobileError::ReleaseRefused)
+        ));
+    }
+    let app_ticket = core
+        .begin_release(now, &first_id(), &app())
+        .expect("ticket");
+    assert!(matches!(
+        core.redeem(now, &app_ticket, &browser("https://login.example.test")),
+        Err(MobileError::ReleaseRefused)
+    ));
+}
+
+#[test]
+fn a_web_ticket_is_refused_when_the_login_moves_to_another_site() {
+    let directory = TestDir::new();
+    let mut core = unlocked_core(&directory);
+    let now = Instant::now();
+    let site = browser("https://login.example.test");
+    let ticket = core.begin_release(now, &first_id(), &site).expect("ticket");
+    edit_payload(&mut core, |payload| {
+        let mut updated = payload.entries[0].clone();
+        updated.url = "https://evil.test".to_string();
+        *payload = payload_with_saved_login(payload, updated, None, 10).expect("saved login");
+    });
+    assert!(matches!(
+        core.redeem(now, &ticket, &site),
+        Err(MobileError::ReleaseRefused)
+    ));
+    assert!(matches!(
+        core.begin_release(now, &first_id(), &site),
+        Err(MobileError::ReleaseRefused)
+    ));
+}
+
+fn with_extra_addresses(core: &mut SessionCore, extra: &[&str]) {
+    let extra: Vec<String> = extra.iter().map(|url| url.to_string()).collect();
+    edit_payload(core, |payload| {
+        payload.entries[0].urls = extra;
+        payload.entries[0].match_rule = MatchRule::Site;
+    });
+}
+
+#[test]
+fn a_web_target_lists_a_login_saved_with_a_matching_extra_address() {
+    let directory = TestDir::new();
+    let mut core = unlocked_core(&directory);
+    with_extra_addresses(
+        &mut core,
+        &[
+            "not a url",
+            "http://plain.example.test",
+            "https://accounts.northwind-id.test/sign-in",
+        ],
+    );
+    assert_eq!(
+        login_ids(
+            core.logins_for(&browser("https://accounts.northwind-id.test"))
+                .expect("for extra address")
+        ),
+        vec![first_id()]
+    );
+    assert_eq!(
+        login_ids(
+            core.logins_for(&browser("https://sso.northwind-id.test"))
+                .expect("for the same site")
+        ),
+        vec![first_id()]
+    );
+    for origin in [
+        "https://sso.northwind-id.test:8443",
+        "https://accounts.northwind-id.test.evil.test",
+        "https://plain.example.net",
+    ] {
+        assert!(
+            core.logins_for(&browser(origin))
+                .expect("for site")
+                .is_empty(),
+            "{origin}"
+        );
+    }
+    assert_eq!(
+        login_ids(
+            core.logins_for(&browser("https://login.example.test"))
+                .expect("for main address")
+        ),
+        vec![first_id()]
+    );
+}
+
+#[test]
+fn a_never_login_is_not_listed_or_released_for_an_extra_address() {
+    let directory = TestDir::new();
+    let mut core = unlocked_core(&directory);
+    with_extra_addresses(&mut core, &["https://accounts.northwind-id.test"]);
+    let page = browser("https://accounts.northwind-id.test");
+    assert_eq!(
+        login_ids(core.logins_for(&page).expect("listed")),
+        vec![first_id()]
+    );
+    edit_payload(&mut core, |payload| {
+        payload.entries[0].match_rule = MatchRule::Never;
+    });
+    assert!(core.logins_for(&page).expect("listed").is_empty());
+    assert!(matches!(
+        core.begin_release(Instant::now(), &first_id(), &page),
+        Err(MobileError::ReleaseRefused)
+    ));
+}
+
+#[test]
+fn an_exact_rule_login_is_not_listed_or_released_for_an_extra_address() {
+    let directory = TestDir::new();
+    let mut core = unlocked_core(&directory);
+    with_extra_addresses(&mut core, &["https://accounts.northwind-id.test"]);
+    let page = browser("https://accounts.northwind-id.test");
+    assert_eq!(
+        login_ids(core.logins_for(&page).expect("listed")),
+        vec![first_id()]
+    );
+    edit_payload(&mut core, |payload| {
+        payload.entries[0].match_rule = MatchRule::Exact;
+    });
+    assert!(core.logins_for(&page).expect("listed").is_empty());
+    assert!(matches!(
+        core.begin_release(Instant::now(), &first_id(), &page),
+        Err(MobileError::ReleaseRefused)
+    ));
+}
+
+#[test]
+fn a_login_is_released_to_a_page_that_matches_an_extra_address_only() {
+    let directory = TestDir::new();
+    let mut core = unlocked_core(&directory);
+    with_extra_addresses(&mut core, &["https://accounts.northwind-id.test"]);
+    let now = Instant::now();
+    let extra = browser("https://accounts.northwind-id.test");
+    let ticket = core
+        .begin_release(now, &first_id(), &extra)
+        .expect("ticket");
+    let released = core.redeem(now, &ticket, &extra).expect("released");
+    assert_eq!(released.password, FIXTURE_FIRST_PASSWORD.as_bytes());
+    for origin in [
+        "https://evil.test",
+        "https://accounts.northwind-id.test.evil.test",
+        "https://sso.northwind-id.test:8443",
+    ] {
+        assert!(matches!(
+            core.begin_release(now, &first_id(), &browser(origin)),
+            Err(MobileError::ReleaseRefused)
+        ));
+    }
+    let sibling = browser("https://sso.northwind-id.test");
+    let ticket = core
+        .begin_release(now, &first_id(), &sibling)
+        .expect("ticket for the same site");
+    assert!(core.redeem(now, &ticket, &sibling).is_ok());
+}
+
+#[test]
+fn a_ticket_for_an_extra_address_is_bound_to_that_page() {
+    let directory = TestDir::new();
+    let mut core = unlocked_core(&directory);
+    with_extra_addresses(&mut core, &["https://accounts.northwind-id.test"]);
+    let now = Instant::now();
+    let extra = browser("https://accounts.northwind-id.test");
+    let main = browser("https://login.example.test");
+    let ticket = core
+        .begin_release(now, &first_id(), &extra)
+        .expect("ticket");
+    assert!(matches!(
+        core.redeem(now, &ticket, &main),
+        Err(MobileError::ReleaseRefused)
+    ));
+}
+
+#[test]
+fn a_ticket_is_refused_after_the_matching_extra_address_is_removed() {
+    let directory = TestDir::new();
+    let mut core = unlocked_core(&directory);
+    with_extra_addresses(&mut core, &["https://accounts.northwind-id.test"]);
+    let now = Instant::now();
+    let extra = browser("https://accounts.northwind-id.test");
+    let ticket = core
+        .begin_release(now, &first_id(), &extra)
+        .expect("ticket");
+    with_extra_addresses(&mut core, &[]);
+    assert!(matches!(
+        core.redeem(now, &ticket, &extra),
+        Err(MobileError::ReleaseRefused)
+    ));
+    assert!(matches!(
+        core.begin_release(now, &first_id(), &extra),
+        Err(MobileError::ReleaseRefused)
+    ));
+}
+
+#[test]
+fn the_session_lists_logins_for_a_web_target() {
+    let directory = TestDir::new();
+    let path = write_fixture(&directory);
+    let session =
+        VaultSession::unlock(path, FIXTURE_PASSWORD.as_bytes().to_vec()).expect("session");
+    assert_eq!(
+        login_ids(
+            session
+                .logins_for(browser("https://login.example.test"))
+                .expect("matches")
+        ),
+        vec![first_id()]
+    );
+}
+
+fn set_never_fill(core: &mut SessionCore) {
+    edit_payload(core, |payload| {
+        payload.entries[0].match_rule = MatchRule::Never;
+    });
+}
+
+#[test]
+fn a_never_fill_login_is_not_listed_for_an_app_target() {
+    let directory = TestDir::new();
+    let mut core = unlocked_core(&directory);
+    set_never_fill(&mut core);
+    let listed = login_ids(core.logins_for(&app()).expect("for app"));
+    assert!(
+        !listed.contains(&first_id()),
+        "the login set to Never fill was offered to an app: {listed:?}"
+    );
+}
+
+#[test]
+fn a_never_fill_login_is_not_released_to_an_app_target() {
+    let directory = TestDir::new();
+    let mut core = unlocked_core(&directory);
+    set_never_fill(&mut core);
+    let now = Instant::now();
+    let released = core
+        .begin_release(now, &first_id(), &app())
+        .and_then(|ticket| core.redeem(now, &ticket, &app()));
+    assert!(
+        released.is_err(),
+        "the login set to Never fill was released to an app"
+    );
+}
+
+#[test]
+fn a_login_set_to_never_fill_while_an_app_release_is_pending_is_not_released() {
+    let directory = TestDir::new();
+    let mut core = unlocked_core(&directory);
+    let now = Instant::now();
+    let ticket = core
+        .begin_release(now, &first_id(), &app())
+        .expect("ticket");
+    set_never_fill(&mut core);
+    assert!(matches!(
+        core.redeem(now, &ticket, &app()),
+        Err(MobileError::ReleaseRefused)
+    ));
+}
+
+#[test]
+fn a_login_is_not_released_to_an_ip_page_through_an_extra_address() {
+    let directory = TestDir::new();
+    let mut core = unlocked_core(&directory);
+    with_extra_addresses(&mut core, &["https://192.0.2.10/login"]);
+    let page = browser("https://192.0.2.10");
+    let listed = login_ids(core.logins_for(&page).expect("for ip page"));
+    assert!(
+        listed.is_empty(),
+        "a login was offered on an IP page through an extra address: {listed:?}"
+    );
+    let now = Instant::now();
+    assert!(
+        core.begin_release(now, &first_id(), &page).is_err(),
+        "a ticket was issued for the IP page"
+    );
+}
+
+#[test]
+fn a_login_is_listed_for_a_loopback_page_only_through_its_main_address() {
+    let directory = TestDir::new();
+    let mut core = unlocked_core(&directory);
+    with_extra_addresses(&mut core, &["http://localhost"]);
+    assert!(core
+        .logins_for(&browser("http://localhost"))
+        .expect("for loopback page")
+        .is_empty());
+    edit_payload(&mut core, |payload| {
+        payload.entries[0].url = "http://localhost".to_string();
+    });
+    assert_eq!(
+        login_ids(
+            core.logins_for(&browser("http://localhost"))
+                .expect("for loopback page")
+        ),
+        vec![first_id()]
+    );
+}
+
+#[test]
+fn site_matches_are_listed_after_exact_and_alias_matches() {
+    let directory = TestDir::new();
+    let mut core = unlocked_core(&directory);
+    edit_payload(&mut core, |payload| {
+        payload.entries.clear();
+        let mut site = web_login("id-site", "Alpha", "https://northwind.test");
+        site.match_rule = MatchRule::Site;
+        payload.entries.push(site);
+        payload.entries.push(web_login(
+            "id-alias",
+            "Bravo",
+            "https://login.northwind.test",
+        ));
+        payload.entries.push(web_login(
+            "id-exact",
+            "Charlie",
+            "https://www.login.northwind.test",
+        ));
+    });
+    assert_eq!(
+        login_ids(
+            core.logins_for(&browser("https://www.login.northwind.test"))
+                .expect("matches")
+        ),
+        vec![
+            "id-exact".to_string(),
+            "id-alias".to_string(),
+            "id-site".to_string()
+        ]
+    );
+}
+
+#[test]
+fn an_exact_rule_login_is_not_listed_for_a_sibling_host() {
+    let directory = TestDir::new();
+    let mut core = unlocked_core(&directory);
+    edit_payload(&mut core, |payload| {
+        payload.entries[0].url = "https://app.northwind.test".to_string();
+        payload.entries[0].match_rule = MatchRule::Exact;
+    });
+    assert!(core
+        .logins_for(&browser("https://evil.northwind.test"))
+        .expect("for sibling")
+        .is_empty());
+    let now = Instant::now();
+    assert!(core
+        .begin_release(now, &first_id(), &browser("https://evil.northwind.test"))
+        .is_err());
+}
+
+#[test]
+fn a_site_rule_login_is_listed_and_released_for_a_sibling_host() {
+    let directory = TestDir::new();
+    let mut core = unlocked_core(&directory);
+    edit_payload(&mut core, |payload| {
+        payload.entries[0].url = "https://app.northwind.test".to_string();
+        payload.entries[0].match_rule = MatchRule::Site;
+    });
+    let sibling = browser("https://login.northwind.test");
+    assert_eq!(
+        login_ids(core.logins_for(&sibling).expect("for sibling")),
+        vec![first_id()]
+    );
+    let now = Instant::now();
+    let ticket = core
+        .begin_release(now, &first_id(), &sibling)
+        .expect("ticket");
+    assert!(core.redeem(now, &ticket, &sibling).is_ok());
 }

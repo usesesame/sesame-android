@@ -2,6 +2,7 @@ package app.usesesame.android.autofill
 
 import android.text.InputType
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -79,7 +80,15 @@ class FormParserTest {
         val result = FormParser.parse(
             listOf(node(1, html = "email"), node(2, html = "password")),
         )
-        assertEquals(FormParseResult.Found(1, 2), result)
+        assertEquals(FormParseResult.Found(1, 2, hasWebContent = true), result)
+    }
+
+    @Test
+    fun aNodeWithHtmlInfoCountsAsWebContentWithoutAWebDomain() {
+        val tag = FormNode(1, inputType = passwordField, hasHtmlInfo = true)
+        assertTrue(found(FormParser.parse(listOf(tag))).hasWebContent)
+        assertTrue(found(FormParser.parse(listOf(node(1, inputType = passwordField), node(null, html = "text")))).hasWebContent)
+        assertFalse(found(FormParser.parse(listOf(node(1, inputType = passwordField)))).hasWebContent)
     }
 
     @Test

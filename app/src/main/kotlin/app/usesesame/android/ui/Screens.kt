@@ -165,6 +165,7 @@ fun FillPickScreen(
     error: String?,
     onPick: (LoginSummary) -> Unit,
     onCancel: () -> Unit,
+    emptyMessage: String = Copy.NO_MATCHES,
 ) {
     val query = filter.text.toString().trim()
     val shown = if (query.isEmpty()) {
@@ -186,7 +187,7 @@ fun FillPickScreen(
         Spacer(Modifier.height(Spacing.s3))
         HorizontalDivider(color = SesameTheme.colors.borderSoft)
         if (shown.isEmpty()) {
-            MetaText(Copy.NO_MATCHES, Modifier.padding(vertical = Spacing.s4))
+            MetaText(if (logins.isEmpty()) emptyMessage else Copy.NO_MATCHES, Modifier.padding(vertical = Spacing.s4))
             Spacer(Modifier.weight(1f))
         } else {
             LoginList(shown, onPick, Modifier.weight(1f))

@@ -39,6 +39,8 @@ sealed interface SetupProblem {
 
     data object PasswordsDiffer : SetupProblem
 
+    data object PasswordTooLong : SetupProblem
+
     data object GroupsDiffer : SetupProblem
 
     data object GroupsStillDiffer : SetupProblem
@@ -186,6 +188,11 @@ class SetupViewModel(
         if (!validName(vaultName)) {
             password.fill(0)
             problem = SetupProblem.NameInvalid
+            return
+        }
+        if (password.isEmpty()) {
+            password.fill(0)
+            problem = SetupProblem.Policy(PolicyRule.TooShort)
             return
         }
         if (!matches) {
@@ -413,7 +420,7 @@ class SetupViewModel(
         val rule = (failure as? VaultException)?.rule
         return when {
             rule != null -> SetupProblem.Policy(rule)
-            failureKind(failure) == VaultErrorKind.InvalidInput -> SetupProblem.NameInvalid
+            failureKind(failure) == VaultErrorKind.InvalidInput -> SetupProblem.PasswordTooLong
             else -> SetupProblem.Vault(failureKind(failure))
         }
     }

@@ -43,6 +43,46 @@ private fun DetailLayout.summary() = rows.map { row ->
 
 class DetailLayoutTest {
     @Test
+    fun aLoginShowsItsCustomFieldsInTheirOwnSectionWithSecretsHidden() {
+        val layout = DetailLayouts.of(
+            detail(
+                ItemKind.Login,
+                listOf(
+                    field("username", "ada"),
+                    field("field:1", "fictional-member-77", "Member number"),
+                    field("field:0", "fictional-pin-hint", ""),
+                ),
+                listOf(slot("password"), slot("field:2", label = "Door code"), slot("field:3", filled = false)),
+            ),
+        )
+        val custom = layout.custom.map { row ->
+            when (row) {
+                is DetailRow.Plain -> "${row.key}:${row.label}=${row.value}"
+                is DetailRow.Secret -> "${row.key}:${row.label}=secret"
+            }
+        }
+        assertEquals(
+            listOf(
+                "field:0:Field 1=fictional-pin-hint",
+                "field:1:Member number=fictional-member-77",
+                "field:2:Door code=secret",
+            ),
+            custom,
+        )
+        assertFalse(layout.rows.any { it.key.startsWith("field:") })
+        assertTrue(layout.legacy.isEmpty())
+    }
+
+    @Test
+    fun aCustomRecordKeepsItsFieldsInTheMainRows() {
+        val layout = DetailLayouts.of(
+            detail(ItemKind.CustomRecord, listOf(field("field:0", "value", "Label"))),
+        )
+        assertEquals(listOf("Label=value"), layout.summary())
+        assertTrue(layout.custom.isEmpty())
+    }
+
+    @Test
     fun aCardFollowsTheDesktopOrderAndMergesTheExpiry() {
         val layout = DetailLayouts.of(
             detail(

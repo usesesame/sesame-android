@@ -69,6 +69,9 @@ pub(crate) fn apply(
         recovery_phone: fields.text("recoveryPhone").to_string(),
         recovery_not_applicable: fields.flag("recoveryNotApplicable")?,
         notes: fields.text("notes").to_string(),
+        match_rule: None,
+        custom_fields: None,
+        kept_secrets: None,
     };
     let mut entry = entry_from_input(input).map_err(login_error)?;
     entry.created_at = now;
@@ -89,6 +92,8 @@ pub(crate) fn apply(
             }
             updated.import_source = previous.import_source.clone();
             updated.legacy_fields = previous.legacy_fields.clone();
+            updated.custom_fields = previous.custom_fields.clone();
+            updated.match_rule = previous.match_rule;
             updated.favourite = previous.favourite;
             updated.last_used_at = previous.last_used_at;
             updated.totp = resolved_totp(totp_input, previous.totp.clone());

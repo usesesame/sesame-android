@@ -4,6 +4,7 @@ use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use base64::Engine;
 use serde_json::json;
 use sesame_core::crypto::{encrypt_bytes, serialize_payload};
+use sesame_core::loader::{Credential, VaultLoader};
 use sesame_core::types::VaultPayload;
 use sesame_sync::devicelist::{DeviceList, DeviceListEntry};
 use sesame_sync::engine::{
@@ -395,12 +396,12 @@ fn the_newcomer_joins_with_the_right_code_and_adopts_the_synced_vault() {
     .expect("state");
     assert!(state.pending_join.is_none());
     assert_eq!(state.activated_epoch, 1);
-    let backups = std::fs::read_dir(sesame_sync::conflict_backup::backup_dir(
-        &inner(&service).dir,
-    ))
-    .expect("backups")
-    .count();
-    assert_eq!(backups, 1);
+    let check = crate::sync::key_check::load(inner(&service)).expect("key check");
+    assert!(session
+        .with_core(|core| Ok(check.describes_vault(&state.vault_id, 1, core.vault_ref()?)))
+        .expect("vault"));
+    assert!(conflict_copies(&service).is_empty());
+    assert_eq!(join_copies(&session).len(), 1);
     assert!(status
         .recovery_kit
         .as_ref()
@@ -564,4 +565,337 @@ fn a_kit_from_an_unfinished_setup_is_not_kept() {
     );
     assert_eq!(result, Err(SyncFailure::InvalidInput));
     assert_eq!(server.requests().len(), before);
+}
+
+fn conflict_copies(service: &Arc<crate::sync::SyncService>) -> Vec<std::path::PathBuf> {
+    std::fs::read_dir(sesame_sync::conflict_backup::backup_dir(
+        &inner(service).dir,
+    ))
+    .map(|entries| entries.flatten().map(|entry| entry.path()).collect())
+    .unwrap_or_default()
+}
+
+fn join_copies(session: &Arc<VaultSession>) -> Vec<crate::backups::SafetyCopy> {
+    session
+        .safety_copies()
+        .expect("safety copies")
+        .into_iter()
+        .filter(|copy| copy.reason == "join")
+        .collect()
+}
+
+fn earlier_conflict_copy(service: &Arc<crate::sync::SyncService>, session: &Arc<VaultSession>) {
+    let directory = sesame_sync::conflict_backup::backup_dir(&inner(service).dir);
+    session
+        .with_core(|core| {
+            let vault = core.vault_ref()?;
+            let payload = vault
+                .open_payload()
+                .map_err(|_| crate::error::MobileError::Internal)?;
+            let bytes =
+                serde_json::to_vec(&*payload).map_err(|_| crate::error::MobileError::Internal)?;
+            sesame_sync::conflict_backup::write_verified(
+                &directory,
+                vault,
+                sesame_sync::conflict_backup::Side::ThisDevice,
+                4,
+                &bytes,
+                "1700000000",
+            )
+            .map_err(|_| crate::error::MobileError::StorageFailed)?;
+            Ok(())
+        })
+        .expect("earlier copy");
+}
+
+#[test]
+fn joining_with_items_on_the_phone_keeps_a_copy_that_restores_with_the_master_password() {
+    let world = JoinWorld::new();
+    let code = world.lock().expect("world").code.clone();
+    let (service, _server, _pause) = joined_service(&world);
+    service
+        .link_official("a".repeat(32), "Android phone".to_string())
+        .expect("linked");
+    let (session, directory) = local_session();
+    earlier_conflict_copy(&service, &session);
+    service
+        .join_with_code(
+            Arc::clone(&session),
+            code,
+            "Android phone".to_string(),
+            PASSWORD.as_bytes().to_vec(),
+            None,
+        )
+        .expect("joined");
+    assert_eq!(
+        session.vault_name().expect("name"),
+        "Fictional synced vault"
+    );
+    let listed = service
+        .sync_list_conflict_backups(Arc::clone(&session))
+        .expect("conflict backups");
+    assert_eq!(listed.len(), 1);
+    assert!(!listed[0].readable);
+    assert_eq!(listed[0].side, "this-device");
+    assert_eq!(listed[0].revision, 4);
+    let copies = join_copies(&session);
+    assert_eq!(copies.len(), 1);
+    let inspection = session
+        .inspect_safety_copy(copies[0].name.clone(), PASSWORD.as_bytes().to_vec())
+        .expect("the master password opens the copy");
+    assert_eq!(inspection.vault_name, "Fictional Vault");
+    assert_eq!(
+        inspection.login_count as usize,
+        crate::test_support::FIXTURE_LOGINS
+    );
+    assert_eq!(inspection.case, crate::backups::ReplaceCase::DifferentVault);
+    session
+        .replace_from_backup(
+            inspection.token,
+            crate::backups::ReplaceCase::DifferentVault,
+        )
+        .expect("restored");
+    let path = directory
+        .path("vault.sesame")
+        .to_string_lossy()
+        .into_owned();
+    let restored = VaultSession::unlock(path, PASSWORD.as_bytes().to_vec()).expect("unlocked");
+    assert_eq!(restored.vault_name().expect("name"), "Fictional Vault");
+    let logins = restored
+        .with_core(|core| Ok(core.open_payload()?.entries.len()))
+        .expect("logins");
+    assert_eq!(logins, crate::test_support::FIXTURE_LOGINS);
+}
+
+#[test]
+fn joining_with_an_empty_phone_vault_still_keeps_a_copy() {
+    let world = JoinWorld::new();
+    let code = world.lock().expect("world").code.clone();
+    let (service, _server, _pause) = joined_service(&world);
+    service
+        .link_official("a".repeat(32), "Android phone".to_string())
+        .expect("linked");
+    let (session, _kit, _directory) = finished_session();
+    assert_eq!(session.backup_status().expect("status").item_count, 0);
+    service
+        .join_with_code(
+            Arc::clone(&session),
+            code,
+            "Android phone".to_string(),
+            PASSWORD.as_bytes().to_vec(),
+            None,
+        )
+        .expect("joined");
+    assert_eq!(
+        session.vault_name().expect("name"),
+        "Fictional synced vault"
+    );
+    assert_eq!(join_copies(&session).len(), 1);
+    assert!(service
+        .sync_list_conflict_backups(Arc::clone(&session))
+        .expect("conflict backups")
+        .is_empty());
+}
+
+#[test]
+fn the_copy_kept_by_a_join_of_the_same_vault_restores_under_the_joined_key() {
+    let world = JoinWorld::new();
+    let code = world.lock().expect("world").code.clone();
+    let (service, _server, _pause) = joined_service(&world);
+    service
+        .link_official("a".repeat(32), "Android phone".to_string())
+        .expect("linked");
+    let (session, directory) = local_session();
+    session
+        .with_core(|core| {
+            let mut changed = core.open_payload()?.clone();
+            changed.vault_id = Some(VAULT_ID.to_string());
+            changed.vault_name = "Fictional phone copy under an older key".to_string();
+            core.commit(changed)
+        })
+        .expect("same vault id");
+    service
+        .join_with_code(
+            Arc::clone(&session),
+            code,
+            "Android phone".to_string(),
+            PASSWORD.as_bytes().to_vec(),
+            None,
+        )
+        .expect("joined");
+    let copies = join_copies(&session);
+    assert_eq!(copies.len(), 1);
+    let inspection = session
+        .inspect_safety_copy(copies[0].name.clone(), PASSWORD.as_bytes().to_vec())
+        .expect("the master password opens the copy");
+    assert_eq!(
+        inspection.vault_name,
+        "Fictional phone copy under an older key"
+    );
+    session
+        .replace_from_backup(inspection.token, inspection.case)
+        .expect("restored");
+    let restored = VaultLoader::load(
+        &std::fs::read(directory.path("vault.sesame")).expect("vault"),
+        Credential::MasterPassword(PASSWORD),
+    )
+    .expect("opens with the master password");
+    assert_eq!(*restored.key, world.lock().expect("world").vault_key);
+    assert_eq!(
+        restored.payload.vault_name,
+        "Fictional phone copy under an older key"
+    );
+    let reopened = VaultSession::unlock_with_sync(
+        directory
+            .path("vault.sesame")
+            .to_string_lossy()
+            .into_owned(),
+        PASSWORD.as_bytes().to_vec(),
+        Arc::clone(&service),
+    )
+    .expect("unlocked with Sync");
+    assert!(reopened
+        .with_core(|core| Ok(crate::sync::transfer::seals_with_current_key(
+            inner(&service),
+            core.vault_ref()?
+        )))
+        .expect("checked"));
+}
+
+#[test]
+fn a_copy_that_cannot_be_written_stops_the_join_and_leaves_the_vault_file_unchanged() {
+    let world = JoinWorld::new();
+    let code = world.lock().expect("world").code.clone();
+    let (service, _server, _pause) = joined_service(&world);
+    service
+        .link_official("a".repeat(32), "Android phone".to_string())
+        .expect("linked");
+    let (session, directory) = local_session();
+    std::fs::write(directory.path("backups"), b"not a folder").expect("blocked backups");
+    let before = std::fs::read(directory.path("vault.sesame")).expect("vault");
+    let result = service.join_with_code(
+        Arc::clone(&session),
+        code,
+        "Android phone".to_string(),
+        PASSWORD.as_bytes().to_vec(),
+        None,
+    );
+    assert_eq!(result, Err(SyncFailure::StorageFailed));
+    assert_eq!(
+        std::fs::read(directory.path("vault.sesame")).expect("vault"),
+        before
+    );
+    assert_eq!(session.vault_name().expect("name"), "Fictional Vault");
+    assert!(!world.lock().expect("world").activated);
+    assert!(conflict_copies(&service).is_empty());
+}
+
+fn joined_without_a_kept_kit() -> (
+    Arc<crate::sync::SyncService>,
+    Arc<VaultSession>,
+    crate::sync::SyncJoinStatus,
+    crate::test_support::TestDir,
+) {
+    let world = JoinWorld::new();
+    let code = world.lock().expect("world").code.clone();
+    let (service, _server, _pause) = joined_service(&world);
+    service
+        .link_official("a".repeat(32), "Android phone".to_string())
+        .expect("linked");
+    let directory = crate::test_support::TestDir::new();
+    let path = crate::test_support::write_fixture(&directory);
+    let session =
+        VaultSession::unlock_with_sync(path, PASSWORD.as_bytes().to_vec(), Arc::clone(&service))
+            .expect("unlocked");
+    let status = service
+        .join_with_code(
+            Arc::clone(&session),
+            code,
+            "Android phone".to_string(),
+            PASSWORD.as_bytes().to_vec(),
+            None,
+        )
+        .expect("joined");
+    (service, session, status, directory)
+}
+
+#[test]
+fn a_new_kit_from_a_join_stays_until_the_app_confirms_it_was_shown() {
+    let (service, session, status, _directory) = joined_without_a_kept_kit();
+    let kit = status.recovery_kit.expect("new kit");
+
+    let waiting = service
+        .sync_pending_recovery_kit(Arc::clone(&session))
+        .expect("pending kit check")
+        .expect("kit waits");
+    assert_eq!(waiting.recovery_kit, kit);
+    assert_eq!(service.unlink(), Err(SyncFailure::KeyChangeUnfinished));
+    assert_eq!(
+        service.leave(Arc::clone(&session), PASSWORD.as_bytes().to_vec()),
+        Err(SyncFailure::KeyChangeUnfinished)
+    );
+
+    service
+        .sync_acknowledge_recovery_kit(Arc::clone(&session))
+        .expect("confirmed");
+
+    assert!(service
+        .sync_pending_recovery_kit(Arc::clone(&session))
+        .expect("pending kit check")
+        .is_none());
+    assert!(service.unlink().is_ok());
+}
+
+#[test]
+fn a_join_retried_after_a_cut_off_attempt_returns_the_kit_that_attempt_kept() {
+    let world = JoinWorld::new();
+    let code = world.lock().expect("world").code.clone();
+    let (service, _server, _pause) = joined_service(&world);
+    service
+        .link_official("a".repeat(32), "Android phone".to_string())
+        .expect("linked");
+    let (session, _directory) = local_session();
+    let kept_by_the_cut_off_attempt = sesame_core::generate_recovery_kit().expect("kit");
+    crate::sync::join_kit::remember(inner(&service), &kept_by_the_cut_off_attempt, 1)
+        .expect("kept");
+
+    let status = service
+        .join_with_code(
+            Arc::clone(&session),
+            code,
+            "Android phone".to_string(),
+            PASSWORD.as_bytes().to_vec(),
+            None,
+        )
+        .expect("joined");
+
+    assert_eq!(status.recovery_kit, Some(kept_by_the_cut_off_attempt));
+}
+
+#[test]
+fn a_join_with_a_kept_kit_leaves_nothing_for_the_app_to_confirm() {
+    let world = JoinWorld::new();
+    let code = world.lock().expect("world").code.clone();
+    let (service, _server, _pause) = joined_service(&world);
+    service
+        .link_official("a".repeat(32), "Android phone".to_string())
+        .expect("linked");
+    let (session, kit, _directory) = finished_session();
+
+    service
+        .join_with_code(
+            Arc::clone(&session),
+            code,
+            "Android phone".to_string(),
+            PASSWORD.as_bytes().to_vec(),
+            Some(kit),
+        )
+        .expect("joined");
+
+    assert!(crate::sync::join_kit::load(inner(&service)).is_none());
+    assert!(service
+        .sync_pending_recovery_kit(Arc::clone(&session))
+        .expect("pending kit check")
+        .is_none());
+    assert!(service.unlink().is_ok());
 }

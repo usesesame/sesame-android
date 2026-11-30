@@ -31,11 +31,17 @@ enum class SyncProblemKind {
     ServerRefused,
     Fork,
     Internal,
+    TryLater,
+    TooLarge,
+    LinkEnded,
+    OtherVault,
+    OtherKey,
 }
 
 enum class SyncKitKind {
     Joined,
     NewKey,
+    Pending,
 }
 
 sealed interface SyncStage {
@@ -54,7 +60,9 @@ sealed interface SyncStage {
         val overview: SyncOverview,
         val waiting: Boolean = false,
         val error: String? = null,
-    ) : SyncStage
+    ) : SyncStage {
+        val replaceWarning: String? get() = SyncCopy.joinWarning(overview.phoneItemCount)
+    }
 
     data class Joined(
         val overview: SyncOverview,
@@ -74,6 +82,7 @@ sealed interface SyncStage {
     data class NeedsNewKey(
         val working: Boolean = false,
         val passwordError: String? = null,
+        val unfinished: Boolean = false,
     ) : SyncStage
 
     data class ShowKit(
@@ -121,6 +130,7 @@ class SyncViewModel(
     private var staleReloads = 0
     private var loadGeneration: Int? = null
     private var keptKit: ByteArray? = null
+    private var acknowledging = false
     private val removeLockListener = sessions.addLockListener {
         scheduler.runOnMain { invalidated() }
     }
@@ -134,10 +144,10 @@ class SyncViewModel(
             is SyncStage.Conflict -> SyncCopy.SUMMARY_CONFLICT
             is SyncStage.NeedsNewKey -> SyncCopy.SUMMARY_KEY
             is SyncStage.Backups, is SyncStage.Leave, is SyncStage.Unlink -> SyncCopy.SUMMARY_JOINED
-            is SyncStage.ShowKit -> if ((stage as SyncStage.ShowKit).kind == SyncKitKind.Joined) {
-                SyncCopy.SUMMARY_JOINED
-            } else {
+            is SyncStage.ShowKit -> if ((stage as SyncStage.ShowKit).kind == SyncKitKind.NewKey) {
                 SyncCopy.SUMMARY_KEY
+            } else {
+                SyncCopy.SUMMARY_JOINED
             }
             is SyncStage.Problem -> SyncCopy.SUMMARY_ATTENTION
         }
@@ -321,8 +331,7 @@ class SyncViewModel(
             if (!isCurrent(expected)) return@load
             result.fold(
                 onSuccess = {
-                    applyOverview(it, null)
-                    if (stage is SyncStage.Joined) syncNow()
+                    applyOverview(it, null) { if (stage is SyncStage.Joined) syncNow() }
                 },
                 onFailure = { stage = problemFor(it) },
             )
@@ -418,7 +427,9 @@ class SyncViewModel(
                 },
                 onFailure = {
                     val problem = problemOrNull(it)
-                    if (problem != null) {
+                    if (it.toSyncErrorKind() == SyncErrorKind.KeyChangeUnfinished) {
+                        showKitOrFinishKeyChange()
+                    } else if (problem != null) {
                         stage = problem
                     } else {
                         val shown = stage as? SyncStage.NeedsNewKey ?: return@takeNewKey
@@ -437,11 +448,27 @@ class SyncViewModel(
     }
 
     fun continueAfterKit() {
-        val current = stage as? SyncStage.ShowKit ?: return
-        current.kit.fill(0)
-        reload(
-            if (current.kind == SyncKitKind.Joined) SyncCopy.JOINED_NOTICE else SyncCopy.NEW_KEY_NOTICE,
-        )
+        if (stage !is SyncStage.ShowKit || acknowledging) return
+        acknowledging = true
+        val expected = generation
+        controller.acknowledgeRecoveryKit { result ->
+            acknowledging = false
+            if (!isCurrent(expected)) return@acknowledgeRecoveryKit
+            val shown = stage as? SyncStage.ShowKit ?: return@acknowledgeRecoveryKit
+            result.fold(
+                onSuccess = {
+                    shown.kit.fill(0)
+                    reload(
+                        if (shown.kind == SyncKitKind.Joined) {
+                            SyncCopy.JOINED_NOTICE
+                        } else {
+                            SyncCopy.NEW_KEY_NOTICE
+                        },
+                    )
+                },
+                onFailure = { stage = shown.copy(error = SyncCopy.KIT_NOT_CONFIRMED) },
+            )
+        }
     }
 
     fun openBackups() {
@@ -460,7 +487,7 @@ class SyncViewModel(
 
     fun requestRestore(backup: SyncConflictBackup) {
         val current = stage as? SyncStage.Backups ?: return
-        if (current.restoring) return
+        if (current.restoring || !backup.readable) return
         stage = current.copy(confirming = backup, error = null)
     }
 
@@ -510,7 +537,9 @@ class SyncViewModel(
                 onSuccess = { reload(SyncCopy.LEFT) },
                 onFailure = {
                     val problem = problemOrNull(it)
-                    if (problem != null) {
+                    if (it.toSyncErrorKind() == SyncErrorKind.KeyChangeUnfinished) {
+                        showKitOrFinishKeyChange()
+                    } else if (problem != null) {
                         stage = problem
                     } else {
                         val shown = stage as? SyncStage.Leave ?: return@leave
@@ -543,7 +572,11 @@ class SyncViewModel(
                 onSuccess = { reload(SyncCopy.UNLINKED) },
                 onFailure = {
                     val shown = stage as? SyncStage.Unlink ?: return@unlink
-                    stage = shown.copy(working = false, error = SyncCopy.errorMessage(it))
+                    if (it.toSyncErrorKind() == SyncErrorKind.KeyChangeUnfinished) {
+                        showKitOrFinishKeyChange()
+                    } else {
+                        stage = shown.copy(working = false, error = SyncCopy.errorMessage(it))
+                    }
                 },
             )
         }
@@ -614,6 +647,14 @@ class SyncViewModel(
             SyncOutcome.OFFLINE -> stage = SyncStage.Problem(SyncProblemKind.Offline)
             SyncOutcome.SERVER_REFUSED -> stage = SyncStage.Problem(SyncProblemKind.ServerRefused)
             SyncOutcome.FORK_ALARM -> stage = SyncStage.Problem(SyncProblemKind.Fork)
+            SyncOutcome.TRY_LATER -> stage = SyncStage.Problem(
+                SyncProblemKind.TryLater,
+                SyncCopy.retryIn(run.retryAfterSecs),
+            )
+            SyncOutcome.TOO_LARGE -> stage = SyncStage.Problem(SyncProblemKind.TooLarge)
+            SyncOutcome.LINK_ENDED -> stage = SyncStage.Problem(SyncProblemKind.LinkEnded)
+            SyncOutcome.OTHER_VAULT -> stage = SyncStage.Problem(SyncProblemKind.OtherVault)
+            SyncOutcome.OTHER_KEY -> stage = SyncStage.Problem(SyncProblemKind.OtherKey)
             else -> {
                 val loaded = overview ?: return
                 stage = SyncStage.Joined(
@@ -626,13 +667,47 @@ class SyncViewModel(
         }
     }
 
-    private fun applyOverview(loaded: SyncOverview, notice: String?) {
+    private fun showKitOrFinishKeyChange() {
+        val expected = generation
+        controller.pendingRecoveryKit { result ->
+            if (!isCurrent(expected)) return@pendingRecoveryKit
+            val kit = result.getOrNull()
+            stage = if (kit != null) {
+                SyncStage.ShowKit(kit.recoveryKit.toByteArray(Charsets.UTF_8), SyncKitKind.Pending)
+            } else {
+                SyncStage.NeedsNewKey(unfinished = true)
+            }
+        }
+    }
+
+    private fun applyOverview(loaded: SyncOverview, notice: String?, onApplied: () -> Unit = {}) {
         overview = loaded
+        if (!loaded.configured || !loaded.joined) {
+            applyLoaded(loaded, notice)
+            onApplied()
+            return
+        }
+        val expected = generation
+        controller.pendingRecoveryKit { result ->
+            if (!isCurrent(expected)) return@pendingRecoveryKit
+            val kit = result.getOrNull()
+            if (kit != null) {
+                stage = SyncStage.ShowKit(kit.recoveryKit.toByteArray(Charsets.UTF_8), SyncKitKind.Pending)
+            } else {
+                applyLoaded(loaded, notice)
+                onApplied()
+            }
+        }
+    }
+
+    private fun applyLoaded(loaded: SyncOverview, notice: String?) {
         val next: SyncStage = when {
             !loaded.configured -> SyncStage.NotLinked()
             loaded.joined && !loaded.identityPresent -> SyncStage.Problem(SyncProblemKind.IdentityLost)
             loaded.blocker == SyncBlocker.IdentityLost -> SyncStage.Problem(SyncProblemKind.IdentityLost)
             loaded.blocker == SyncBlocker.Removed -> SyncStage.Problem(SyncProblemKind.Removed)
+            loaded.blocker == SyncBlocker.OtherVault -> SyncStage.Problem(SyncProblemKind.OtherVault)
+            loaded.blocker == SyncBlocker.OtherKey -> SyncStage.Problem(SyncProblemKind.OtherKey)
             loaded.blocker == SyncBlocker.Conflict -> SyncStage.Conflict(details = null, loading = false)
             loaded.blocker == SyncBlocker.NeedsNewKey -> SyncStage.NeedsNewKey()
             !loaded.joined -> SyncStage.LinkedNotJoined(loaded)
@@ -661,6 +736,11 @@ class SyncViewModel(
         SyncErrorKind.Incompatible -> SyncStage.Problem(SyncProblemKind.Incompatible)
         SyncErrorKind.IdentityLost -> SyncStage.Problem(SyncProblemKind.IdentityLost)
         SyncErrorKind.Fork -> SyncStage.Problem(SyncProblemKind.Fork)
+        SyncErrorKind.TryLater -> SyncStage.Problem(SyncProblemKind.TryLater)
+        SyncErrorKind.TooLarge -> SyncStage.Problem(SyncProblemKind.TooLarge)
+        SyncErrorKind.LinkEnded -> SyncStage.Problem(SyncProblemKind.LinkEnded)
+        SyncErrorKind.OtherVault -> SyncStage.Problem(SyncProblemKind.OtherVault)
+        SyncErrorKind.OtherKey -> SyncStage.Problem(SyncProblemKind.OtherKey)
         else -> null
     }
 

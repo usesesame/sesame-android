@@ -59,6 +59,8 @@ object SyncCopy {
     const val MASTER_PASSWORD_HINT =
         "Sesame uses it to open the joined vault on this phone. It stays on this phone."
     const val NEW_KEY_PASSWORD_HINT = "Sesame uses it to open the new key. It stays on this phone."
+    const val JOIN_REPLACES_UNKNOWN =
+        "Joining replaces the items on this phone with the synced vault. Sesame first saves a copy of this phone's vault in Backups under Safety copies, and you can restore it there with your master password."
     const val JOIN = "Join Sync"
     const val WAITING_TITLE = "Waiting for the desktop"
     const val WAITING_BODY =
@@ -103,6 +105,8 @@ object SyncCopy {
     const val BACKUPS_BODY =
         "Sesame keeps copies from earlier conflicts, and restoring one replaces the vault on this phone. The other devices change only on the next Sync check."
     const val NO_BACKUPS = "There are no conflict backups on this phone."
+    const val BACKUP_UNOPENABLE =
+        "Sesame keeps this copy, but it was made under another vault key, so it cannot be restored here."
     const val RESTORE = "Restore"
     const val RESTORE_CONFIRM = "Restore this copy"
     const val RESTORE_BODY =
@@ -114,11 +118,16 @@ object SyncCopy {
     const val KEY_TITLE = "A device was removed"
     const val KEY_BODY =
         "Another device was removed from the synced vault, so the vault has a new key. Enter the master password to take the new key on this phone."
+    const val KEY_UNFINISHED_TITLE = "Finish the key change"
+    const val KEY_UNFINISHED_BODY =
+        "A change of the vault key on this phone was not finished, and the new recovery kit has not been shown yet. Sesame kept the kit. Enter the master password to finish the change and see the kit."
     const val TAKE_KEY = "Take the new key"
     const val TAKING_KEY = "Taking the new key"
     const val NEW_KEY_NOTICE = "The new key is active on this phone."
     const val KIT_TITLE = "New recovery kit"
     const val KIT_BODY = "This kit replaces your old one. Save it now. Sesame will not show it again."
+    const val KIT_NOT_CONFIRMED =
+        "Sesame could not confirm that the kit was shown, so it keeps the kit and shows it again the next time you open Sync. Try again."
     const val SAVE_FAILED = "Sesame could not save the recovery kit file. Try again."
 
     const val IDENTITY_TITLE = "Sync identity lost"
@@ -139,6 +148,25 @@ object SyncCopy {
     const val FORK_TITLE = "Devices disagree"
     const val FORK_BODY =
         "The devices disagree about Sync history, so try again, and if it keeps happening, unlink this phone and join again."
+    const val TRY_LATER_TITLE = "Sync server busy"
+    const val TRY_LATER_BODY =
+        "The Sync server is busy right now, so nothing was sent and nothing on this phone changed."
+    const val TOO_LARGE_TITLE = "Vault too large to sync"
+    const val TOO_LARGE_BODY =
+        "This vault is too large to sync, so nothing was sent and the vault on this phone was kept. Remove large attachments to make it smaller, then try again."
+    const val LINK_ENDED_TITLE = "Link this phone again"
+    const val LINK_ENDED_BODY =
+        "This phone is no longer linked to your Sesame account, so Sync stopped and the vault on this phone was kept. Unlink the account, then link it again with a new one-time code."
+    const val LINK_NOT_SAVED =
+        "The server accepted the one-time code, but Sesame could not save the link on this phone, so nothing was kept. Get a new code and link again."
+    const val SYNCED_DATA_UNOPENABLE =
+        "Sesame could not open the synced data, so it did not change the vault on this phone and sent nothing. Try again later."
+    const val OTHER_VAULT_TITLE = "Sync paused on this phone"
+    const val OTHER_VAULT_BODY =
+        "The vault on this phone is not the vault this phone joined in Sync, so Sesame stopped syncing and sent nothing. The vault on this phone stays as it is. Remove Sync and join again to sync this vault, or restore the synced vault from Backups and unlock again."
+    const val OTHER_KEY_TITLE = "Sync paused on this phone"
+    const val OTHER_KEY_BODY =
+        "The vault on this phone is not sealed with the Sync key the other devices use, so Sesame stopped syncing and sent nothing. The vault on this phone stays as it is. Remove Sync and start again, then join with a new code. Sesame keeps this phone's vault under Safety copies in Backups when you join. Restoring that copy replaces the whole vault on this phone and does not add its items to the joined vault, and the next Sync check then replaces the vault on the other devices with that copy."
     const val INTERNAL_TITLE = "Sync stopped"
     const val INTERNAL_BODY = "Sesame could not finish the Sync action, so try again."
     const val TRY_AGAIN = "Try again"
@@ -183,8 +211,18 @@ object SyncCopy {
         return "$label has ${entries(side.entryCount)}.$whenText"
     }
 
-    fun backupTitle(backup: SyncConflictBackup): String =
-        if (backup.side == "this-device") "This phone's copy" else "Other device's copy"
+    fun joinWarning(phoneItems: Int?): String? = when {
+        phoneItems == null -> JOIN_REPLACES_UNKNOWN
+        phoneItems <= 0 -> null
+        else ->
+            "Joining replaces the ${BackupCopy.items(phoneItems)} on this phone with the synced vault. Sesame first saves a copy of this phone's vault in Backups under Safety copies, and you can restore it there with your master password."
+    }
+
+    fun backupTitle(backup: SyncConflictBackup): String = when (backup.side) {
+        "this-device" -> "This phone's copy"
+        "other-device" -> "Other device's copy"
+        else -> "Recovery copy"
+    }
 
     fun backupDetail(
         backup: SyncConflictBackup,
@@ -193,6 +231,7 @@ object SyncCopy {
     ): String {
         val at = backup.createdAt.trim().toULongOrNull()
         val whenText = if (at == null) "" else " Saved ${formatSeconds(at, zone, locale)}."
+        if (!backup.readable) return "$BACKUP_UNOPENABLE$whenText"
         return "${entries(backup.entryCount).replaceFirstChar { it.uppercase() }}.$whenText"
     }
 
@@ -207,6 +246,11 @@ object SyncCopy {
         SyncProblemKind.ServerRefused -> REFUSED_TITLE
         SyncProblemKind.Fork -> FORK_TITLE
         SyncProblemKind.Internal -> INTERNAL_TITLE
+        SyncProblemKind.TryLater -> TRY_LATER_TITLE
+        SyncProblemKind.TooLarge -> TOO_LARGE_TITLE
+        SyncProblemKind.LinkEnded -> LINK_ENDED_TITLE
+        SyncProblemKind.OtherVault -> OTHER_VAULT_TITLE
+        SyncProblemKind.OtherKey -> OTHER_KEY_TITLE
     }
 
     fun problemBody(kind: SyncProblemKind): String = when (kind) {
@@ -217,10 +261,26 @@ object SyncCopy {
         SyncProblemKind.ServerRefused -> REFUSED_BODY
         SyncProblemKind.Fork -> FORK_BODY
         SyncProblemKind.Internal -> INTERNAL_BODY
+        SyncProblemKind.TryLater -> TRY_LATER_BODY
+        SyncProblemKind.TooLarge -> TOO_LARGE_BODY
+        SyncProblemKind.LinkEnded -> LINK_ENDED_BODY
+        SyncProblemKind.OtherVault -> OTHER_VAULT_BODY
+        SyncProblemKind.OtherKey -> OTHER_KEY_BODY
+    }
+
+    fun retryIn(seconds: ULong?): String? = when {
+        seconds == null -> null
+        seconds == 1UL -> "Sesame will check again in 1 second."
+        seconds < 120UL -> "Sesame will check again in $seconds seconds."
+        else -> "Sesame will check again in ${(seconds + 59UL) / 60UL} minutes."
     }
 
     fun problemAction(kind: SyncProblemKind): String = when (kind) {
-        SyncProblemKind.IdentityLost, SyncProblemKind.Removed -> RESET_SYNC
+        SyncProblemKind.IdentityLost,
+        SyncProblemKind.Removed,
+        SyncProblemKind.OtherVault,
+        SyncProblemKind.OtherKey,
+        -> RESET_SYNC
         else -> TRY_AGAIN
     }
 
@@ -241,6 +301,14 @@ object SyncCopy {
         SyncErrorKind.Internal -> INTERNAL_BODY
         SyncErrorKind.Busy -> "Sesame is already checking Sync."
         SyncErrorKind.Stale -> "The vault or Sync setup changed before Sesame finished. Check the current state and try again."
+        SyncErrorKind.TryLater -> TRY_LATER_BODY
+        SyncErrorKind.TooLarge -> TOO_LARGE_BODY
+        SyncErrorKind.LinkEnded -> LINK_ENDED_BODY
+        SyncErrorKind.LinkNotSaved -> LINK_NOT_SAVED
+        SyncErrorKind.OtherVault -> OTHER_VAULT_BODY
+        SyncErrorKind.KeyChangeUnfinished -> KEY_UNFINISHED_BODY
+        SyncErrorKind.OtherKey -> OTHER_KEY_BODY
+        SyncErrorKind.SyncedDataUnopenable -> SYNCED_DATA_UNOPENABLE
     }
 
     fun joinError(error: Throwable): String =

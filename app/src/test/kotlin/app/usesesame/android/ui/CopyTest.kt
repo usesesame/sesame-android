@@ -22,13 +22,53 @@ class CopyTest {
     }
 
     @Test
+    fun aNewerVaultAndAFailedUpgradeSayNothingChanged() {
+        assertTrue(Copy.errorMessage(VaultErrorKind.VaultNewerFormat).contains("Update Sesame"))
+        assertTrue(Copy.errorMessage(VaultErrorKind.UpgradeNotSaved).contains("nothing changed"))
+    }
+
+    @Test
+    fun aDamagedVaultSaysSoAndClaimsOnlyWhatSesameKnows() {
+        val message = Copy.errorMessage(VaultErrorKind.VaultDamaged)
+        assertEquals(Copy.VAULT_DAMAGED, message)
+        assertTrue(message.contains("damaged or in a form Sesame cannot use"))
+        assertTrue(message.contains("did not change the file"))
+        assertFalse(message == Copy.errorMessage(VaultErrorKind.UnlockFailed))
+        assertFalse(message.contains("with that password"))
+        assertFalse(message.contains("no master password"))
+        assertFalse(message.contains("recovery kit can open"))
+        assertFalse(message.contains("still there"))
+        assertFalse(message.contains("(") || message.contains(")"))
+        assertFalse(message.contains("\u2014") || message.contains("\u2013") || message.contains(" - "))
+    }
+
+    @Test
+    fun aVaultFileThatCannotBeReadSaysSoAndIsNotAWrongPassword() {
+        val message = Copy.errorMessage(VaultErrorKind.VaultUnreadable)
+        assertEquals(Copy.VAULT_UNREADABLE, message)
+        assertTrue(message.contains("could not read the vault file"))
+        assertTrue(message.contains("did not change the file"))
+        assertFalse(message == Copy.errorMessage(VaultErrorKind.UnlockFailed))
+        assertFalse(message == Copy.errorMessage(VaultErrorKind.VaultDamaged))
+        assertFalse(message.contains("damaged"))
+        assertFalse(message.contains("(") || message.contains(")"))
+        assertFalse(message.contains("\u2014") || message.contains("\u2013") || message.contains(" - "))
+    }
+
+    @Test
     fun aMissingItemUsesKindNeutralWording() {
         assertEquals("That item is no longer in the vault.", Copy.errorMessage(VaultErrorKind.ItemNotFound))
     }
 
     @Test
     fun everyRefusalHasAPlainSentence() {
-        val refusals = listOf(FillRefusal.NoPasswordField, FillRefusal.TooComplex) +
+        val refusals = listOf(
+            FillRefusal.NoPasswordField,
+            FillRefusal.TooComplex,
+            FillRefusal.UnknownWebsite,
+            FillRefusal.NotARecognisedBrowser,
+            FillRefusal.BrowserSignerNotListed,
+        ) +
             RefusalReason.entries.map { FillRefusal.UnsafeRequester(it) }
         refusals.forEach { assertTrue(Copy.refusalMessage(it).endsWith(".")) }
     }

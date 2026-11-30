@@ -7,5 +7,14 @@
             android:exported="false"
             android:theme="@style/Theme.Sesame"
             android:windowSoftInputMode="adjustResize" />
+        <activity
+            android:name=".ui.SyncJoinProbeActivity"
+            android:exported="false"
+            android:theme="@style/Theme.Sesame"
+            android:windowSoftInputMode="adjustResize" />
+        <receiver
+            android:name=".clipboard.ClipboardProbeReceiver"
+            android:exported="false"
+            android:process=":clipprobe" />
     </application>
 </manifest>

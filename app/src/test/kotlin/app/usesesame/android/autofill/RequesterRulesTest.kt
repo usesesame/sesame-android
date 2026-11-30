@@ -79,4 +79,62 @@ class RequesterRulesTest {
         assertEquals("a.b", RequesterRules.displayLabel("\u0000\n", "a.b"))
         assertEquals(64, RequesterRules.displayLabel("x".repeat(200), "a.b").length)
     }
+
+    @Test
+    fun labelsDropDirectionControlsAndLineSeparators() {
+        val controls = "\u061c\u200e\u200f\u202a\u202b\u202c\u202d\u202e\u2066\u2067\u2068\u2069\u2028\u2029\u0085"
+        assertEquals("BankSesame", RequesterRules.displayLabel("Bank${controls}Sesame", "a.b"))
+        assertEquals("Bank Sesame", RequesterRules.displayLabel("Bank\u202e\u2066 Sesame", "a.b"))
+        assertEquals("a.b", RequesterRules.displayLabel(controls, "a.b"))
+        assertEquals("Exämple 日本語", RequesterRules.displayLabel("Exämple 日本語", "a.b"))
+    }
+
+    @Test
+    fun labelsDropInvisibleAndFormatCharacters() {
+        val invisible = "\u200b\u2060\ufeff\u00ad\u180e\u200c\u200d\u2061\u2064"
+        assertEquals("Northwind", RequesterRules.displayLabel("North${invisible}wind", "test.example.app"))
+        assertEquals("test.example.app", RequesterRules.displayLabel(invisible, "test.example.app"))
+        assertEquals("Northwind", RequesterRules.displayLabel("North\udb40\udc01wind", "test.example.app"))
+        assertEquals("Exämple 日本語", RequesterRules.displayText("Exämple 日本語"))
+    }
+
+    @Test
+    fun labelsKeepJoinersBetweenVisibleCharacters() {
+        val persian = "می\u200cخواهم"
+        assertEquals(persian, RequesterRules.displayLabel(persian, "test.example.app"))
+        val family = "\ud83d\udc69\u200d\ud83d\udc69\u200d\ud83d\udc67"
+        assertEquals(family, RequesterRules.displayLabel(family, "test.example.app"))
+        val indic = "क\u094d\u200dष"
+        assertEquals(indic, RequesterRules.displayLabel(indic, "test.example.app"))
+    }
+
+    @Test
+    fun labelsDropJoinersThatAreNotBetweenVisibleCharacters() {
+        val packageName = "test.example.app"
+        assertEquals("Bank", RequesterRules.displayLabel("\u200cBank", packageName))
+        assertEquals("Bank", RequesterRules.displayLabel("Bank\u200d", packageName))
+        assertEquals("Bank  Sesame", RequesterRules.displayLabel("Bank \u200c Sesame", packageName))
+        assertEquals("BankSesame", RequesterRules.displayLabel("Bank\u200b\u200cSesame", packageName))
+        assertEquals("BankSesame", RequesterRules.displayLabel("Bank\u200c\u200dSesame", packageName))
+        assertEquals("BankSesame", RequesterRules.displayLabel("Bank\u200e\u200cSesame", packageName))
+        assertEquals(packageName, RequesterRules.displayLabel("\u200c\u200d", packageName))
+    }
+
+    @Test
+    fun labelsOfBlankLookingLettersFallBackToThePackageName() {
+        val packageName = "test.example.app"
+        listOf(0x3164, 0x115f, 0x1160, 0xffa0, 0x2800, 0x034f, 0x17b4, 0x17b5).forEach { codePoint ->
+            val letter = String(Character.toChars(codePoint))
+            assertEquals(packageName, RequesterRules.displayLabel(letter, packageName))
+            assertEquals(packageName, RequesterRules.displayLabel(" $letter$letter ", packageName))
+        }
+        assertEquals(packageName, RequesterRules.displayLabel("\u3164\u2800\u115f\u1160\uffa0\u034f  ", packageName))
+        assertEquals(packageName, RequesterRules.displayLabel("\u3164\u200c\u2800", packageName))
+    }
+
+    @Test
+    fun labelsWithAVisibleCharacterKeepBlankLookingLetters() {
+        assertEquals("Bank\u3164Sesame", RequesterRules.displayLabel("Bank\u3164Sesame", "test.example.app"))
+        assertEquals("\u3164B", RequesterRules.displayLabel("\u3164B", "test.example.app"))
+    }
 }

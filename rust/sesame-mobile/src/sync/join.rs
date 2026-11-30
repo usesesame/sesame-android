@@ -1,3 +1,4 @@
+use std::cell::Cell;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -16,6 +17,7 @@ use sesame_core::{
 use sesame_sync::engine::{verify_server_view, ServerView};
 use sesame_sync::flow::{apply_join_package, join_action, new_join_state, JoinAction};
 use sesame_sync::identity::DeviceIdentity;
+use sesame_sync::key_change::PreparedRecovery;
 use sesame_sync::pairing::{package_key_commitment, ApproverIdentity, NewDeviceIdentity};
 use sesame_sync::pake::Offer;
 use sesame_sync::request::KeyPackageV3;
@@ -33,7 +35,7 @@ use crate::presence::verify_master_password;
 use crate::session::VaultSession;
 use crate::sync::http::{Call, CallProblem};
 use crate::sync::link::{connect, validate_device_name};
-use crate::sync::protector::{ensure_protection, load_identity, ProtectionAdapter};
+use crate::sync::protector::{load_identity, require_key, KeyUse, ProtectionAdapter};
 use crate::sync::transfer::digest_after_commit;
 use crate::sync::{files, Inner, SyncFailure, SyncJoinStatus};
 
@@ -69,7 +71,7 @@ fn parse<T: serde::de::DeserializeOwned>(bytes: &[u8]) -> Result<T, SyncFailure>
 }
 
 fn read_join_state(inner: &Inner) -> Result<Option<SyncState>, SyncFailure> {
-    ensure_protection(&inner.protector)?;
+    require_key(&inner.dir, &inner.protector, KeyUse::Read)?;
     let adapter = ProtectionAdapter::new(Arc::clone(&inner.protector));
     Ok(sesame_sync::state::read_protected_with(
         &files::state_path(&inner.dir),
@@ -78,7 +80,7 @@ fn read_join_state(inner: &Inner) -> Result<Option<SyncState>, SyncFailure> {
 }
 
 fn save_state(inner: &Inner, state: &SyncState) -> Result<(), SyncFailure> {
-    ensure_protection(&inner.protector)?;
+    require_key(&inner.dir, &inner.protector, KeyUse::Write)?;
     let adapter = ProtectionAdapter::new(Arc::clone(&inner.protector));
     sesame_sync::state::write_protected_with(&files::state_path(&inner.dir), state, &adapter)
         .map_err(|_| SyncFailure::StorageFailed)
@@ -92,7 +94,7 @@ fn check_available(client: &Call) -> Result<(), SyncFailure> {
         }
         Err(CallProblem::Removed) => Ok(()),
         Err(CallProblem::NotFound) => Err(SyncFailure::NotEnrolled),
-        Err(CallProblem::RateLimited(_)) => Err(SyncFailure::Offline),
+        Err(CallProblem::TryLater(_)) => Err(SyncFailure::TryLater),
         Err(problem) => Err(SyncFailure::from_message(problem.message())),
     }
 }
@@ -199,7 +201,7 @@ fn poll_answer(inner: &Inner, client: &Call) -> Result<Vec<u8>, SyncFailure> {
         cancelled(inner)?;
         let status = match client.get(PATH_PAIRING_MINE, MAX_RESPONSE_BYTES as i64) {
             Ok(bytes) => parse::<PairingStatus>(&bytes)?,
-            Err(CallProblem::RateLimited(seconds)) => {
+            Err(CallProblem::TryLater(seconds)) => {
                 backoff(inner, seconds)?;
                 continue;
             }
@@ -270,7 +272,7 @@ fn wait_for_package(
                     JoinAction::WaitForAnswer => return Err(SyncFailure::ServerRefused),
                 }
             }
-            Err(CallProblem::RateLimited(seconds)) => {
+            Err(CallProblem::TryLater(seconds)) => {
                 backoff(inner, seconds)?;
                 continue;
             }
@@ -283,14 +285,72 @@ fn wait_for_package(
     }
 }
 
-fn adopt(
+fn keep_phone_vault(session: &VaultSession, expected_epoch: u64) -> Result<String, SyncFailure> {
+    session
+        .with_core(|core| {
+            core.require_sync_epoch(expected_epoch)?;
+            crate::backups::keep_verified_safety_copy(
+                core.vault_ref()?,
+                crate::backups::JOIN_SAFETY_REASON,
+            )
+        })
+        .map_err(|error| match error {
+            MobileError::SyncStale => SyncFailure::VaultChanged,
+            MobileError::Locked => SyncFailure::Locked,
+            _ => SyncFailure::StorageFailed,
+        })
+}
+
+struct JoinKit {
+    text: Zeroizing<String>,
+    recovery: PreparedRecovery,
+    remembered: bool,
+}
+
+fn kit_for_join(
     inner: &Inner,
+    key: &[u8; 32],
+    epoch: u64,
+    kept_kit: Option<&str>,
+) -> Result<JoinKit, SyncFailure> {
+    if let Some(kept) = kept_kit {
+        let recovery = recovery_for(key, kept).map_err(|_| SyncFailure::Internal)?;
+        return Ok(JoinKit {
+            text: Zeroizing::new(kept.to_string()),
+            recovery,
+            remembered: false,
+        });
+    }
+    let text = match crate::sync::join_kit::load(inner) {
+        Some((text, _)) => text,
+        None => Zeroizing::new(generate_recovery_kit().map_err(|_| SyncFailure::Internal)?),
+    };
+    let recovery = recovery_for(key, &text).map_err(|_| SyncFailure::Internal)?;
+    crate::sync::join_kit::remember(inner, &text, epoch)?;
+    Ok(JoinKit {
+        text,
+        recovery,
+        remembered: true,
+    })
+}
+
+pub(crate) fn vault_opens_with_kit(session: &VaultSession, kit: &str) -> Result<bool, SyncFailure> {
+    session
+        .with_core(|core| kit_opens_vault(core.vault_ref()?, kit))
+        .map_err(|error| match error {
+            MobileError::Locked => SyncFailure::Locked,
+            _ => SyncFailure::StorageFailed,
+        })
+}
+
+fn adopt(
     session: &VaultSession,
     expected_epoch: u64,
     key: [u8; 32],
     payload: VaultPayload,
     secrets: JoinSecrets<'_>,
-    vault_id: &str,
+    plan: &JoinKit,
+    rewriting: &Cell<bool>,
 ) -> Result<Option<String>, SyncFailure> {
     let kept_kit = secrets.kept_kit;
     let secret = password_text(secrets.master_password).map_err(|_| SyncFailure::InvalidInput)?;
@@ -306,26 +366,12 @@ fn adopt(
                 return Err(MobileError::WrongRecoveryKit);
             }
         }
-        let current = vault.open_payload().map_err(|_| MobileError::Internal)?;
-        let local_bytes = serde_json::to_vec(&*current).map_err(|_| MobileError::Internal)?;
-        let stamp = sesame_core::unix_timestamp().to_string();
-        let directory = sesame_sync::conflict_backup::backup_dir(&inner.dir);
-        let written = sesame_sync::conflict_backup::write_verified(
-            &directory,
-            vault,
-            sesame_sync::conflict_backup::Side::ThisDevice,
-            0,
-            &local_bytes,
-            &stamp,
-        )
-        .map_err(|_| MobileError::StorageFailed)?;
-        let _ = sesame_sync::conflict_backup::prune_counting(&directory, &[written]);
-        let kit = install_adopted_vault(vault, key, payload, secret, kept_kit)?;
+        rewriting.set(true);
+        install_adopted_vault(vault, key, payload, secret, plan.recovery.clone())?;
         core.finish_sync_adoption(expected_epoch)?;
-        Ok(kit)
+        Ok(kept_kit.is_none().then(|| plan.text.to_string()))
     });
     key.zeroize();
-    let _ = vault_id;
     result.map_err(|error| match error {
         MobileError::SyncStale => SyncFailure::VaultChanged,
         MobileError::Locked => SyncFailure::Locked,
@@ -335,27 +381,29 @@ fn adopt(
     })
 }
 
+pub(crate) fn recovery_for(key: &[u8; 32], kit: &str) -> Result<PreparedRecovery, MobileError> {
+    let kdf = default_kdf_params();
+    let recovery_key = Zeroizing::new(derive_key(kit, &kdf).map_err(|_| MobileError::Internal)?);
+    let wrap =
+        encrypt_bytes(&recovery_key, key, RECOVERY_WRAP_AAD).map_err(|_| MobileError::Internal)?;
+    Ok(PreparedRecovery { wrap, kdf })
+}
+
 pub(crate) fn install_adopted_vault(
     vault: &mut UnlockedVault,
     key: [u8; 32],
     payload: VaultPayload,
     secret: &str,
-    kept_kit: Option<&str>,
-) -> Result<Option<String>, MobileError> {
+    recovery: PreparedRecovery,
+) -> Result<(), MobileError> {
     let kdf = master_password_kdf_params();
     let wrapping =
         zeroize::Zeroizing::new(derive_key(secret, &kdf).map_err(|_| MobileError::Internal)?);
     let key_wrap = encrypt_bytes(&wrapping, &key, WRAP_AAD).map_err(|_| MobileError::Internal)?;
-    let kit = match kept_kit {
-        Some(kept) => Zeroizing::new(kept.to_string()),
-        None => Zeroizing::new(generate_recovery_kit().map_err(|_| MobileError::Internal)?),
-    };
-    let recovery_kdf = default_kdf_params();
-    let recovery_key = zeroize::Zeroizing::new(
-        derive_key(&kit, &recovery_kdf).map_err(|_| MobileError::Internal)?,
-    );
-    let recovery_wrap =
-        encrypt_bytes(&recovery_key, &key, RECOVERY_WRAP_AAD).map_err(|_| MobileError::Internal)?;
+    let PreparedRecovery {
+        wrap: recovery_wrap,
+        kdf: recovery_kdf,
+    } = recovery;
     let protected = VaultKey::new(key).map_err(|_| MobileError::Internal)?;
     let stale_hello = vault.hello_wrap.take();
     let previous = (
@@ -378,7 +426,7 @@ pub(crate) fn install_adopted_vault(
         return Err(MobileError::StorageFailed);
     }
     drop(previous.5);
-    Ok(kept_kit.is_none().then(|| kit.to_string()))
+    Ok(())
 }
 
 fn complete_join(
@@ -493,6 +541,7 @@ fn complete_join(
     let expected_epoch = session
         .with_core(|core| Ok(core.sync_epoch()))
         .map_err(|_| SyncFailure::Locked)?;
+    keep_phone_vault(session, expected_epoch)?;
     let activation = serde_json::to_vec(&sesame_sync::wire::ActivateBody {
         package_digest: &package.digest(),
     })
@@ -506,15 +555,38 @@ fn complete_join(
             MAX_RESPONSE_BYTES as i64,
         )
         .map_err(|problem| failure(inner, problem))?;
-    let recovery_kit = adopt(
-        inner,
+    crate::sync::key_check::record(inner, &pending.vault_id, package.vault_epoch, &key)?;
+    let plan = kit_for_join(inner, &key, package.vault_epoch, secrets.kept_kit)?;
+    let _marks = inner
+        .kit_marks
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    if plan.remembered {
+        crate::sync::join_kit::mark_written(inner)?;
+    }
+    let rewriting = Cell::new(false);
+    let recovery_kit = match adopt(
         session,
         expected_epoch,
         key,
         payload,
         secrets,
-        &pending.vault_id,
-    )?;
+        &plan,
+        &rewriting,
+    ) {
+        Ok(kit) => kit,
+        Err(failure) => {
+            let untouched =
+                !rewriting.get() || matches!(vault_opens_with_kit(session, &plan.text), Ok(false));
+            if untouched {
+                let _ = crate::sync::join_kit::forget(&inner.dir);
+            }
+            return Err(failure);
+        }
+    };
+    if !plan.remembered {
+        let _ = crate::sync::join_kit::forget(&inner.dir);
+    }
     pending.activated_epoch = package.vault_epoch;
     pending.pending_join = None;
     pending.pending_confirmation = None;

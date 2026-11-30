@@ -36,11 +36,22 @@ class SyncController(
 
     fun blocker(): SyncBlocker = synchronized(monitor) { blocker }
 
+    fun isJoined(): Boolean = runCatching {
+        gateway.localStatus().let { it.enrolled && it.joined }
+    }.getOrDefault(false)
+
     fun load(onDone: (Result<SyncOverview>) -> Unit) {
         val token = authority.snapshot()
         scheduler.runInBackground {
             val result = try {
-                Result.success(readOverview())
+                val overview = readOverview()
+                Result.success(
+                    if (overview.configured && !overview.joined) {
+                        overview.copy(phoneItemCount = readWithSession(token) { it.backupStatus().itemCount }.getOrNull())
+                    } else {
+                        overview
+                    },
+                )
             } catch (error: Throwable) {
                 Result.failure(error)
             }
@@ -252,6 +263,22 @@ class SyncController(
         }
     }
 
+    fun pendingRecoveryKit(onDone: (Result<SyncTakeKeyResult?>) -> Unit) {
+        val token = authority.snapshot()
+        scheduler.runInBackground {
+            val result = readWithSession(token) { gateway.pendingRecoveryKit(it) }
+            deliver(token, result, mutate = false, onDone)
+        }
+    }
+
+    fun acknowledgeRecoveryKit(onDone: (Result<Unit>) -> Unit) {
+        val token = authority.snapshot()
+        scheduler.runInBackground {
+            val result = readWithSession(token) { gateway.acknowledgeRecoveryKit(it) }
+            deliver(token, result, mutate = true, onDone)
+        }
+    }
+
     fun leave(masterPassword: ByteArray, onDone: (Result<Boolean>) -> Unit) {
         val token = authority.snapshot()
         val started = synchronized(monitor) {
@@ -283,6 +310,8 @@ class SyncController(
                     }
                 } else if (delivered.exceptionOrNull()?.toSyncErrorKind() == SyncErrorKind.IdentityLost) {
                     synchronized(monitor) { blocker = SyncBlocker.IdentityLost }
+                } else if (delivered.exceptionOrNull()?.toSyncErrorKind() == SyncErrorKind.KeyChangeUnfinished) {
+                    synchronized(monitor) { blocker = SyncBlocker.NeedsNewKey }
                 }
                 onDone(delivered)
             }
@@ -317,6 +346,8 @@ class SyncController(
                         blocker = SyncBlocker.None
                         lastRun = null
                     }
+                } else if (delivered.exceptionOrNull()?.toSyncErrorKind() == SyncErrorKind.KeyChangeUnfinished) {
+                    synchronized(monitor) { blocker = SyncBlocker.NeedsNewKey }
                 }
                 onDone(delivered)
             }
@@ -324,7 +355,10 @@ class SyncController(
     }
 
     fun onUnlocked() {
-        val blocked = synchronized(monitor) { closed || blocker != SyncBlocker.None }
+        val blocked = synchronized(monitor) {
+            if (blocker == SyncBlocker.OtherVault || blocker == SyncBlocker.OtherKey) blocker = SyncBlocker.None
+            closed || blocker != SyncBlocker.None
+        }
         if (blocked) return
         scheduleAuto()
     }
@@ -448,6 +482,7 @@ class SyncController(
                     if (status.outcome == SyncOutcome.PULLED) authority.invalidate()
                     onDone?.invoke(Result.success(summary))
                     finishRun()
+                    if (status.outcome == SyncOutcome.TRY_LATER) scheduleRetry(status.retryAfterSecs)
                 } else {
                     val failure = Result.failure<SyncRunSummary>(result.exceptionOrNull()!!)
                     if (failure.exceptionOrNull()?.toSyncErrorKind() == SyncErrorKind.IdentityLost) {
@@ -466,7 +501,14 @@ class SyncController(
         deviceCount = status.deviceCount.toInt(),
         lastConfirmedAt = status.lastConfirmedAt,
         peerConfirmedAt = status.peerConfirmedAt,
+        retryAfterSecs = status.retryAfterSecs,
     )
+
+    private fun scheduleRetry(retryAfterSecs: ULong?) {
+        if (synchronized(monitor) { closed || blocker != SyncBlocker.None }) return
+        val seconds = (retryAfterSecs ?: DEFAULT_RETRY_SECS).coerceIn(MIN_RETRY_SECS, MAX_RETRY_SECS)
+        scheduleAuto(seconds.toLong() * 1000)
+    }
 
     private fun finishRun() {
         val needsAnother = synchronized(monitor) {
@@ -477,8 +519,8 @@ class SyncController(
         if (needsAnother) scheduleAuto()
     }
 
-    private fun scheduleAuto() {
-        val cancel = scheduler.postDelayed(AUTO_SYNC_DELAY_MS) {
+    private fun scheduleAuto(delayMs: Long = AUTO_SYNC_DELAY_MS) {
+        val cancel = scheduler.postDelayed(delayMs) {
             synchronized(monitor) { debounce = null }
             runAutomatic()
         }
@@ -515,5 +557,8 @@ class SyncController(
 
     private companion object {
         const val AUTO_SYNC_DELAY_MS = 2_000L
+        const val DEFAULT_RETRY_SECS = 5UL
+        const val MIN_RETRY_SECS = 1UL
+        const val MAX_RETRY_SECS = 300UL
     }
 }

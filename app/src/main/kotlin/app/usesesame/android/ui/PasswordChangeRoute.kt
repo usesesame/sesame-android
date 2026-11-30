@@ -4,6 +4,7 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import java.io.IOException
@@ -43,6 +44,7 @@ fun PasswordChangeRoute(model: PasswordChangeViewModel, onClose: () -> Unit) {
         PasswordChangeStep.NewPassword -> {
             val newPassword = rememberPasswordInput()
             val confirmation = rememberPasswordInput()
+            val pausesSync = remember { model.pausesSync() }
             PasswordChangeNewPasswordScreen(
                 newPassword = newPassword,
                 confirmation = confirmation,
@@ -52,6 +54,8 @@ fun PasswordChangeRoute(model: PasswordChangeViewModel, onClose: () -> Unit) {
                 onNewPasswordChanged = { model.checkNewPassword(newPassword.copyBytes()) },
                 onChange = { model.submit(newPassword.copyBytes(), confirmation.copyBytes()) },
                 onBack = { model.back() },
+                pausesSync = pausesSync,
+                onCancel = close,
             )
         }
         PasswordChangeStep.Kit -> PasswordChangeKitScreen(

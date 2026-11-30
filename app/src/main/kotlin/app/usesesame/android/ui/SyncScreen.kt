@@ -242,6 +242,10 @@ private fun SyncLinked(
         },
     ) {
         BodyText(SyncCopy.LINKED_BODY)
+        stage.replaceWarning?.let {
+            Spacer(Modifier.height(Spacing.s3))
+            BodyText(it)
+        }
         Spacer(Modifier.height(Spacing.s5))
         PasswordField(
             input = pairingCode,
@@ -371,7 +375,12 @@ private fun SyncConflict(stage: SyncStage.Conflict, actions: SyncActions) {
 @Composable
 private fun SyncNeedsNewKey(stage: SyncStage.NeedsNewKey, actions: SyncActions, password: PasswordInput) {
     PageScreen(
-        header = { PageHeader(SyncCopy.KEY_TITLE, onBack = if (stage.working) null else actions.onBack) },
+        header = {
+            PageHeader(
+                if (stage.unfinished) SyncCopy.KEY_UNFINISHED_TITLE else SyncCopy.KEY_TITLE,
+                onBack = if (stage.working) null else actions.onBack,
+            )
+        },
         bottom = {
             ButtonStack {
                 PrimaryButton(
@@ -382,7 +391,7 @@ private fun SyncNeedsNewKey(stage: SyncStage.NeedsNewKey, actions: SyncActions, 
             }
         },
     ) {
-        BodyText(SyncCopy.KEY_BODY)
+        BodyText(if (stage.unfinished) SyncCopy.KEY_UNFINISHED_BODY else SyncCopy.KEY_BODY)
         Spacer(Modifier.height(Spacing.s4))
         PasswordField(
             input = password,
@@ -434,7 +443,11 @@ private fun SyncBackups(stage: SyncStage.Backups, actions: SyncActions) {
                         modifier = Modifier.padding(top = Spacing.s3),
                     )
                     MetaText(SyncCopy.backupDetail(backup), Modifier.padding(top = 2.dp))
-                    TextAction(SyncCopy.RESTORE, { actions.onRestore(backup) }, enabled = !stage.restoring)
+                    if (backup.readable) {
+                        TextAction(SyncCopy.RESTORE, { actions.onRestore(backup) }, enabled = !stage.restoring)
+                    } else {
+                        Spacer(Modifier.height(Spacing.s3))
+                    }
                 }
                 HorizontalDivider(color = SesameTheme.colors.borderSoft)
             }
@@ -499,7 +512,7 @@ private fun SyncProblem(stage: SyncStage.Problem, actions: SyncActions) {
         bottom = {
             PrimaryButton(
                 text = SyncCopy.problemAction(stage.kind),
-                onClick = if (stage.kind == SyncProblemKind.IdentityLost || stage.kind == SyncProblemKind.Removed) {
+                onClick = if (SyncCopy.problemAction(stage.kind) == SyncCopy.RESET_SYNC) {
                     actions.onReset
                 } else {
                     actions.onRetry
@@ -512,7 +525,7 @@ private fun SyncProblem(stage: SyncStage.Problem, actions: SyncActions) {
             Spacer(Modifier.height(Spacing.s2))
             MetaText(it)
         }
-        if (stage.kind == SyncProblemKind.Internal) {
+        if (stage.kind == SyncProblemKind.Internal || stage.kind == SyncProblemKind.LinkEnded) {
             Spacer(Modifier.height(Spacing.s2))
             TextAction(SyncCopy.UNLINK, actions.onReset, destructive = true)
         }

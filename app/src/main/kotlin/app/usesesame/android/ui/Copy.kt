@@ -2,6 +2,8 @@ package app.usesesame.android.ui
 
 import app.usesesame.android.autofill.FillRefusal
 import app.usesesame.android.autofill.RefusalReason
+import app.usesesame.android.autofill.Requester
+import app.usesesame.android.autofill.RequesterRules
 import app.usesesame.android.generator.Separator
 import app.usesesame.android.generator.Strength
 import app.usesesame.android.vault.ItemKind
@@ -78,6 +80,7 @@ object Copy {
         "Sesame cannot show a new recovery kit for this vault. Lock it and restore a backup instead."
     const val RETRY = "Try again"
     const val SETUP_PASSWORDS_DIFFER = "Those master passwords do not match."
+    const val SETUP_PASSWORD_TOO_LONG = "That master password is too long, so choose a shorter one."
     const val SETUP_GROUPS_DIFFER = "One or more groups do not match. Check your written kit and try again."
     const val SETUP_GROUPS_STILL_DIFFER =
         "These groups still do not match. Look at your written kit again before trying once more."
@@ -86,6 +89,10 @@ object Copy {
     const val SETUP_NAME_INVALID = "Choose a vault name of 1 to 64 characters without line breaks."
     const val SETUP_CHECKING = "Checking your vault"
     const val UNLOCK_TITLE = "Unlock your vault"
+    const val VAULT_DAMAGED =
+        "Sesame could not open the vault file on this phone because it is damaged or in a form Sesame cannot use. Sesame did not change the file, so do not clear Sesame's storage, which would delete the file and any safety copies kept with it. To use your items now, open the vault on another device that syncs it or from an encrypted backup you saved elsewhere."
+    const val VAULT_UNREADABLE =
+        "Sesame could not read the vault file on this phone, so it could not check your password. Sesame did not change the file. Try again. If it keeps happening, do not clear Sesame's storage, because that deletes the file."
     const val UNLOCK = "Unlock"
     const val MASTER_PASSWORD = "Master password"
     const val LOCK = "Lock"
@@ -124,6 +131,7 @@ object Copy {
     const val DETAILS = "Details"
     const val NOTES = "Notes"
     const val LEGACY_DATA = "Legacy data"
+    const val CUSTOM_FIELDS = "Custom fields"
     const val COLLECTION = "Folder"
     const val LOADING = "Loading"
     const val PRESENCE_TITLE = "Confirm it is you"
@@ -316,6 +324,7 @@ object Copy {
         is SetupProblem.Policy -> policyMessage(problem.rule)
         SetupProblem.NameInvalid -> SETUP_NAME_INVALID
         SetupProblem.PasswordsDiffer -> SETUP_PASSWORDS_DIFFER
+        SetupProblem.PasswordTooLong -> SETUP_PASSWORD_TOO_LONG
         SetupProblem.GroupsDiffer -> SETUP_GROUPS_DIFFER
         SetupProblem.GroupsStillDiffer -> SETUP_GROUPS_STILL_DIFFER
         SetupProblem.SaveFailed -> SETUP_SAVE_FAILED
@@ -339,7 +348,7 @@ object Copy {
     }
 
     fun generatorCopied(seconds: Int) =
-        "Copied. It clears from the clipboard after $seconds seconds if nothing else was copied."
+        "Copied. Sesame clears the clipboard after $seconds seconds."
 
     fun generatorStrength(strength: Strength): String = when (strength) {
         Strength.Weak -> "Weak"
@@ -429,6 +438,15 @@ object Copy {
     fun legacyFieldLabel(label: String): String = label.ifBlank { "Imported field" }
 
     fun fillTitle(appLabel: String) = "Fill in $appLabel"
+
+    fun fillName(requester: Requester) =
+        requester.site?.let { RequesterRules.displayText(it.host) } ?: requester.label
+
+    fun fillDetail(requester: Requester) =
+        requester.site?.let { "${RequesterRules.displayText(it.origin)} in ${requester.label}" }
+            ?: requester.target.packageName
+
+    fun noLoginForSite(host: String) = "Sesame has no login saved for ${RequesterRules.displayText(host)}."
 
     fun confirmTitle(username: String, appLabel: String) = "Fill $username into $appLabel?"
 
@@ -585,6 +603,12 @@ object Copy {
         VaultErrorKind.RecoveryClockUnavailable -> "Sesame could not read the phone's time since reboot. Try again before requesting a recovery kit."
         VaultErrorKind.RecoveryRequestInvalid -> "Cancel this recovery kit request and request a new one."
         VaultErrorKind.RecoveryNotReady -> "The new recovery kit is not ready yet."
+        VaultErrorKind.VaultNewerFormat ->
+            "This vault was saved by a newer version of Sesame. Update Sesame on this phone to open it."
+        VaultErrorKind.UpgradeNotSaved ->
+            "Sesame could not keep a copy of this vault before upgrading it, so it did not open the vault and nothing changed. Try again."
+        VaultErrorKind.VaultDamaged -> VAULT_DAMAGED
+        VaultErrorKind.VaultUnreadable -> VAULT_UNREADABLE
     }
 
     fun refusalMessage(refusal: FillRefusal): String = when (refusal) {
@@ -597,5 +621,11 @@ object Copy {
             RefusalReason.NoPackage, RefusalReason.UnknownPackage ->
                 "Sesame could not tell which app is asking."
         }
+        FillRefusal.UnknownWebsite ->
+            "Sesame fills passwords in a browser only on https websites it can identify, and this page did not give a usable address."
+        FillRefusal.NotARecognisedBrowser ->
+            "This app is not a recognised browser, so Sesame does not fill passwords on web pages that it shows."
+        FillRefusal.BrowserSignerNotListed ->
+            "This app has the name of a recognised browser but is not signed like it, so Sesame does not fill passwords here."
     }
 }

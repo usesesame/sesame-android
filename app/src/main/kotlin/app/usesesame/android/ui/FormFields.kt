@@ -93,6 +93,7 @@ fun TextInputField(
                 },
                 modifier = semanticsModifier
                     .fillMaxWidth()
+                    .outsideAutofill()
                     .onFocusChanged { focused = it.isFocused },
             )
         }

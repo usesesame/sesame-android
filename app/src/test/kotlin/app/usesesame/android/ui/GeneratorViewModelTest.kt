@@ -1,7 +1,8 @@
 package app.usesesame.android.ui
 
 import app.usesesame.android.clipboard.ClipboardPort
-import app.usesesame.android.clipboard.SensitiveClipboard
+import app.usesesame.android.clipboard.ClipReading
+import app.usesesame.android.clipboard.testClipboard
 import app.usesesame.android.generator.FakeGeneratorEngine
 import app.usesesame.android.generator.PassphraseOptions
 import app.usesesame.android.generator.PasswordOptions
@@ -41,11 +42,13 @@ class GeneratorViewModelTest {
             this.token = token
         }
 
-        override fun holds(token: String) = this.token == token
+        override fun read() = ClipReading.Readable(token)
 
         override fun clear() {
             token = null
         }
+
+        override fun watch(onChange: () -> Unit) = Unit
     }
 
     private val generator = FakeGeneratorEngine()
@@ -56,7 +59,7 @@ class GeneratorViewModelTest {
     private val model = GeneratorViewModel(
         generator,
         sessions,
-        SensitiveClipboard(port, clipboardScheduler, { "token" }),
+        testClipboard(port, clipboardScheduler),
     )
 
     @Test

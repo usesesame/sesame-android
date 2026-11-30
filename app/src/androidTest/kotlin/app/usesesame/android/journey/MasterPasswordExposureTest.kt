@@ -150,15 +150,15 @@ class MasterPasswordExposureTest {
     fun autofillAndContentCaptureAreOffForMainActivity() {
         launchMain().use { scenario ->
             awaitField()
-            assertWindowHardened(scenario)
+            assertWindowHardened(scenario, requireField = true)
         }
     }
 
     @Test
-    fun autofillAndContentCaptureAreOffForFillActivity() {
+    fun autofillAndContentCaptureAreOffForTheFillWindow() {
         ActivityScenario.launch(FillActivity::class.java).use { scenario ->
             awaitSesameFocus()
-            assertWindowHardened(scenario)
+            assertWindowHardened(scenario, requireField = false)
         }
     }
 
@@ -220,24 +220,29 @@ class MasterPasswordExposureTest {
         )
     }
 
-    private fun <A : android.app.Activity> assertWindowHardened(scenario: ActivityScenario<A>) {
+    private fun <A : android.app.Activity> assertWindowHardened(scenario: ActivityScenario<A>, requireField: Boolean) {
         var autofill = -1
         var capture = -1
         var fieldAutofill: Boolean? = null
         var fieldCapture: Boolean? = null
+        var fieldAutofillType: Int? = null
         scenario.onActivity { activity ->
             val decor = activity.window.decorView
             autofill = decor.importantForAutofill
             capture = decor.importantForContentCapture
-            findEditText(decor)?.let {
+            val field = findEditText(decor)
+            if (requireField) assertNotNull("The window shows no text field to check.", field)
+            field?.let {
                 fieldAutofill = it.isImportantForAutofill
                 fieldCapture = it.isImportantForContentCapture
+                fieldAutofillType = it.autofillType
             }
         }
         assertEquals(View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS, autofill)
         assertEquals(View.IMPORTANT_FOR_CONTENT_CAPTURE_NO_EXCLUDE_DESCENDANTS, capture)
         fieldAutofill?.let { assertFalse("The text field is still offered to autofill.", it) }
         fieldCapture?.let { assertFalse("The text field is still offered to content capture.", it) }
+        fieldAutofillType?.let { assertEquals("The text field still reports an autofill type.", View.AUTOFILL_TYPE_NONE, it) }
     }
 
     private fun launchMain(): ActivityScenario<MainActivity> {

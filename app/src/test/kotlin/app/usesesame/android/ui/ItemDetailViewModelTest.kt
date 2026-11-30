@@ -1,7 +1,8 @@
 package app.usesesame.android.ui
 
 import app.usesesame.android.clipboard.ClipboardPort
-import app.usesesame.android.clipboard.SensitiveClipboard
+import app.usesesame.android.clipboard.ClipReading
+import app.usesesame.android.clipboard.testClipboard
 import app.usesesame.android.session.IDLE_TIMEOUT_MS
 import app.usesesame.android.session.ManualScheduler
 import app.usesesame.android.session.NoIdleScheduler
@@ -31,9 +32,11 @@ private class RecordingPort : ClipboardPort {
         copied.add(text)
     }
 
-    override fun holds(token: String) = false
+    override fun read() = ClipReading.Readable(null)
 
     override fun clear() = Unit
+
+    override fun watch(onChange: () -> Unit) = Unit
 }
 
 private const val LOGIN_ID = "login-1"
@@ -43,7 +46,7 @@ class ItemDetailViewModelTest {
     private val engine = FakeVaultEngine()
     private val scheduler = ManualScheduler()
     private val port = RecordingPort()
-    private val clipboard = SensitiveClipboard(port, NoIdleScheduler(), { "token" })
+    private val clipboard = testClipboard(port)
     private var now = 1_000L
     private val sessions = SessionHolder(engine, { now }, NoIdleScheduler())
     private lateinit var model: ItemDetailViewModel

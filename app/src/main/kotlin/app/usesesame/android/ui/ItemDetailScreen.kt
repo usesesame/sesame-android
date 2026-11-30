@@ -211,6 +211,10 @@ private fun LoadedDetail(
         FieldRow(row, ui.revealed[row.key], actions)
     }
     layout.blocks.forEach { BlockView(it, ui.revealed[it.key], actions) }
+    if (layout.custom.isNotEmpty()) {
+        SectionLabel(Copy.CUSTOM_FIELDS, Modifier.padding(top = Spacing.s5, bottom = Spacing.s1))
+        layout.custom.forEach { FieldRow(it, ui.revealed[it.key], actions) }
+    }
     layout.notes?.let { notes ->
         SectionLabel(Copy.NOTES, Modifier.padding(top = Spacing.s5, bottom = Spacing.s1))
         HorizontalDivider(color = SesameTheme.colors.borderSoft)

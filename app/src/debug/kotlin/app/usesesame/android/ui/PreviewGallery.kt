@@ -1008,6 +1008,7 @@ private val previewSyncBackups = listOf(
         12UL,
         24UL,
         "1793880000",
+        true,
     ),
     SyncConflictBackup(
         "sync-conflict-other-device-11-1793879000.sesame",
@@ -1015,6 +1016,7 @@ private val previewSyncBackups = listOf(
         11UL,
         23UL,
         "1793879000",
+        true,
     ),
 )
 

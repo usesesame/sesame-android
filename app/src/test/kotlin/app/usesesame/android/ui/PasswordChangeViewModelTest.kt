@@ -240,6 +240,26 @@ class PasswordChangeViewModelTest {
     }
 
     @Test
+    fun aNewPasswordTheCoreCannotReadStaysOnItsStepAndKeepsTheCredentials() {
+        reachNewPassword()
+        engine.policyFailure = VaultException(VaultErrorKind.InvalidInput)
+        val long = bytes("a".repeat(4097))
+        model.submit(long, bytes("a".repeat(4097)))
+        scheduler.settle()
+        assertEquals(PasswordChangeStep.NewPassword, model.step)
+        assertEquals(PasswordChangeProblem.PasswordTooLong, model.problem)
+        assertEquals(PasswordChangeCopy.NEW_PASSWORD_TOO_LONG, PasswordChangeCopy.problem(model.problem!!))
+        assertTrue(session().changeCalls.isEmpty())
+        assertWiped(long)
+        assertWiped(engine.policyCalls.single())
+        assertFalse(model.busy)
+        engine.policyFailure = null
+        submit()
+        assertEquals(PasswordChangeStep.Kit, model.step)
+        assertArrayEquals(bytes(SETUP_KIT), session().changeCalls.single().recoveryKitCopy)
+    }
+
+    @Test
     fun wrongCredentialsReturnToTheFirstStepWithTheirMessageAndEmptyTheSecrets() {
         val expected = mapOf(
             VaultErrorKind.WrongRecoveryKit to "That recovery kit is not correct.",
@@ -664,6 +684,7 @@ class PasswordChangeViewModelTest {
     fun everyMessageIsAPlainSentence() {
         val problems = listOf(
             PasswordChangeProblem.PasswordsDiffer,
+            PasswordChangeProblem.PasswordTooLong,
             PasswordChangeProblem.GroupsDiffer,
             PasswordChangeProblem.GroupsStillDiffer,
             PasswordChangeProblem.SaveFailed,
@@ -676,6 +697,7 @@ class PasswordChangeViewModelTest {
             PasswordChangeCopy.NEW_PASSWORD_HINT,
             PasswordChangeCopy.KIT_BODY,
             PasswordChangeCopy.DONE_BODY,
+            PasswordChangeCopy.SYNC_PAUSE_BODY,
             PasswordChangeCopy.leftoverCopies(null),
             PasswordChangeCopy.leftoverCopies(1u),
             PasswordChangeCopy.leftoverCopies(3u),
@@ -683,6 +705,45 @@ class PasswordChangeViewModelTest {
         messages.forEach {
             assertTrue(it, it.endsWith("."))
             assertFalse(it, it.contains("!") || it.contains("—") || it.contains("–"))
+            assertFalse(it, it.contains("(") || it.contains(")"))
         }
+    }
+
+    private fun modelInSync(inSync: () -> Boolean) = PasswordChangeViewModel(
+        VaultRepository(folder.root.resolve("vault"), engine),
+        sessions,
+        scheduler,
+        Random(1),
+        inSync,
+    )
+
+    @Test
+    fun aPhoneInSyncIsToldBeforeTheChangeThatSyncWillPause() {
+        val syncing = modelInSync { true }
+
+        assertTrue(syncing.pausesSync())
+        assertTrue(PasswordChangeCopy.SYNC_PAUSE_BODY.contains("Sync will pause on this phone"))
+        assertTrue(PasswordChangeCopy.SYNC_PAUSE_BODY.contains("Remove Sync and start again"))
+        assertTrue(PasswordChangeCopy.SYNC_PAUSE_BODY.contains("new ${SyncCopy.WEBSITE_CODE.lowercase()}"))
+        assertTrue(PasswordChangeCopy.SYNC_PAUSE_BODY.contains("new ${SyncCopy.PAIRING_CODE.lowercase()}"))
+    }
+
+    @Test
+    fun aPhoneNotInSyncGetsNoSyncWarning() {
+        assertFalse(modelInSync { false }.pausesSync())
+        assertFalse(model.pausesSync())
+    }
+
+    @Test
+    fun aSyncStatusThatCannotBeReadShowsNoWarningAndDoesNotCrash() {
+        assertFalse(modelInSync { error("status unreadable") }.pausesSync())
+    }
+
+    @Test
+    fun aClosedModelShowsNoSyncWarning() {
+        val syncing = modelInSync { true }
+        syncing.release()
+
+        assertFalse(syncing.pausesSync())
     }
 }

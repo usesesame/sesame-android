@@ -2,11 +2,17 @@ mod conflict;
 mod files;
 mod http;
 mod join;
+pub(crate) mod join_kit;
 mod key;
+pub(crate) mod key_check;
 mod leave;
 mod link;
 mod protector;
-mod transfer;
+pub(crate) mod removal;
+pub(crate) mod reseal;
+mod retirement;
+pub(crate) mod transfer;
+pub(crate) mod upgrade;
 
 use std::fmt;
 use std::path::PathBuf;
@@ -28,6 +34,14 @@ pub(crate) use http::CallProblem;
 
 const KEY_INVALIDATED_MESSAGE: &str = "sesame-sync-key-invalidated";
 const SERVICE_RESPONSE_LIMIT: i64 = 64 * 1024;
+pub(crate) const SYNC_TOO_LARGE_MESSAGE: &str =
+    "This vault is too large to sync. Remove large attachments to make it smaller, then try again.";
+pub(crate) const SYNC_LINK_ENDED_MESSAGE: &str = "This phone is no longer linked to your Sesame account. Link it again in Sync with a new one-time code.";
+const SYNC_KEY_CHANGE_UNFINISHED_MESSAGE: &str = "A vault key change on this phone is not finished, and its new recovery kit has not been shown yet. Sesame kept the kit. Finish the key change to see it.";
+pub(crate) const SYNC_OTHER_VAULT_MESSAGE: &str = "The vault on this phone is not the vault this phone joined in Sync, so Sesame stopped syncing and sent nothing. Remove Sync on this phone and join again to sync this vault.";
+pub(crate) const SYNC_OTHER_KEY_MESSAGE: &str = "The vault on this phone is not sealed with the Sync key the other devices use, so Sesame stopped syncing and sent nothing. The vault on this phone stays as it is. Remove Sync on this phone and join again with a new code, and Sesame keeps this phone's vault under Safety copies in Backups when you join. Restoring that copy replaces the whole vault on this phone and does not add its items to the joined vault, and the next Sync check then replaces the vault on the other devices with that copy.";
+pub(crate) const SYNC_DATA_UNOPENABLE_MESSAGE: &str = "Sesame could not open the synced data, so it did not change the vault on this phone and sent nothing. Try again later.";
+pub(crate) const SYNC_LINK_NOT_SAVED_MESSAGE: &str = "The server accepted the one-time code, but Sesame could not save the link on this phone, so nothing was kept. Get a new code and link again.";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, uniffi::Enum)]
 pub enum SyncOutcome {
@@ -42,6 +56,11 @@ pub enum SyncOutcome {
     LeftOrRemoved,
     ForkAlarm,
     IdentityLost,
+    TryLater,
+    TooLarge,
+    LinkEnded,
+    OtherVault,
+    OtherKey,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
@@ -54,6 +73,7 @@ pub struct SyncRunStatus {
     pub last_confirmed_at: Option<u64>,
     pub peer_confirmed_at: Option<u64>,
     pub alarm: Option<String>,
+    pub retry_after_secs: Option<u64>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
@@ -98,6 +118,27 @@ pub struct SyncInspection {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, uniffi::Enum)]
+pub enum SyncLeaveResult {
+    NotInSync,
+    Left,
+    NotReached,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, uniffi::Enum)]
+pub enum VaultRemoval {
+    Removed,
+    Kept,
+    LeftoverFiles,
+    SyncNotWiped,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, uniffi::Record)]
+pub struct RemovalOutcome {
+    pub sync: SyncLeaveResult,
+    pub vault: VaultRemoval,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, uniffi::Enum)]
 pub enum SyncConflictChoice {
     ThisDevice,
     OtherDevice,
@@ -133,6 +174,7 @@ pub struct SyncConflictBackup {
     pub revision: u64,
     pub entry_count: u64,
     pub created_at: String,
+    pub readable: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
@@ -169,6 +211,14 @@ pub enum SyncFailure {
     Cancelled,
     StorageFailed,
     Internal,
+    TryLater,
+    TooLarge,
+    LinkEnded,
+    LinkNotSaved,
+    OtherVault,
+    KeyChangeUnfinished,
+    OtherKey,
+    SyncedDataUnopenable,
 }
 
 impl SyncFailure {
@@ -206,6 +256,16 @@ impl fmt::Display for SyncFailure {
             Self::Cancelled => "Pairing was cancelled.",
             Self::StorageFailed => "Sesame could not save Sync data.",
             Self::Internal => "Sesame hit an internal problem.",
+            Self::TryLater => {
+                "Sesame Sync is busy right now. Nothing changed on this phone. Try again later."
+            }
+            Self::TooLarge => SYNC_TOO_LARGE_MESSAGE,
+            Self::LinkEnded => SYNC_LINK_ENDED_MESSAGE,
+            Self::LinkNotSaved => SYNC_LINK_NOT_SAVED_MESSAGE,
+            Self::OtherVault => SYNC_OTHER_VAULT_MESSAGE,
+            Self::KeyChangeUnfinished => SYNC_KEY_CHANGE_UNFINISHED_MESSAGE,
+            Self::OtherKey => SYNC_OTHER_KEY_MESSAGE,
+            Self::SyncedDataUnopenable => SYNC_DATA_UNOPENABLE_MESSAGE,
         })
     }
 }
@@ -295,6 +355,8 @@ pub trait SyncDeviceProtector: Send + Sync {
 
     fn ensure_available(&self) -> Result<(), SyncProtectionError>;
 
+    fn create_key(&self) -> Result<(), SyncProtectionError>;
+
     fn delete_key(&self) -> Result<bool, SyncProtectionError>;
 }
 
@@ -320,6 +382,8 @@ pub(crate) struct Inner {
     pub(crate) coordinator: Coordinator,
     pub(crate) join_cancel: AtomicBool,
     pub(crate) pause: Arc<dyn Pause>,
+    pub(crate) retirement: Arc<retirement::Retirement>,
+    pub(crate) kit_marks: std::sync::Mutex<()>,
     #[cfg(feature = "e2e")]
     pub(crate) e2e: bool,
 }
@@ -335,6 +399,13 @@ pub(crate) fn skips_capabilities(_inner: &Inner) -> bool {
 }
 
 impl Inner {
+    pub(crate) fn run_transport(&self) -> Arc<dyn SyncTransport> {
+        Arc::new(retirement::RetirableTransport {
+            inner: Arc::clone(&self.transport),
+            retirement: Arc::clone(&self.retirement),
+        })
+    }
+
     pub(crate) fn official_pin(
         &self,
     ) -> Result<sesame_sync::server_trust::CustomServerPin, SyncFailure> {
@@ -355,16 +426,17 @@ impl Inner {
 
     pub(crate) fn refused_to_failure(&self, problem: CallProblem) -> SyncFailure {
         match problem {
-            CallProblem::Offline | CallProblem::RateLimited(_) => SyncFailure::Offline,
+            CallProblem::Offline => SyncFailure::Offline,
+            CallProblem::TryLater(_) => SyncFailure::TryLater,
+            CallProblem::VaultTooLarge | CallProblem::StorageFull => SyncFailure::TooLarge,
+            CallProblem::LinkEnded => SyncFailure::LinkEnded,
             CallProblem::Incompatible(_) => SyncFailure::Incompatible,
             CallProblem::Removed => SyncFailure::IdentityLost,
             CallProblem::NotActivated => SyncFailure::ServerRefused,
             CallProblem::NotFound => SyncFailure::NotEnrolled,
             CallProblem::TooLarge => SyncFailure::ServerRefused,
             CallProblem::Conflict => SyncFailure::ServerRefused,
-            CallProblem::StorageFull | CallProblem::Refused(_) | CallProblem::Rejected => {
-                SyncFailure::ServerRefused
-            }
+            CallProblem::Refused(_) | CallProblem::Rejected => SyncFailure::ServerRefused,
         }
     }
 }
@@ -375,6 +447,14 @@ pub struct SyncService {
 }
 
 impl SyncService {
+    pub(crate) fn inner(&self) -> &Inner {
+        &self.inner
+    }
+
+    pub(crate) fn shared_inner(&self) -> Arc<Inner> {
+        Arc::clone(&self.inner)
+    }
+
     fn build(
         sync_dir: String,
         app_version: String,
@@ -403,6 +483,15 @@ impl SyncService {
         if sesame_sync::version::parse(&app_version).is_none() {
             return Err(SyncFailure::InvalidInput);
         }
+        let retirement = Arc::new(retirement::Retirement::default());
+        let transport: Arc<dyn SyncTransport> = Arc::new(retirement::DeadlineTransport {
+            inner: transport,
+            retirement: Arc::clone(&retirement),
+        });
+        let protector: Arc<dyn SyncDeviceProtector> = Arc::new(retirement::RetirableProtector {
+            inner: protector,
+            retirement: Arc::clone(&retirement),
+        });
         Ok(Arc::new(Self {
             inner: Arc::new(Inner {
                 dir,
@@ -414,6 +503,8 @@ impl SyncService {
                 coordinator: Coordinator::new(),
                 join_cancel: AtomicBool::new(false),
                 pause,
+                retirement,
+                kit_marks: std::sync::Mutex::new(()),
                 #[cfg(feature = "e2e")]
                 e2e: false,
             }),
@@ -463,6 +554,15 @@ impl SyncService {
             return Err(SyncFailure::InvalidInput);
         }
         let name = link::validate_device_name(&connection.device_name)?;
+        let retirement = Arc::new(retirement::Retirement::default());
+        let transport: Arc<dyn SyncTransport> = Arc::new(retirement::DeadlineTransport {
+            inner: transport,
+            retirement: Arc::clone(&retirement),
+        });
+        let protector: Arc<dyn SyncDeviceProtector> = Arc::new(retirement::RetirableProtector {
+            inner: protector,
+            retirement: Arc::clone(&retirement),
+        });
         let service = Arc::new(Self {
             inner: Arc::new(Inner {
                 dir,
@@ -474,6 +574,8 @@ impl SyncService {
                 coordinator: Coordinator::new(),
                 join_cancel: AtomicBool::new(false),
                 pause: Arc::new(ThreadPause),
+                retirement,
+                kit_marks: std::sync::Mutex::new(()),
                 e2e: true,
             }),
         });
@@ -557,6 +659,7 @@ impl SyncService {
     }
 
     pub fn unlink(&self) -> Result<bool, SyncFailure> {
+        key::refuse_while_kit_unseen(&self.inner)?;
         link::unlink(&self.inner)
     }
 
@@ -573,6 +676,10 @@ impl SyncService {
         keep_recovery_kit: Option<Vec<u8>>,
     ) -> Result<SyncJoinStatus, SyncFailure> {
         self.inner.join_cancel.store(false, Ordering::SeqCst);
+        let _ = session.with_core(|core| {
+            core.sync = Some(self.shared_inner());
+            Ok(())
+        });
         let master_password = Zeroizing::new(master_password);
         let keep_recovery_kit = keep_recovery_kit.map(Zeroizing::new);
         join::join_with_code(
@@ -627,11 +734,26 @@ impl SyncService {
         key::take_new_key(&self.inner, &session, &master_password)
     }
 
+    pub fn sync_pending_recovery_kit(
+        &self,
+        session: Arc<VaultSession>,
+    ) -> Result<Option<SyncTakeKeyResult>, SyncFailure> {
+        key::pending_recovery_kit(&self.inner, &session)
+    }
+
+    pub fn sync_acknowledge_recovery_kit(
+        &self,
+        session: Arc<VaultSession>,
+    ) -> Result<(), SyncFailure> {
+        key::acknowledge_recovery_kit(&self.inner, &session)
+    }
+
     pub fn leave(
         &self,
         session: Arc<VaultSession>,
         master_password: Vec<u8>,
     ) -> Result<bool, SyncFailure> {
+        key::refuse_while_kit_unseen(&self.inner)?;
         leave::leave(&self.inner, &session, &master_password)
     }
 }

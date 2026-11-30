@@ -94,6 +94,7 @@ pub(crate) fn target(package: &str, digests: &[String]) -> FillTarget {
     FillTarget {
         package_name: package.to_string(),
         signing_cert_sha256: digests.to_vec(),
+        web_origin: None,
     }
 }
 

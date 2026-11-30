@@ -1,0 +1,39 @@
+{
+  "artifact": "desktop-format-10.sesame",
+  "artifactBytes": 22560,
+  "artifactSha256": "b4701af9d726a146a13043aa1090a4441e250c1ba96edf6c83578746756dc7a6",
+  "compatibility": "older",
+  "coreApiVersion": 1,
+  "counts": {
+    "attachments": 1,
+    "cards": 1,
+    "customRecords": 1,
+    "documents": 1,
+    "favourites": 3,
+    "folders": 2,
+    "identities": 1,
+    "logins": 2,
+    "secureNotes": 1,
+    "softwareLicenses": 1,
+    "sshKeys": 1,
+    "taggedItems": 10,
+    "totalItems": 10,
+    "wifiNetworks": 1
+  },
+  "formatVersion": 10,
+  "helloWrap": false,
+  "kdf": {
+    "algorithm": "argon2id",
+    "iterations": 3,
+    "memoryKiB": 65536,
+    "parallelism": 4
+  },
+  "pinWrap": false,
+  "recoveryWrap": true,
+  "revision": 3,
+  "schema": "sesame.pc-link.expected/1",
+  "setupComplete": true,
+  "sourceCommit": "489d7792efb6afc5f60f17de79c8e3167f64ee96",
+  "sourceSha256": "b4701af9d726a146a13043aa1090a4441e250c1ba96edf6c83578746756dc7a6",
+  "vaultId": "629onBLQlMmpPc4H"
+}

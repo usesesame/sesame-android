@@ -41,7 +41,8 @@ fn a_commit_adds_every_previewed_item_and_reports_the_counts() {
     assert_eq!(login.password, "mixed-login-password");
     assert_eq!(login.totp.as_deref(), Some("JBSWY3DPEHPK3PXP"));
     assert_eq!(login.import_source.as_deref(), Some("bitwarden-json"));
-    assert_eq!(login.legacy_fields.len(), 1);
+    assert!(login.legacy_fields.is_empty());
+    assert_eq!(login.custom_fields.len(), 1);
     assert_eq!(payload.cards[0].number, "4111111111111111");
     assert_eq!(payload.ssh_keys[0].private_key, "mixed-private-key-body");
     assert_eq!(payload.secure_notes[0].content, "mixed-note-body");
