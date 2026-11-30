@@ -31,7 +31,7 @@ jobs:
           node-version: 24
 
       - name: Test the release scripts
-        run: node --test --test-reporter=spec scripts/ 2>&1 | tee "$RUNNER_TEMP/node-test.log"
+        run: node --test --test-reporter=spec 'scripts/*.test.mjs' 2>&1 | tee "$RUNNER_TEMP/node-test.log"
 
       - name: Fail on any failed, skipped or todo script test
         run: node scripts/check-test-results.mjs --node "$RUNNER_TEMP/node-test.log"
