@@ -1073,6 +1073,7 @@ private fun SyncPreview(stage: SyncStage) {
             onSyncNow = {},
             onShowBackups = {},
             onRequestLeave = {},
+            onStopJoining = {},
             onRequestUnlink = {},
             onRetry = {},
             onReset = {},

@@ -129,6 +129,7 @@ fun SyncRoute(
             onSyncNow = model::syncNow,
             onShowBackups = model::openBackups,
             onRequestLeave = model::requestLeave,
+            onStopJoining = model::requestStopJoining,
             onRequestUnlink = model::requestUnlink,
             onRetry = model::retry,
             onReset = model::requestUnlink,

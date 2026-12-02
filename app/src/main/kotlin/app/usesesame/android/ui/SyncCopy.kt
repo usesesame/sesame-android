@@ -167,6 +167,20 @@ object SyncCopy {
     const val OTHER_KEY_TITLE = "Sync paused on this phone"
     const val OTHER_KEY_BODY =
         "The vault on this phone is not sealed with the Sync key the other devices use, so Sesame stopped syncing and sent nothing. The vault on this phone stays as it is. Remove Sync and start again, then join with a new code. Sesame keeps this phone's vault under Safety copies in Backups when you join. Restoring that copy replaces the whole vault on this phone and does not add its items to the joined vault, and the next Sync check then replaces the vault on the other devices with that copy."
+    const val KEYS_UNUSABLE_TITLE = "Sync keys cannot be used"
+    const val KEYS_UNUSABLE_BODY =
+        "This phone's Sync keys do not match this vault, or a test version of Sesame made them in an older format, so Sesame stopped syncing and sent nothing. The vault on this phone stays as it is. Remove Sync and start again, then join with a new code."
+    const val HISTORY_NOT_KEPT_TITLE = "Missed changes cannot be checked"
+    const val HISTORY_NOT_KEPT_BODY =
+        "Sesame could not check the changes this phone missed, because the Sync server sent no history for them, so it applied nothing and stopped syncing on this phone. The vault on this phone stays as it is. Remove Sync and start again, then join with a new code."
+    const val JOIN_OVERTAKEN_TITLE = "This join cannot finish"
+    const val JOIN_OVERTAKEN_BODY =
+        "Another device changed the vault key while this phone was joining, so this join cannot finish. Stop joining with the master password, then join again with a new code."
+    const val STOP_JOINING = "Stop joining"
+    const val STOPPING_JOIN = "Stopping"
+    const val STOP_JOINING_BODY =
+        "Sesame forgets the unfinished join on this phone. The vault on this phone and the link to your account stay."
+    const val JOIN_STOPPED = "The unfinished join was stopped. You can join again with a new code."
     const val INTERNAL_TITLE = "Sync stopped"
     const val INTERNAL_BODY = "Sesame could not finish the Sync action, so try again."
     const val TRY_AGAIN = "Try again"
@@ -251,6 +265,9 @@ object SyncCopy {
         SyncProblemKind.LinkEnded -> LINK_ENDED_TITLE
         SyncProblemKind.OtherVault -> OTHER_VAULT_TITLE
         SyncProblemKind.OtherKey -> OTHER_KEY_TITLE
+        SyncProblemKind.KeysUnusable -> KEYS_UNUSABLE_TITLE
+        SyncProblemKind.HistoryNotKept -> HISTORY_NOT_KEPT_TITLE
+        SyncProblemKind.JoinOvertaken -> JOIN_OVERTAKEN_TITLE
     }
 
     fun problemBody(kind: SyncProblemKind): String = when (kind) {
@@ -266,6 +283,9 @@ object SyncCopy {
         SyncProblemKind.LinkEnded -> LINK_ENDED_BODY
         SyncProblemKind.OtherVault -> OTHER_VAULT_BODY
         SyncProblemKind.OtherKey -> OTHER_KEY_BODY
+        SyncProblemKind.KeysUnusable -> KEYS_UNUSABLE_BODY
+        SyncProblemKind.HistoryNotKept -> HISTORY_NOT_KEPT_BODY
+        SyncProblemKind.JoinOvertaken -> JOIN_OVERTAKEN_BODY
     }
 
     fun retryIn(seconds: ULong?): String? = when {
@@ -280,7 +300,10 @@ object SyncCopy {
         SyncProblemKind.Removed,
         SyncProblemKind.OtherVault,
         SyncProblemKind.OtherKey,
+        SyncProblemKind.KeysUnusable,
+        SyncProblemKind.HistoryNotKept,
         -> RESET_SYNC
+        SyncProblemKind.JoinOvertaken -> STOP_JOINING
         else -> TRY_AGAIN
     }
 
@@ -309,6 +332,9 @@ object SyncCopy {
         SyncErrorKind.KeyChangeUnfinished -> KEY_UNFINISHED_BODY
         SyncErrorKind.OtherKey -> OTHER_KEY_BODY
         SyncErrorKind.SyncedDataUnopenable -> SYNCED_DATA_UNOPENABLE
+        SyncErrorKind.KeysUnusable -> KEYS_UNUSABLE_BODY
+        SyncErrorKind.HistoryNotKept -> HISTORY_NOT_KEPT_BODY
+        SyncErrorKind.JoinOvertaken -> JOIN_OVERTAKEN_BODY
     }
 
     fun joinError(error: Throwable): String =

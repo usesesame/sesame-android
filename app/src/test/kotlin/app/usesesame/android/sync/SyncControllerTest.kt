@@ -246,6 +246,30 @@ class SyncControllerTest {
     }
 
     @Test
+    fun unusableKeysAndMissingHistoryStopAutomaticChecksEvenAfterAnUnlock() {
+        for ((outcome, blocker) in listOf(
+            SyncOutcome.KEYS_UNUSABLE to SyncBlocker.KeysUnusable,
+            SyncOutcome.HISTORY_NOT_KEPT to SyncBlocker.HistoryNotKept,
+        )) {
+            setUp()
+            unlock()
+            joined()
+            gateway.runStatus = status(outcome)
+            controller.onUnlocked()
+            scheduler.advance(2_000)
+            scheduler.settle()
+            assertEquals(blocker, controller.blocker())
+
+            controller.onUnlocked()
+            controller.onVaultSaved()
+            scheduler.advance(2_000)
+            scheduler.settle()
+            assertEquals(outcome.name, 1, gateway.syncCalls)
+            assertEquals(blocker, controller.blocker())
+        }
+    }
+
+    @Test
     fun aRemovalBlocksTheNextAutomaticCheck() {
         unlock()
         joined()

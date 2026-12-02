@@ -254,6 +254,34 @@ class SyncViewModelTest {
     }
 
     @Test
+    fun aJoinOvertakenByAKeyChangeOffersToStopItWithTheMasterPassword() {
+        unlock()
+        linkedNotJoinedLocal()
+        open()
+        gateway.joinFailure = uniffi.sesame_mobile.SyncFailure.JoinOvertaken()
+        model.join("ABCDEFGHJK".toByteArray(), "fictional-otter-meadow-42".toByteArray())
+        settle()
+        val problem = model.stage as SyncStage.Problem
+        assertEquals(SyncProblemKind.JoinOvertaken, problem.kind)
+        assertEquals(SyncCopy.STOP_JOINING, SyncCopy.problemAction(problem.kind))
+
+        model.requestStopJoining()
+        assertEquals(SyncStage.Leave(stopJoining = true), model.stage)
+        model.leave("fictional-otter-meadow-42".toByteArray())
+        settle()
+
+        assertEquals(1, gateway.leaveCalls)
+        assertTrue(model.stage is SyncStage.LinkedNotJoined)
+    }
+
+    @Test
+    fun stoppingAJoinIsOfferedOnlyForAnOvertakenJoin() {
+        openedJoined()
+        model.requestStopJoining()
+        assertTrue(model.stage is SyncStage.Joined)
+    }
+
+    @Test
     fun cancellingAJoinReturnsToThePairingForm() {
         unlock()
         linkedNotJoinedLocal()
@@ -458,6 +486,8 @@ class SyncViewModelTest {
             SyncOutcome.LINK_ENDED to SyncProblemKind.LinkEnded,
             SyncOutcome.OTHER_VAULT to SyncProblemKind.OtherVault,
             SyncOutcome.OTHER_KEY to SyncProblemKind.OtherKey,
+            SyncOutcome.KEYS_UNUSABLE to SyncProblemKind.KeysUnusable,
+            SyncOutcome.HISTORY_NOT_KEPT to SyncProblemKind.HistoryNotKept,
         )
         expected.forEach { (outcome, kind) ->
             setUp()
@@ -487,6 +517,8 @@ class SyncViewModelTest {
             SyncFailure.TryLater() to SyncProblemKind.TryLater,
             SyncFailure.TooLarge() to SyncProblemKind.TooLarge,
             SyncFailure.LinkEnded() to SyncProblemKind.LinkEnded,
+            SyncFailure.KeysUnusable() to SyncProblemKind.KeysUnusable,
+            SyncFailure.HistoryNotKept() to SyncProblemKind.HistoryNotKept,
         )
         expected.forEach { (failure, kind) ->
             setUp()

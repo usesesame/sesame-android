@@ -66,6 +66,7 @@ private fun probeActions(onJoin: () -> Unit) = SyncActions(
     onSyncNow = {},
     onShowBackups = {},
     onRequestLeave = {},
+    onStopJoining = {},
     onRequestUnlink = {},
     onRetry = {},
     onReset = {},
