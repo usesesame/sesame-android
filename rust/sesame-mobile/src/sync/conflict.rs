@@ -186,10 +186,16 @@ pub(crate) fn resolve_conflict(
         .begin_manual()
         .ok_or(SyncFailure::Internal)?;
     require_unlocked(session)?;
+    let vault_key = crate::sync::sealing::session_key(session)?;
     let mut state = load_joined_state(inner)?;
+    let identity = match load_identity(&inner.dir, &inner.protector, &vault_key) {
+        Ok(Some(identity)) => identity,
+        Ok(None) => return Err(SyncFailure::IdentityLost),
+        Err(failure) => return Err(failure),
+    };
     let client = connect(inner)?;
     let refreshed = refresh(&client, &state).map_err(run_failure)?;
-    require_active(inner, &refreshed, &state).map_err(run_failure)?;
+    require_active(inner, &vault_key, &refreshed, &state).map_err(run_failure)?;
     let joined = JoinedVault::load(inner, &state);
     require_joined_vault(session, &joined).map_err(run_failure)?;
     let remote = fetch_remote(&client, &refreshed).map_err(run_failure)?;
@@ -197,11 +203,6 @@ pub(crate) fn resolve_conflict(
     let written = write_backups(inner, session, &state, &remote).map_err(run_failure)?;
     match keep {
         SyncConflictChoice::ThisDevice => {
-            let identity = match load_identity(&inner.dir, &inner.protector) {
-                Ok(Some(identity)) => identity,
-                Ok(None) => return Err(SyncFailure::IdentityLost),
-                Err(failure) => return Err(failure),
-            };
             let revision = upload(
                 inner,
                 &client,

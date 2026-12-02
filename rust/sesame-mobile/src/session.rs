@@ -188,6 +188,7 @@ pub(crate) fn unlock_file(
     drop(opened);
     if let Some(inner) = sync {
         crate::sync::upgrade::settle_after_unlock(inner, &mut vault);
+        crate::sync::sealing::after_unlock(inner, &vault);
         crate::sync::reseal::finish(inner, &vault);
     }
     Ok(vault)

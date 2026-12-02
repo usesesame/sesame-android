@@ -106,6 +106,7 @@ pub(crate) fn require_key(
 pub(crate) fn load_identity(
     dir: &Path,
     protector: &Arc<dyn SyncDeviceProtector>,
+    vault_key: &[u8; 32],
 ) -> Result<Option<DeviceIdentity>, SyncFailure> {
     let path = identity_path(dir);
     match std::fs::symlink_metadata(&path) {
@@ -116,9 +117,7 @@ pub(crate) fn load_identity(
     }
     require_key(dir, protector, KeyUse::Read)?;
     let adapter = ProtectionAdapter::new(Arc::clone(protector));
-    match DeviceIdentity::load_with(&path, &adapter) {
-        Ok(identity) => Ok(Some(identity)),
-        Err(error) if error == KEY_INVALIDATED_MESSAGE => Err(SyncFailure::IdentityLost),
-        Err(_) => Err(SyncFailure::IdentityLost),
-    }
+    DeviceIdentity::load_sealed(&path, &adapter, vault_key)
+        .map(Some)
+        .map_err(|_| SyncFailure::IdentityLost)
 }

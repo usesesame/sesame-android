@@ -107,7 +107,8 @@ pub(crate) fn depart(
     if state.pending_join.is_some() {
         return Err(SyncFailure::InvalidInput);
     }
-    let identity = match load_identity(&inner.dir, &inner.protector)? {
+    let vault_key = crate::sync::sealing::session_key(session)?;
+    let identity = match load_identity(&inner.dir, &inner.protector, &vault_key)? {
         Some(identity) => identity,
         None => {
             let _ = forget_local(inner);

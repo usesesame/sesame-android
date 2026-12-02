@@ -856,8 +856,13 @@ fn a_join_retried_after_a_cut_off_attempt_returns_the_kit_that_attempt_kept() {
         .expect("linked");
     let (session, _directory) = local_session();
     let kept_by_the_cut_off_attempt = sesame_core::generate_recovery_kit().expect("kit");
-    crate::sync::join_kit::remember(inner(&service), &kept_by_the_cut_off_attempt, 1)
-        .expect("kept");
+    crate::sync::join_kit::remember(
+        inner(&service),
+        &kept_by_the_cut_off_attempt,
+        1,
+        &[&*crate::sync::sealing::session_key(&session).expect("key")],
+    )
+    .expect("kept");
 
     let status = service
         .join_with_code(
@@ -892,10 +897,88 @@ fn a_join_with_a_kept_kit_leaves_nothing_for_the_app_to_confirm() {
         )
         .expect("joined");
 
-    assert!(crate::sync::join_kit::load(inner(&service)).is_none());
+    assert!(crate::sync::join_kit::load(
+        inner(&service),
+        &crate::sync::sealing::session_key(&session).expect("key")
+    )
+    .is_none());
     assert!(service
         .sync_pending_recovery_kit(Arc::clone(&session))
         .expect("pending kit check")
         .is_none());
     assert!(service.unlink().is_ok());
+}
+
+fn phone_key(session: &Arc<VaultSession>) -> [u8; 32] {
+    *crate::sync::sealing::session_key(session).expect("vault key")
+}
+
+fn keys_open_with(service: &Arc<crate::sync::SyncService>, key: &[u8; 32]) -> bool {
+    DeviceIdentity::load_sealed(
+        &files::identity_path(&inner(service).dir),
+        &crate::sync::protector::ProtectionAdapter::new(Arc::clone(&inner(service).protector)),
+        key,
+    )
+    .is_ok()
+}
+
+#[test]
+fn a_join_seals_the_device_keys_under_the_synced_vault_key_only() {
+    let world = JoinWorld::new();
+    let code = world.lock().expect("world").code.clone();
+    let (service, _server, _pause) = joined_service(&world);
+    service
+        .link_official("a".repeat(32), "Android phone".to_string())
+        .expect("linked");
+    let (session, _directory) = local_session();
+    let before = phone_key(&session);
+
+    service
+        .join_with_code(
+            Arc::clone(&session),
+            code,
+            "Android phone".to_string(),
+            PASSWORD.as_bytes().to_vec(),
+            None,
+        )
+        .expect("joined");
+
+    let synced = world.lock().expect("world").vault_key;
+    let path = files::identity_path(&inner(&service).dir);
+    let body: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(&path).expect("keys")).expect("json");
+    assert_eq!(body["version"], 3);
+    assert!(DeviceIdentity::load_with(
+        &path,
+        &crate::sync::protector::ProtectionAdapter::new(Arc::clone(&inner(&service).protector)),
+    )
+    .is_err());
+    assert_eq!(phone_key(&session), synced);
+    assert!(keys_open_with(&service, &synced));
+    assert!(!keys_open_with(&service, &before));
+}
+
+#[test]
+fn a_locked_phone_starts_no_join_and_sends_nothing() {
+    let world = JoinWorld::new();
+    let code = world.lock().expect("world").code.clone();
+    let (service, server, _pause) = joined_service(&world);
+    service
+        .link_official("a".repeat(32), "Android phone".to_string())
+        .expect("linked");
+    let (session, _directory) = local_session();
+    session.lock();
+    let before = server.requests().len();
+
+    let result = service.join_with_code(
+        Arc::clone(&session),
+        code,
+        "Android phone".to_string(),
+        PASSWORD.as_bytes().to_vec(),
+        None,
+    );
+
+    assert_eq!(result.err(), Some(SyncFailure::Locked));
+    assert_eq!(server.requests().len(), before);
+    assert!(!files::identity_path(&inner(&service).dir).exists());
 }

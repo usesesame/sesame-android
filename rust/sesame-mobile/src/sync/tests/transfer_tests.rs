@@ -43,7 +43,7 @@ struct RemoveBody {
 pub(super) struct RoutineWorld {
     pub(super) keys: FakeKeys,
     pub(super) vault_id: String,
-    vault_key: [u8; 32],
+    pub(super) vault_key: [u8; 32],
     pub(super) identity: DeviceIdentity,
     list: DeviceList,
     pub(super) entries: Vec<DeviceListEntry>,
@@ -299,7 +299,11 @@ pub(super) fn install_state(
     let adapter = ProtectionAdapter::new(Arc::clone(&inner(service).protector));
     world
         .identity
-        .save_with(&files::identity_path(&inner(service).dir), &adapter)
+        .save_sealed(
+            &files::identity_path(&inner(service).dir),
+            &adapter,
+            &world.vault_key,
+        )
         .expect("identity");
     sesame_sync::state::write_protected_with(
         &files::state_path(&inner(service).dir),
@@ -786,15 +790,15 @@ fn unlinking_deletes_the_account_connection_and_the_protector_key() {
     assert!(protector.deleted.load(std::sync::atomic::Ordering::SeqCst));
 }
 
-struct Joined {
-    world: Arc<Mutex<RoutineWorld>>,
-    service: Arc<crate::sync::SyncService>,
-    server: Arc<FakeServer>,
-    session: Arc<VaultSession>,
-    directory: crate::test_support::TestDir,
+pub(super) struct Joined {
+    pub(super) world: Arc<Mutex<RoutineWorld>>,
+    pub(super) service: Arc<crate::sync::SyncService>,
+    pub(super) server: Arc<FakeServer>,
+    pub(super) session: Arc<VaultSession>,
+    pub(super) directory: crate::test_support::TestDir,
 }
 
-fn joined_world() -> Joined {
+pub(super) fn joined_world() -> Joined {
     let world = RoutineWorld::new();
     world.lock().expect("world").add_payload(&fixture_payload());
     let (service, server, _protector) = routine(&world);
@@ -995,12 +999,14 @@ fn an_upload_of_a_different_vault_is_refused_where_it_is_sealed() {
         world,
         service,
         server,
+        session,
         ..
     } = joined_world();
     let (other, _other_directory) = another_vault("Fictional replacement vault");
     let inner = inner(&service);
     let client = crate::sync::link::connect(inner).expect("client");
-    let identity = crate::sync::protector::load_identity(&inner.dir, &inner.protector)
+    let key = crate::sync::sealing::session_key(&session).expect("key");
+    let identity = crate::sync::protector::load_identity(&inner.dir, &inner.protector, &key)
         .expect("identity")
         .expect("present");
     let mut state = state_of(&service);

@@ -310,6 +310,7 @@ struct JoinKit {
 fn kit_for_join(
     inner: &Inner,
     key: &[u8; 32],
+    session_key: &[u8; 32],
     epoch: u64,
     kept_kit: Option<&str>,
 ) -> Result<JoinKit, SyncFailure> {
@@ -321,12 +322,12 @@ fn kit_for_join(
             remembered: false,
         });
     }
-    let text = match crate::sync::join_kit::load(inner) {
+    let text = match crate::sync::join_kit::load(inner, session_key) {
         Some((text, _)) => text,
         None => Zeroizing::new(generate_recovery_kit().map_err(|_| SyncFailure::Internal)?),
     };
     let recovery = recovery_for(key, &text).map_err(|_| SyncFailure::Internal)?;
-    crate::sync::join_kit::remember(inner, &text, epoch)?;
+    crate::sync::join_kit::remember(inner, &text, epoch, &[session_key, key])?;
     Ok(JoinKit {
         text,
         recovery,
@@ -344,17 +345,17 @@ pub(crate) fn vault_opens_with_kit(session: &VaultSession, kit: &str) -> Result<
 }
 
 fn adopt(
+    inner: &Inner,
     session: &VaultSession,
     expected_epoch: u64,
-    key: [u8; 32],
-    payload: VaultPayload,
+    synced: ([u8; 32], VaultPayload),
     secrets: JoinSecrets<'_>,
     plan: &JoinKit,
     rewriting: &Cell<bool>,
 ) -> Result<Option<String>, SyncFailure> {
     let kept_kit = secrets.kept_kit;
     let secret = password_text(secrets.master_password).map_err(|_| SyncFailure::InvalidInput)?;
-    let mut key = key;
+    let (mut key, payload) = synced;
     let result = session.with_core(|core| {
         core.require_sync_epoch(expected_epoch)?;
         let vault = core.vault_mut_for_sync()?;
@@ -366,8 +367,13 @@ fn adopt(
                 return Err(MobileError::WrongRecoveryKit);
             }
         }
+        let current = crate::sync::sealing::key_of(vault)?;
+        crate::sync::sealing::add_identity_seal(inner, &current, &key)
+            .map_err(|_| MobileError::StorageFailed)?;
         rewriting.set(true);
         install_adopted_vault(vault, key, payload, secret, plan.recovery.clone())?;
+        crate::sync::sealing::keep_identity_seal(inner, &key);
+        crate::sync::join_kit::keep_seal_for(inner, &key);
         core.finish_sync_adoption(expected_epoch)?;
         Ok(kept_kit.is_none().then(|| plan.text.to_string()))
     });
@@ -556,7 +562,14 @@ fn complete_join(
         )
         .map_err(|problem| failure(inner, problem))?;
     crate::sync::key_check::record(inner, &pending.vault_id, package.vault_epoch, &key)?;
-    let plan = kit_for_join(inner, &key, package.vault_epoch, secrets.kept_kit)?;
+    let session_key = crate::sync::sealing::session_key(session)?;
+    let plan = kit_for_join(
+        inner,
+        &key,
+        &session_key,
+        package.vault_epoch,
+        secrets.kept_kit,
+    )?;
     let _marks = inner
         .kit_marks
         .lock()
@@ -566,10 +579,10 @@ fn complete_join(
     }
     let rewriting = Cell::new(false);
     let recovery_kit = match adopt(
+        inner,
         session,
         expected_epoch,
-        key,
-        payload,
+        (key, payload),
         secrets,
         &plan,
         &rewriting,
@@ -629,16 +642,19 @@ pub(crate) fn join_with_code(
         master_password,
         kept_kit: kept_kit.as_deref().map(String::as_str),
     };
+    let phone_key = crate::sync::sealing::session_key(session)?;
+    let found = load_identity(&inner.dir, &inner.protector, &phone_key)?;
     let client = connect(inner)?;
     check_available(&client)?;
-    let identity = match load_identity(&inner.dir, &inner.protector)? {
+    let identity = match found {
         Some(identity) => identity,
         None if existing.is_some() => return Err(SyncFailure::IdentityLost),
         None => {
+            require_key(&inner.dir, &inner.protector, KeyUse::Write)?;
             let identity = DeviceIdentity::generate().map_err(|_| SyncFailure::Internal)?;
             let adapter = ProtectionAdapter::new(Arc::clone(&inner.protector));
             identity
-                .save_with(&files::identity_path(&inner.dir), &adapter)
+                .save_sealed(&files::identity_path(&inner.dir), &adapter, &phone_key)
                 .map_err(|_| SyncFailure::StorageFailed)?;
             identity
         }

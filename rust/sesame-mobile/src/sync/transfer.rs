@@ -344,6 +344,7 @@ pub(crate) fn refresh(
 
 pub(crate) fn require_active(
     inner: &Inner,
+    vault_key: &[u8; 32],
     refreshed: &Refreshed,
     state: &sesame_sync::state::SyncState,
 ) -> Result<(), RunError> {
@@ -367,17 +368,21 @@ pub(crate) fn require_active(
     {
         return Err(not_activated());
     }
-    require_no_key_change(inner, state.activated_epoch)
+    require_no_key_change(inner, vault_key, state.activated_epoch)
 }
 
 fn not_activated() -> RunError {
     RunError::NotActivated("This device has not taken the new vault key yet.".to_string())
 }
 
-fn require_no_key_change(inner: &Inner, activated_epoch: u64) -> Result<(), RunError> {
+fn require_no_key_change(
+    inner: &Inner,
+    vault_key: &[u8; 32],
+    activated_epoch: u64,
+) -> Result<(), RunError> {
     let pending =
         sesame_sync::rekey_journal::is_pending(&crate::sync::files::journal_path(&inner.dir));
-    if pending && !crate::sync::key::adoption_applied(inner, activated_epoch) {
+    if pending && !crate::sync::key::adoption_applied(inner, vault_key, activated_epoch) {
         Err(not_activated())
     } else {
         Ok(())
@@ -910,12 +915,13 @@ fn run_transfer(
     client: &Call,
     session: &VaultSession,
     identity: &DeviceIdentity,
+    vault_key: &[u8; 32],
     state: &mut sesame_sync::state::SyncState,
 ) -> Result<(TransferRun, Option<u64>), RunError> {
-    require_no_key_change(inner, state.activated_epoch)?;
+    require_no_key_change(inner, vault_key, state.activated_epoch)?;
     require_joined_vault(session, &JoinedVault::load(inner, state))?;
     let mut refreshed = refresh(client, state)?;
-    require_active(inner, &refreshed, state)?;
+    require_active(inner, vault_key, &refreshed, state)?;
     if let Some(pending) = state.pending_upload.clone() {
         let head_digest = refreshed.update.head.as_ref().map(Header::digest);
         match pending_outcome(
@@ -1031,6 +1037,7 @@ pub(crate) fn sync_now(
     if locked {
         return Err(SyncFailure::Locked);
     }
+    let vault_key = crate::sync::sealing::session_key(session)?;
     let mut state =
         match load_state(inner) {
             Ok(Some(state)) => state,
@@ -1047,19 +1054,22 @@ pub(crate) fn sync_now(
             )),
             Err(error) => return status_for_error(inner, None, &error, None),
         };
-    let identity =
-        match load_identity(&inner.dir, &inner.protector) {
-            Ok(Some(identity)) => identity,
-            Ok(None) => {
-                return Ok(status_from(
-                    inner,
-                    Some(&state),
-                    SyncOutcome::IdentityLost,
-                    Some("This phone has no Sync identity. Leave Sync and join again.".to_string()),
-                    None,
-                ))
+    let identity = match load_identity(&inner.dir, &inner.protector, &vault_key) {
+        Ok(Some(identity)) => identity,
+        Ok(None) => {
+            return Ok(status_from(
+                inner,
+                Some(&state),
+                SyncOutcome::IdentityLost,
+                Some("This phone has no Sync identity. Leave Sync and join again.".to_string()),
+                None,
+            ))
+        }
+        Err(SyncFailure::IdentityLost) => {
+            if let Err(refusal) = require_joined_vault(session, &JoinedVault::load(inner, &state)) {
+                return status_for_error(inner, Some(&state), &refusal, None);
             }
-            Err(SyncFailure::IdentityLost) => return Ok(status_from(
+            return Ok(status_from(
                 inner,
                 Some(&state),
                 SyncOutcome::IdentityLost,
@@ -1068,9 +1078,10 @@ pub(crate) fn sync_now(
                         .to_string(),
                 ),
                 None,
-            )),
-            Err(_) => return Err(SyncFailure::StorageFailed),
-        };
+            ));
+        }
+        Err(_) => return Err(SyncFailure::StorageFailed),
+    };
     let client =
         match connect(inner) {
             Ok(client) => client,
@@ -1107,7 +1118,7 @@ pub(crate) fn sync_now(
                 )
             }
         };
-    match run_transfer(inner, &client, session, &identity, &mut state) {
+    match run_transfer(inner, &client, session, &identity, &vault_key, &mut state) {
         Ok((run, peer_confirmed_at)) => {
             let outcome = match run {
                 TransferRun::UpToDate => SyncOutcome::UpToDate,
