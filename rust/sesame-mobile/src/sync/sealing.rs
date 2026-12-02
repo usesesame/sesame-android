@@ -1,13 +1,18 @@
 use std::sync::Arc;
 
 use sesame_core::UnlockedVault;
+use sesame_sync::devicelist::DeviceList;
+use sesame_sync::identity::DeviceIdentity;
 use sesame_sync::seal::Sealed;
+use sesame_sync::state::SyncState;
 use zeroize::Zeroizing;
 
 use crate::error::MobileError;
 use crate::session::VaultSession;
 use crate::sync::files::identity_path;
-use crate::sync::protector::{protection_failure, require_key, KeyUse, ProtectionAdapter};
+use crate::sync::protector::{
+    load_identity, protection_failure, require_key, KeyUse, ProtectionAdapter,
+};
 use crate::sync::{Inner, SyncFailure};
 
 const FILE_AAD_LABEL: &str = "sesame-android-sync-file";
@@ -102,4 +107,48 @@ pub(crate) fn after_unlock(inner: &Inner, vault: &UnlockedVault) {
     };
     keep_identity_seal(inner, &key);
     crate::sync::join_kit::keep_seal_for(inner, &key);
+}
+
+pub(crate) fn checked_identity(
+    inner: &Inner,
+    vault_key: &[u8; 32],
+    state: &SyncState,
+) -> Result<Option<DeviceIdentity>, SyncFailure> {
+    let Some(identity) = load_identity(&inner.dir, &inner.protector, vault_key)? else {
+        return Ok(None);
+    };
+    require_pinned_list(inner, vault_key, &identity, state)?;
+    Ok(Some(identity))
+}
+
+fn require_pinned_list(
+    inner: &Inner,
+    vault_key: &[u8; 32],
+    identity: &DeviceIdentity,
+    state: &SyncState,
+) -> Result<(), SyncFailure> {
+    if state.pending_join.is_some() {
+        return Ok(());
+    }
+    let list = state.list().map_err(|_| SyncFailure::IdentityLost)?;
+    identity
+        .require_pinned(&list)
+        .map_err(|_| SyncFailure::IdentityLost)?;
+    if identity
+        .pinned_list()
+        .is_some_and(|pinned| pinned.index < list.head())
+    {
+        let _ = pin_list(inner, vault_key, &list);
+    }
+    Ok(())
+}
+
+pub(crate) fn pin_list(
+    inner: &Inner,
+    vault_key: &[u8; 32],
+    list: &DeviceList,
+) -> Result<(), SyncFailure> {
+    sesame_sync::identity::pin_list(&identity_path(&inner.dir), &adapter(inner), vault_key, list)
+        .map(|_| ())
+        .map_err(|_| SyncFailure::StorageFailed)
 }

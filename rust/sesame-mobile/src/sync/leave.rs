@@ -13,7 +13,6 @@ use crate::session::VaultSession;
 use crate::sync::files::{remove_identity, remove_state};
 use crate::sync::http::CallProblem;
 use crate::sync::link::connect;
-use crate::sync::protector::load_identity;
 use crate::sync::transfer::refresh;
 use crate::sync::{files, Inner, SyncFailure};
 
@@ -108,7 +107,7 @@ pub(crate) fn depart(
         return Err(SyncFailure::InvalidInput);
     }
     let vault_key = crate::sync::sealing::session_key(session)?;
-    let identity = match load_identity(&inner.dir, &inner.protector, &vault_key)? {
+    let identity = match crate::sync::sealing::checked_identity(inner, &vault_key, &state)? {
         Some(identity) => identity,
         None => {
             let _ = forget_local(inner);

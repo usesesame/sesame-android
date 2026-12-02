@@ -11,7 +11,6 @@ use sesame_sync::state::{payload_digest, SyncState};
 use crate::error::MobileError;
 use crate::session::VaultSession;
 use crate::sync::link::connect;
-use crate::sync::protector::load_identity;
 use crate::sync::transfer::{
     decrypt_remote_payload, fetch_remote, load_state, mobile_error, refresh, require_active,
     require_joined_vault, run_failure, save_state, session_failure, upload, JoinedVault, Remote,
@@ -188,7 +187,7 @@ pub(crate) fn resolve_conflict(
     require_unlocked(session)?;
     let vault_key = crate::sync::sealing::session_key(session)?;
     let mut state = load_joined_state(inner)?;
-    let identity = match load_identity(&inner.dir, &inner.protector, &vault_key) {
+    let identity = match crate::sync::sealing::checked_identity(inner, &vault_key, &state) {
         Ok(Some(identity)) => identity,
         Ok(None) => return Err(SyncFailure::IdentityLost),
         Err(failure) => return Err(failure),

@@ -982,3 +982,41 @@ fn a_locked_phone_starts_no_join_and_sends_nothing() {
     assert_eq!(server.requests().len(), before);
     assert!(!files::identity_path(&inner(&service).dir).exists());
 }
+
+#[test]
+fn a_join_pins_the_device_list_it_verified_in_the_device_keys() {
+    let world = JoinWorld::new();
+    let code = world.lock().expect("world").code.clone();
+    let (service, _server, _pause) = joined_service(&world);
+    service
+        .link_official("a".repeat(32), "Android phone".to_string())
+        .expect("linked");
+    let (session, _directory) = local_session();
+
+    service
+        .join_with_code(
+            Arc::clone(&session),
+            code,
+            "Android phone".to_string(),
+            PASSWORD.as_bytes().to_vec(),
+            None,
+        )
+        .expect("joined");
+
+    let state = sesame_sync::state::read_protected_with(
+        &files::state_path(&inner(&service).dir),
+        &crate::sync::protector::ProtectionAdapter::new(Arc::clone(&inner(&service).protector)),
+    )
+    .expect("state");
+    let list = state.list().expect("list");
+    let identity = DeviceIdentity::load_sealed(
+        &files::identity_path(&inner(&service).dir),
+        &crate::sync::protector::ProtectionAdapter::new(Arc::clone(&inner(&service).protector)),
+        &phone_key(&session),
+    )
+    .expect("keys");
+    let pinned = identity.pinned_list().expect("pinned list");
+    assert_eq!(pinned.vault_id, state.vault_id);
+    assert_eq!(pinned.index, list.head());
+    assert!(identity.require_pinned(&list).is_ok());
+}

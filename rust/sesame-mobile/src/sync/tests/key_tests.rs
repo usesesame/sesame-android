@@ -255,6 +255,13 @@ fn install_state(service: &Arc<crate::sync::SyncService>, world: &KeyWorld, dige
             &world.old_key,
         )
         .expect("identity");
+    sesame_sync::identity::pin_list(
+        &files::identity_path(&inner(service).dir),
+        &adapter,
+        &world.old_key,
+        &DeviceList::verify(&world.entries).expect("list"),
+    )
+    .expect("pinned");
     sesame_sync::state::write_protected_with(
         &files::state_path(&inner(service).dir),
         &state,

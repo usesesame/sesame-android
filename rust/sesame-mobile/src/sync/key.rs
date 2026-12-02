@@ -22,7 +22,7 @@ use crate::session::VaultSession;
 use crate::sync::files::{self, journal_path, remove_journal};
 use crate::sync::join::{install_adopted_vault, recovery_for};
 use crate::sync::link::connect;
-use crate::sync::protector::{load_identity, require_key, KeyUse, ProtectionAdapter};
+use crate::sync::protector::{require_key, KeyUse, ProtectionAdapter};
 use crate::sync::sealing::session_key;
 use crate::sync::transfer::{
     digest_after_commit, load_state, refresh, run_failure, save_state, session_failure, Refreshed,
@@ -424,14 +424,14 @@ pub(crate) fn take_new_key(
 ) -> Result<SyncTakeKeyResult, SyncFailure> {
     let secret = password_text(master_password).map_err(|_| SyncFailure::InvalidInput)?;
     let session_key = session_key(session)?;
-    let identity = match load_identity(&inner.dir, &inner.protector, &session_key)? {
+    let mut state = load_state(inner)
+        .map_err(run_failure)?
+        .ok_or(SyncFailure::NotEnrolled)?;
+    let identity = match crate::sync::sealing::checked_identity(inner, &session_key, &state)? {
         Some(identity) => identity,
         None => return Err(SyncFailure::IdentityLost),
     };
     let client = connect(inner)?;
-    let mut state = load_state(inner)
-        .map_err(run_failure)?
-        .ok_or(SyncFailure::NotEnrolled)?;
     let refreshed = refresh(&client, &state).map_err(run_failure)?;
     if refreshed.server.device_state != "approved" {
         return Err(SyncFailure::IdentityLost);

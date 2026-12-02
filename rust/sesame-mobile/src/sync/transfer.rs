@@ -28,7 +28,7 @@ use crate::sync::files::{read_meta, state_path, write_meta};
 use crate::sync::http::{Call, CallProblem};
 use crate::sync::key_check::KeyCheck;
 use crate::sync::link::connect;
-use crate::sync::protector::{load_identity, require_key, KeyUse, ProtectionAdapter};
+use crate::sync::protector::{require_key, KeyUse, ProtectionAdapter};
 use crate::sync::{
     Inner, SyncFailure, SyncOutcome, SyncRunStatus, SYNC_LINK_ENDED_MESSAGE,
     SYNC_OTHER_KEY_MESSAGE, SYNC_OTHER_VAULT_MESSAGE, SYNC_TOO_LARGE_MESSAGE,
@@ -1054,7 +1054,7 @@ pub(crate) fn sync_now(
             )),
             Err(error) => return status_for_error(inner, None, &error, None),
         };
-    let identity = match load_identity(&inner.dir, &inner.protector, &vault_key) {
+    let identity = match crate::sync::sealing::checked_identity(inner, &vault_key, &state) {
         Ok(Some(identity)) => identity,
         Ok(None) => {
             return Ok(status_from(

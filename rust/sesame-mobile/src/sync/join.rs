@@ -544,6 +544,8 @@ fn complete_join(
     pending.receipt = update.receipt;
     pending.floor = sesame_sync::engine::floor_for(&pending.entries, &identity.device_id);
     save_state(inner, &pending)?;
+    let phone_key = crate::sync::sealing::session_key(session)?;
+    crate::sync::sealing::pin_list(inner, &phone_key, &update.list)?;
     let expected_epoch = session
         .with_core(|core| Ok(core.sync_epoch()))
         .map_err(|_| SyncFailure::Locked)?;

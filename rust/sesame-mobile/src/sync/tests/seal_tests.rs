@@ -237,3 +237,131 @@ fn the_join_kit_and_the_previous_key_are_not_readable_with_the_device_protector_
     );
     assert!(crate::sync::join_kit::load(inner(&service), &OTHER_KEY).is_none());
 }
+
+fn save_state(service: &Arc<SyncService>, state: &sesame_sync::state::SyncState) {
+    sesame_sync::state::write_protected_with(
+        &files::state_path(&inner(service).dir),
+        state,
+        &adapter(service),
+    )
+    .expect("state saved");
+}
+
+fn every_action_is_refused_before_the_server(
+    service: &Arc<SyncService>,
+    server: &Arc<FakeServer>,
+    session: &Arc<VaultSession>,
+) {
+    let before = server.requests().len();
+    let status = service.sync_now(Arc::clone(session)).expect("status");
+    assert_eq!(status.outcome, SyncOutcome::IdentityLost);
+    assert!(service
+        .sync_take_new_key(Arc::clone(session), PASSWORD.as_bytes().to_vec())
+        .is_err());
+    assert!(service
+        .sync_resolve_conflict(Arc::clone(session), SyncConflictChoice::ThisDevice)
+        .is_err());
+    assert!(service
+        .leave(Arc::clone(session), PASSWORD.as_bytes().to_vec())
+        .is_err());
+    assert_eq!(sync_requests_after(server, before), 0);
+}
+
+#[test]
+fn a_device_list_that_another_key_began_is_refused_before_any_request() {
+    let Joined {
+        world,
+        service,
+        server,
+        session,
+        ..
+    } = joined_world();
+    let forger = DeviceIdentity::generate().expect("forger");
+    let vault_id = world.lock().expect("world").vault_id.clone();
+    let mut state = super::transfer_tests::state_of(&service);
+    state.entries = vec![sesame_sync::engine::create_entry(
+        &forger,
+        &vault_id,
+        &sesame_sync::engine::seal_label(&OTHER_KEY, &vault_id, &forger.device_id, "Forged")
+            .expect("label"),
+    )];
+    save_state(&service, &state);
+
+    every_action_is_refused_before_the_server(&service, &server, &session);
+}
+
+#[test]
+fn sealed_keys_with_no_pinned_list_do_not_work_beside_a_finished_join() {
+    let Joined {
+        world,
+        service,
+        server,
+        session,
+        ..
+    } = joined_world();
+    world
+        .lock()
+        .expect("world")
+        .identity
+        .save_sealed(
+            &files::identity_path(&inner(&service).dir),
+            &adapter(&service),
+            &vault_key(&session),
+        )
+        .expect("keys with no pin");
+
+    every_action_is_refused_before_the_server(&service, &server, &session);
+}
+
+#[test]
+fn the_pinned_list_follows_the_list_and_a_list_cut_back_below_it_is_refused() {
+    let Joined {
+        world,
+        service,
+        session,
+        ..
+    } = joined_world();
+    let key = vault_key(&session);
+    let first = super::transfer_tests::state_of(&service);
+    let mut grown = first.clone();
+    {
+        let world = world.lock().expect("world");
+        let list = grown.list().expect("list");
+        let newcomer = DeviceIdentity::generate().expect("newcomer");
+        use base64::Engine;
+        let encode = |bytes: &[u8]| base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(bytes);
+        let entry = sesame_sync::engine::add_entry(
+            &world.identity,
+            &list,
+            &sesame_sync::engine::NewDevice {
+                device_id: &newcomer.device_id,
+                signing_key: &encode(&newcomer.signing_public_key()),
+                package_key: &encode(&newcomer.package_public_key()),
+            },
+            &sesame_sync::engine::seal_label(
+                &key,
+                &world.vault_id,
+                &newcomer.device_id,
+                "Fictional tablet",
+            )
+            .expect("label"),
+            0,
+        )
+        .expect("entry");
+        grown.entries.push(entry);
+    }
+
+    let opened = crate::sync::sealing::checked_identity(inner(&service), &key, &grown)
+        .expect("grown list accepted")
+        .expect("keys");
+    assert_eq!(opened.pinned_list().map(|pinned| pinned.index), Some(1));
+    let reopened = crate::sync::sealing::checked_identity(inner(&service), &key, &grown)
+        .expect("grown list accepted again")
+        .expect("keys");
+    assert_eq!(reopened.pinned_list().map(|pinned| pinned.index), Some(2));
+
+    assert_eq!(
+        crate::sync::sealing::checked_identity(inner(&service), &key, &first).err(),
+        Some(SyncFailure::IdentityLost)
+    );
+}
