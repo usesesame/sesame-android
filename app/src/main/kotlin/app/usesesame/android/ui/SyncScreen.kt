@@ -42,6 +42,7 @@ class SyncActions(
     val onSyncNow: () -> Unit,
     val onShowBackups: () -> Unit,
     val onRequestLeave: () -> Unit,
+    val onStopJoining: () -> Unit,
     val onRequestUnlink: () -> Unit,
     val onRetry: () -> Unit,
     val onReset: () -> Unit,
@@ -459,20 +460,34 @@ private fun SyncBackups(stage: SyncStage.Backups, actions: SyncActions) {
 @Composable
 private fun SyncLeave(stage: SyncStage.Leave, actions: SyncActions, password: PasswordInput) {
     PageScreen(
-        header = { PageHeader(SyncCopy.LEAVE_TITLE, onBack = if (stage.working) null else actions.onBack) },
+        header = {
+            PageHeader(
+                if (stage.stopJoining) SyncCopy.STOP_JOINING else SyncCopy.LEAVE_TITLE,
+                onBack = if (stage.working) null else actions.onBack,
+            )
+        },
         bottom = {
             ButtonStack {
                 PrimaryButton(
-                    text = if (stage.working) SyncCopy.LEAVING else SyncCopy.LEAVE,
+                    text = when {
+                        stage.stopJoining && stage.working -> SyncCopy.STOPPING_JOIN
+                        stage.stopJoining -> SyncCopy.STOP_JOINING
+                        stage.working -> SyncCopy.LEAVING
+                        else -> SyncCopy.LEAVE
+                    },
                     onClick = actions.onConfirmLeave,
                     enabled = !stage.working && !password.isEmpty,
                 )
             }
         },
     ) {
-        BodyText(SyncCopy.LEAVE_BODY)
-        Spacer(Modifier.height(Spacing.s3))
-        BodyText(SyncCopy.LEAVE_CONFIRM_BODY)
+        if (stage.stopJoining) {
+            BodyText(SyncCopy.STOP_JOINING_BODY)
+        } else {
+            BodyText(SyncCopy.LEAVE_BODY)
+            Spacer(Modifier.height(Spacing.s3))
+            BodyText(SyncCopy.LEAVE_CONFIRM_BODY)
+        }
         Spacer(Modifier.height(Spacing.s4))
         PasswordField(
             input = password,
@@ -512,10 +527,10 @@ private fun SyncProblem(stage: SyncStage.Problem, actions: SyncActions) {
         bottom = {
             PrimaryButton(
                 text = SyncCopy.problemAction(stage.kind),
-                onClick = if (SyncCopy.problemAction(stage.kind) == SyncCopy.RESET_SYNC) {
-                    actions.onReset
-                } else {
-                    actions.onRetry
+                onClick = when (SyncCopy.problemAction(stage.kind)) {
+                    SyncCopy.RESET_SYNC -> actions.onReset
+                    SyncCopy.STOP_JOINING -> actions.onStopJoining
+                    else -> actions.onRetry
                 },
             )
         },

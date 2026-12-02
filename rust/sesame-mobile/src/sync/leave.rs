@@ -13,7 +13,6 @@ use crate::session::VaultSession;
 use crate::sync::files::{remove_identity, remove_state};
 use crate::sync::http::CallProblem;
 use crate::sync::link::connect;
-use crate::sync::protector::load_identity;
 use crate::sync::transfer::refresh;
 use crate::sync::{files, Inner, SyncFailure};
 
@@ -74,10 +73,9 @@ fn verified_vault_id(
 }
 
 fn forget_local(inner: &Inner) -> bool {
-    let state_removed = remove_state(&inner.dir).is_ok();
-    let identity_removed = remove_identity(&inner.dir).is_ok();
     let journal_removed = files::remove_journal(&inner.dir).is_ok();
-    state_removed && identity_removed && journal_removed
+    let state_removed = remove_state(&inner.dir).is_ok();
+    journal_removed && state_removed && remove_identity(&inner.dir).is_ok()
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -105,11 +103,18 @@ pub(crate) fn depart(
         None => return Ok((Departure::NotJoined, forget_local(inner))),
     };
     if state.pending_join.is_some() {
-        return Err(SyncFailure::InvalidInput);
+        crate::sync::join::verify_password(session, master_password)?;
+        return Ok((Departure::LocalOnly, forget_local(inner)));
     }
-    let identity = match load_identity(&inner.dir, &inner.protector)? {
-        Some(identity) => identity,
-        None => {
+    let vault_key = crate::sync::sealing::session_key(session)?;
+    let identity = match crate::sync::sealing::checked_identity(inner, &vault_key, &state) {
+        Err(SyncFailure::KeysUnusable) => {
+            crate::sync::join::verify_password(session, master_password)?;
+            return Ok((Departure::LocalOnly, forget_local(inner)));
+        }
+        Err(failure) => return Err(failure),
+        Ok(Some(identity)) => identity,
+        Ok(None) => {
             let _ = forget_local(inner);
             return Ok((Departure::LocalOnly, true));
         }

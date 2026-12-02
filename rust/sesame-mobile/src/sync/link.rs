@@ -63,7 +63,13 @@ where
     verify(&body, time::OffsetDateTime::now_utc()).map_err(|error| match error {
         CapabilityError::Untrusted => SyncFailure::ServerRefused,
         CapabilityError::ClockDifference => SyncFailure::ServerRefused,
-        CapabilityError::Unavailable(_) => SyncFailure::Incompatible,
+        CapabilityError::Unreachable | CapabilityError::CertificateUntrusted => {
+            SyncFailure::Offline
+        }
+        CapabilityError::Refused { .. }
+        | CapabilityError::SyncOff
+        | CapabilityError::DesktopTooOld
+        | CapabilityError::Unavailable(_) => SyncFailure::Incompatible,
     })
 }
 
@@ -95,11 +101,18 @@ fn fetch_instance(inner: &Inner, address: &ServerAddress) -> Result<InstanceInfo
     })?;
     parse_instance(&body, &inner.app_version, sesame_sync::ANDROID_PLATFORM).map_err(|failure| {
         match failure {
-            ServerFailure::Unreachable => SyncFailure::Offline,
+            ServerFailure::Unreachable | ServerFailure::CertificateUntrusted => {
+                SyncFailure::Offline
+            }
+            ServerFailure::RateLimited { .. } => SyncFailure::TryLater,
             ServerFailure::KeyChanged => SyncFailure::ServerRefused,
             ServerFailure::LinkMismatch => SyncFailure::ServerRefused,
             ServerFailure::ClockDifference(_) => SyncFailure::ServerRefused,
-            ServerFailure::Incompatible(_) | ServerFailure::Invalid(_) => SyncFailure::Incompatible,
+            ServerFailure::ServerError
+            | ServerFailure::Unrecognized
+            | ServerFailure::ServerOutdated(_)
+            | ServerFailure::Incompatible(_)
+            | ServerFailure::Invalid(_) => SyncFailure::Incompatible,
         }
     })
 }
@@ -615,9 +628,9 @@ pub(crate) fn revoke_connection(inner: &Inner) -> bool {
 pub(crate) fn unlink(inner: &Inner) -> Result<bool, SyncFailure> {
     let revoked = revoke_stored(inner, read_connection(inner)?);
     remove_connection(inner)?;
+    crate::sync::files::remove_journal(&inner.dir)?;
     crate::sync::files::remove_state(&inner.dir)?;
     crate::sync::files::remove_identity(&inner.dir)?;
-    crate::sync::files::remove_journal(&inner.dir)?;
     inner
         .protector
         .delete_key()

@@ -22,7 +22,8 @@ use crate::session::VaultSession;
 use crate::sync::files::{self, journal_path, remove_journal};
 use crate::sync::join::{install_adopted_vault, recovery_for};
 use crate::sync::link::connect;
-use crate::sync::protector::{load_identity, require_key, KeyUse, ProtectionAdapter};
+use crate::sync::protector::{require_key, KeyUse, ProtectionAdapter};
+use crate::sync::sealing::session_key;
 use crate::sync::transfer::{
     digest_after_commit, load_state, refresh, run_failure, save_state, session_failure, Refreshed,
 };
@@ -63,6 +64,7 @@ fn package_for(
 fn pending_adoption(
     inner: &Inner,
     session: &VaultSession,
+    key: &[u8; 32],
     list: &DeviceList,
     vault_id: &str,
 ) -> Result<Option<Journal>, SyncFailure> {
@@ -72,7 +74,7 @@ fn pending_adoption(
     }
     require_key(&inner.dir, &inner.protector, KeyUse::Read)?;
     let adapter = ProtectionAdapter::new(Arc::clone(&inner.protector));
-    let Ok(journal) = Journal::load_with(&path, &adapter) else {
+    let Ok(journal) = Journal::load_sealed_with(&path, &adapter, key) else {
         remove_journal(&inner.dir)?;
         return Ok(None);
     };
@@ -97,15 +99,6 @@ fn kit_waits_in_the_vault(session: &VaultSession, journal: &Journal) -> bool {
         && vault_holds_key(session, &Zeroizing::new(journal.key())).unwrap_or(true)
 }
 
-fn kit_is_in_the_vault_file(inner: &Inner, journal: &Journal) -> bool {
-    journal.purpose == Purpose::Adoption
-        && journal.recovery_kit().is_some()
-        && journal
-            .package_digest
-            .as_deref()
-            .is_some_and(|digest| files::kit_written(&inner.dir, digest))
-}
-
 pub(crate) fn vault_holds_key(session: &VaultSession, key: &[u8; 32]) -> Result<bool, SyncFailure> {
     session
         .with_core(|core| {
@@ -116,7 +109,7 @@ pub(crate) fn vault_holds_key(session: &VaultSession, key: &[u8; 32]) -> Result<
         .map_err(session_failure)
 }
 
-fn journal_holding_a_kit(inner: &Inner) -> Result<Option<Journal>, SyncFailure> {
+fn journal_holding_a_kit(inner: &Inner, key: &[u8; 32]) -> Result<Option<Journal>, SyncFailure> {
     let path = journal_path(&inner.dir);
     if !sesame_sync::rekey_journal::is_pending(&path) {
         return Ok(None);
@@ -127,7 +120,7 @@ fn journal_holding_a_kit(inner: &Inner) -> Result<Option<Journal>, SyncFailure> 
         Err(other) => return Err(other),
     }
     let adapter = ProtectionAdapter::new(Arc::clone(&inner.protector));
-    Ok(Journal::load_with(&path, &adapter)
+    Ok(Journal::load_sealed_with(&path, &adapter, key)
         .ok()
         .filter(|journal| journal.purpose == Purpose::Adoption && journal.recovery_kit().is_some()))
 }
@@ -136,7 +129,8 @@ fn journal_kit_in_the_vault(
     inner: &Inner,
     session: &VaultSession,
 ) -> Result<Option<Journal>, SyncFailure> {
-    match journal_holding_a_kit(inner)? {
+    let key = session_key(session)?;
+    match journal_holding_a_kit(inner, &key)? {
         Some(journal) if vault_holds_key(session, &Zeroizing::new(journal.key()))? => {
             Ok(Some(journal))
         }
@@ -148,7 +142,8 @@ fn join_kit_in_the_vault(
     inner: &Inner,
     session: &VaultSession,
 ) -> Result<Option<(Zeroizing<String>, u64)>, SyncFailure> {
-    match crate::sync::join_kit::load(inner) {
+    let key = session_key(session)?;
+    match crate::sync::join_kit::load(inner, &key) {
         Some((kit, epoch)) if crate::sync::join::vault_opens_with_kit(session, &kit)? => {
             Ok(Some((kit, epoch)))
         }
@@ -191,7 +186,7 @@ fn clear_marks_the_vault_disproves(
     {
         return Ok(());
     }
-    if journal_holding_a_kit(inner)?.is_some() {
+    if journal_holding_a_kit(inner, &*session_key(session)?)?.is_some() {
         files::clear_kit_written(&inner.dir)?;
     }
     crate::sync::join_kit::unmark_written(inner)
@@ -201,7 +196,7 @@ pub(crate) fn acknowledge_recovery_kit(
     inner: &Inner,
     session: &VaultSession,
 ) -> Result<(), SyncFailure> {
-    let journal_held = journal_holding_a_kit(inner)?.is_some();
+    let journal_held = journal_holding_a_kit(inner, &*session_key(session)?)?.is_some();
     let journal_ready = journal_kit_in_the_vault(inner, session)?.is_some();
     let join_ready = join_kit_in_the_vault(inner, session)?.is_some();
     if journal_held && !journal_ready && !join_ready {
@@ -216,9 +211,9 @@ pub(crate) fn acknowledge_recovery_kit(
     Ok(())
 }
 
-pub(crate) fn adoption_applied(inner: &Inner, activated_epoch: u64) -> bool {
+pub(crate) fn adoption_applied(inner: &Inner, key: &[u8; 32], activated_epoch: u64) -> bool {
     matches!(
-        journal_holding_a_kit(inner),
+        journal_holding_a_kit(inner, key),
         Ok(Some(journal)) if journal.epoch_after <= activated_epoch
     )
 }
@@ -237,20 +232,51 @@ pub(crate) fn refuse_while_kit_unseen(inner: &Inner) -> Result<(), SyncFailure> 
         Err(SyncFailure::IdentityLost) => return Ok(()),
         Err(other) => return Err(other),
     }
-    let adapter = ProtectionAdapter::new(Arc::clone(&inner.protector));
-    match Journal::load_with(&path, &adapter) {
-        Ok(journal) if kit_is_in_the_vault_file(inner, &journal) => {
+    match journal_facts(&path) {
+        Some(facts) if facts.kit_is_in_the_vault_file(inner) => {
             Err(SyncFailure::KeyChangeUnfinished)
         }
         _ => Ok(()),
     }
 }
 
-pub(crate) fn save_journal(inner: &Inner, journal: &Journal) -> Result<(), SyncFailure> {
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct JournalFacts {
+    #[serde(default)]
+    purpose: Option<String>,
+    #[serde(default)]
+    package_digest: Option<String>,
+}
+
+impl JournalFacts {
+    fn kit_is_in_the_vault_file(&self, inner: &Inner) -> bool {
+        self.purpose.as_deref() == Some("adoption")
+            && self
+                .package_digest
+                .as_deref()
+                .is_some_and(|digest| files::kit_written(&inner.dir, digest))
+    }
+}
+
+fn journal_facts(path: &std::path::Path) -> Option<JournalFacts> {
+    const MAX_JOURNAL_BYTES: u64 = 64 * 1024;
+    let metadata = std::fs::symlink_metadata(path).ok()?;
+    if !metadata.is_file() || metadata.len() > MAX_JOURNAL_BYTES {
+        return None;
+    }
+    serde_json::from_slice(&std::fs::read(path).ok()?).ok()
+}
+
+pub(crate) fn save_journal(
+    inner: &Inner,
+    journal: &Journal,
+    session_key: &[u8; 32],
+) -> Result<(), SyncFailure> {
     require_key(&inner.dir, &inner.protector, KeyUse::Write)?;
     let adapter = ProtectionAdapter::new(Arc::clone(&inner.protector));
     journal
-        .save_with(&journal_path(&inner.dir), &adapter)
+        .save_sealed_with(&journal_path(&inner.dir), &adapter, session_key)
         .map_err(|_| SyncFailure::StorageFailed)
 }
 
@@ -325,6 +351,7 @@ fn prepare_adoption(
     key: &[u8; 32],
     expected_epoch: u64,
 ) -> Result<Journal, SyncFailure> {
+    let session_key = session_key(session)?;
     let kept = kept_digest(inner, session, state, expected_epoch)?;
     let kit = Zeroizing::new(generate_recovery_kit().map_err(|_| SyncFailure::Internal)?);
     let recovery = recovery_for(key, &kit).map_err(|_| SyncFailure::Internal)?;
@@ -338,7 +365,7 @@ fn prepare_adoption(
         unix_timestamp(),
     )
     .map_err(|_| SyncFailure::Internal)?;
-    save_journal(inner, &journal)?;
+    save_journal(inner, &journal, &session_key)?;
     Ok(journal)
 }
 
@@ -371,10 +398,13 @@ fn install_journal_key(
                 } else {
                     let payload = (*payload).clone();
                     crate::sync::reseal::finish(inner, vault);
-                    crate::sync::reseal::remember(inner, &current)
+                    crate::sync::reseal::remember(inner, &current, &key)
+                        .map_err(|_| MobileError::StorageFailed)?;
+                    crate::sync::sealing::add_identity_seal(inner, &current, &key)
                         .map_err(|_| MobileError::StorageFailed)?;
                     rewriting.set(true);
                     install_adopted_vault(vault, *key, payload, secret, recovery)?;
+                    crate::sync::sealing::keep_identity_seal(inner, &key);
                     crate::sync::reseal::finish(inner, vault);
                     true
                 }
@@ -393,14 +423,15 @@ pub(crate) fn take_new_key(
     master_password: &[u8],
 ) -> Result<SyncTakeKeyResult, SyncFailure> {
     let secret = password_text(master_password).map_err(|_| SyncFailure::InvalidInput)?;
-    let client = connect(inner)?;
-    let identity = match load_identity(&inner.dir, &inner.protector)? {
-        Some(identity) => identity,
-        None => return Err(SyncFailure::IdentityLost),
-    };
+    let session_key = session_key(session)?;
     let mut state = load_state(inner)
         .map_err(run_failure)?
         .ok_or(SyncFailure::NotEnrolled)?;
+    let identity = match crate::sync::sealing::checked_identity(inner, &session_key, &state)? {
+        Some(identity) => identity,
+        None => return Err(SyncFailure::IdentityLost),
+    };
+    let client = connect(inner)?;
     let refreshed = refresh(&client, &state).map_err(run_failure)?;
     if refreshed.server.device_state != "approved" {
         return Err(SyncFailure::IdentityLost);
@@ -408,7 +439,7 @@ pub(crate) fn take_new_key(
     let list = &refreshed.update.list;
     let epoch = list.epoch();
     let expected_epoch = verified_epoch(session, &state.vault_id, secret)?;
-    let journal = match pending_adoption(inner, session, list, &state.vault_id)? {
+    let journal = match pending_adoption(inner, session, &session_key, list, &state.vault_id)? {
         Some(journal) => journal,
         None => {
             if journal_kit_in_the_vault(inner, session)?.is_some() {

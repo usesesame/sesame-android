@@ -1,8 +1,10 @@
 use std::io::Read;
 use std::path::{Path, PathBuf};
 
+use sesame_core::key_proof::{KeySettings, NewKeyWraps, SecretProof};
 use sesame_core::storage::{
-    recovery_replacement_ready, replace_recovery_kit_for_session, RECOVERY_REPLACEMENT_DELAY_SECS,
+    recovery_replacement_ready, replace_recovery_kit_with, VaultKeyChoice,
+    RECOVERY_REPLACEMENT_DELAY_SECS, WRONG_CURRENT_PASSWORD,
 };
 use sesame_core::types::CipherBlob;
 use sesame_core::{atomic_replace, decrypt_bytes, encrypt_bytes, UnlockedVault};
@@ -16,7 +18,7 @@ use crate::session::{SessionCore, VaultSession};
 const REQUEST_FILE: &str = "recovery.request";
 const MAX_REQUEST_BYTES: u64 = 1024;
 const REQUEST_AAD: &[u8] = b"sesame:android:recovery-replacement:v1:";
-const MINIMUM_WAIT_SECS: u64 = RECOVERY_REPLACEMENT_DELAY_SECS + 1;
+pub(crate) const MINIMUM_WAIT_SECS: u64 = RECOVERY_REPLACEMENT_DELAY_SECS + 1;
 
 #[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
 pub struct RecoveryReplacementStatus {
@@ -32,6 +34,14 @@ pub(crate) struct BootClock {
 }
 
 impl BootClock {
+    #[cfg(test)]
+    pub(crate) fn at(seconds: u64) -> Self {
+        Self {
+            boot_id: "12345678-1234-1234-1234-123456789abc".into(),
+            seconds,
+        }
+    }
+
     fn read() -> Result<Self, MobileError> {
         let boot_id = clock_text("/proc/sys/kernel/random/boot_id")?;
         Self::from_parts(&boot_id, boot_seconds()?)
@@ -203,10 +213,32 @@ fn status(
     })
 }
 
+fn replace_kit(
+    vault: &mut UnlockedVault,
+    password: &str,
+    requested_at: u64,
+    clock: &BootClock,
+    choice: VaultKeyChoice,
+) -> sesame_core::VaultResult<sesame_core::storage::VaultKeyRotation> {
+    let proof = SecretProof::master_password(&KeySettings::of(vault), password)?;
+    proof.require(vault, WRONG_CURRENT_PASSWORD)?;
+    let wraps = NewKeyWraps::derive(password)?;
+    replace_recovery_kit_with(
+        vault,
+        &proof,
+        &wraps,
+        requested_at,
+        clock.seconds,
+        true,
+        choice,
+    )
+}
+
 pub(crate) fn complete(
     vault: &mut UnlockedVault,
     clock: &BootClock,
     password: &[u8],
+    choice: VaultKeyChoice,
 ) -> Result<ChangedMasterPassword, Refusal> {
     let request = pending(vault, clock)
         .map_err(Refusal::Other)?
@@ -219,8 +251,7 @@ pub(crate) fn complete(
     let password = password_text(password).map_err(Refusal::Other)?;
     let path = request_path(vault).map_err(Refusal::Other)?;
     remove(&path).map_err(Refusal::Other)?;
-    let rotation =
-        replace_recovery_kit_for_session(vault, password, request.seconds, clock.seconds, true);
+    let rotation = replace_kit(vault, password, request.seconds, clock, choice);
     match rotation {
         Ok(rotation) => {
             let kit = Zeroizing::new(rotation.recovery_kit);
@@ -233,7 +264,7 @@ pub(crate) fn complete(
         }
         Err(message) => {
             store(vault, &request).map_err(Refusal::Other)?;
-            if message == "Your current master password is not correct." {
+            if message == WRONG_CURRENT_PASSWORD {
                 Err(Refusal::Credential(MobileError::PasswordIncorrect))
             } else {
                 Err(Refusal::Other(MobileError::StorageFailed))

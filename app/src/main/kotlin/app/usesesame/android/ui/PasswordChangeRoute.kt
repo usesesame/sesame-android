@@ -33,18 +33,19 @@ fun PasswordChangeRoute(model: PasswordChangeViewModel, onClose: () -> Unit) {
         PasswordChangeStep.Credentials -> {
             val currentPassword = rememberPasswordInput()
             val recoveryKit = rememberPasswordInput()
+            val keepsVaultKey = remember { model.keepsVaultKey() }
             PasswordChangeCredentialsScreen(
                 currentPassword = currentPassword,
                 recoveryKit = recoveryKit,
                 problem = model.problem,
                 onContinue = { model.continueFromCredentials(currentPassword.copyBytes(), recoveryKit.copyBytes()) },
                 onCancel = close,
+                keepsVaultKey = keepsVaultKey,
             )
         }
         PasswordChangeStep.NewPassword -> {
             val newPassword = rememberPasswordInput()
             val confirmation = rememberPasswordInput()
-            val pausesSync = remember { model.pausesSync() }
             PasswordChangeNewPasswordScreen(
                 newPassword = newPassword,
                 confirmation = confirmation,
@@ -54,8 +55,6 @@ fun PasswordChangeRoute(model: PasswordChangeViewModel, onClose: () -> Unit) {
                 onNewPasswordChanged = { model.checkNewPassword(newPassword.copyBytes()) },
                 onChange = { model.submit(newPassword.copyBytes(), confirmation.copyBytes()) },
                 onBack = { model.back() },
-                pausesSync = pausesSync,
-                onCancel = close,
             )
         }
         PasswordChangeStep.Kit -> PasswordChangeKitScreen(

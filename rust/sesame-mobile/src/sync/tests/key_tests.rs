@@ -249,8 +249,19 @@ fn install_state(service: &Arc<crate::sync::SyncService>, world: &KeyWorld, dige
     let adapter = ProtectionAdapter::new(Arc::clone(&inner(service).protector));
     world
         .phone
-        .save_with(&files::identity_path(&inner(service).dir), &adapter)
+        .save_sealed(
+            &files::identity_path(&inner(service).dir),
+            &adapter,
+            &world.old_key,
+        )
         .expect("identity");
+    sesame_sync::identity::pin_list(
+        &files::identity_path(&inner(service).dir),
+        &adapter,
+        &world.old_key,
+        &DeviceList::verify(&world.entries).expect("list"),
+    )
+    .expect("pinned");
     sesame_sync::state::write_protected_with(
         &files::state_path(&inner(service).dir),
         &state,
@@ -534,7 +545,7 @@ fn interrupted(first: Activation) -> Interrupted {
                     Activation::Busy => {
                         return FakeReply::json(503, json!({"error":{"code":"sync_unavailable"}}))
                     }
-                    Activation::AcceptAndLoseDeviceKey => protector.fail_after_protecting(1),
+                    Activation::AcceptAndLoseDeviceKey => protector.fail_after_protecting(2),
                     Activation::Accept => {}
                 }
             }
@@ -1453,14 +1464,21 @@ fn a_journal_that_no_longer_matches_is_kept_while_its_kit_is_unseen() {
     let run = cut_off_after_the_vault_was_rewritten();
     let dir = inner(&run.prepared.service).dir.clone();
     let adapter = ProtectionAdapter::new(Arc::clone(&inner(&run.prepared.service).protector));
-    let mut journal =
-        sesame_sync::rekey_journal::Journal::load_with(&files::journal_path(&dir), &adapter)
-            .expect("journal");
+    let mut journal = sesame_sync::rekey_journal::Journal::load_sealed_with(
+        &files::journal_path(&dir),
+        &adapter,
+        &crate::sync::sealing::session_key(&run.prepared.session).expect("key"),
+    )
+    .expect("journal");
     let kit = journal.recovery_kit().expect("kit");
     assert_eq!(kit_opens(&run.prepared.directory, &kit), NEW_KEY);
     journal.epoch_after += 1;
     journal
-        .save_with(&files::journal_path(&dir), &adapter)
+        .save_sealed_with(
+            &files::journal_path(&dir),
+            &adapter,
+            &crate::sync::sealing::session_key(&run.prepared.session).expect("key"),
+        )
         .expect("journal that no longer matches the device list");
     run.prepared.world.lock().expect("world").package.signature = "AAAA".to_string();
 
@@ -1659,6 +1677,7 @@ fn a_join_kit_file_the_vault_does_not_hold_does_not_block_reset_sync() {
         inner(&prepared.service),
         "FICTIONAL-KIT-THE-VAULT-DOES-NOT-HOLD",
         1,
+        &[&*crate::sync::sealing::session_key(&prepared.session).expect("key")],
     )
     .expect("remembered");
     assert!(
@@ -1684,14 +1703,21 @@ fn next_key_change_while_a_kit_waits() -> NextChange {
     let run = cut_off_after_the_vault_was_rewritten();
     let dir = inner(&run.prepared.service).dir.clone();
     let adapter = ProtectionAdapter::new(Arc::clone(&inner(&run.prepared.service).protector));
-    let mut journal =
-        sesame_sync::rekey_journal::Journal::load_with(&files::journal_path(&dir), &adapter)
-            .expect("journal");
+    let mut journal = sesame_sync::rekey_journal::Journal::load_sealed_with(
+        &files::journal_path(&dir),
+        &adapter,
+        &crate::sync::sealing::session_key(&run.prepared.session).expect("key"),
+    )
+    .expect("journal");
     let first_kit = journal.recovery_kit().expect("kit");
     assert_eq!(kit_opens(&run.prepared.directory, &first_kit), NEW_KEY);
     journal.epoch_after += 1;
     journal
-        .save_with(&files::journal_path(&dir), &adapter)
+        .save_sealed_with(
+            &files::journal_path(&dir),
+            &adapter,
+            &crate::sync::sealing::session_key(&run.prepared.session).expect("key"),
+        )
         .expect("journal that no longer matches the device list");
     run.prepared.world.lock().expect("world").activated = false;
     *run.activation.lock().expect("activation") = Activation::Busy;
@@ -1724,8 +1750,12 @@ fn a_waiting_kit_is_not_overwritten_by_the_journal_of_the_next_key_change() {
         NEW_KEY,
         "setup: the vault file still holds the first kit"
     );
-    let kept = sesame_sync::rekey_journal::Journal::load_with(&files::journal_path(&dir), &adapter)
-        .expect("journal after the refused change");
+    let kept = sesame_sync::rekey_journal::Journal::load_sealed_with(
+        &files::journal_path(&dir),
+        &adapter,
+        &crate::sync::sealing::session_key(&run.prepared.session).expect("key"),
+    )
+    .expect("journal after the refused change");
     assert_eq!(
         kept.recovery_kit().as_deref(),
         Some(next.first_kit.as_str()),
@@ -1750,6 +1780,7 @@ fn a_join_kit_file_the_vault_does_not_hold_is_removed_by_the_reset_check() {
         inner(&prepared.service),
         "FICTIONAL-KIT-THE-VAULT-DOES-NOT-HOLD",
         1,
+        &[&*crate::sync::sealing::session_key(&prepared.session).expect("key")],
     )
     .expect("remembered");
     assert!(waiting_kit(&prepared.service, &prepared.session).is_none());
@@ -1759,7 +1790,11 @@ fn a_join_kit_file_the_vault_does_not_hold_is_removed_by_the_reset_check() {
         Ok(())
     );
 
-    assert!(crate::sync::join_kit::load(inner(&prepared.service)).is_none());
+    assert!(crate::sync::join_kit::load(
+        inner(&prepared.service),
+        &crate::sync::sealing::session_key(&prepared.session).expect("key")
+    )
+    .is_none());
 }
 
 #[test]
@@ -1769,6 +1804,7 @@ fn leaving_sync_is_allowed_with_a_join_kit_file_the_vault_does_not_hold() {
         inner(&prepared.service),
         "FICTIONAL-KIT-THE-VAULT-DOES-NOT-HOLD",
         1,
+        &[&*crate::sync::sealing::session_key(&prepared.session).expect("key")],
     )
     .expect("remembered");
     assert!(waiting_kit(&prepared.service, &prepared.session).is_none());
@@ -1791,6 +1827,7 @@ fn a_key_change_after_an_unconfirmed_join_leaves_no_join_kit_behind() {
         inner(&prepared.service),
         "FICTIONAL-KIT-OF-AN-EARLIER-JOIN",
         1,
+        &[&*crate::sync::sealing::session_key(&prepared.session).expect("key")],
     )
     .expect("remembered");
     crate::sync::join_kit::mark_written(inner(&prepared.service)).expect("marked");
@@ -1800,7 +1837,11 @@ fn a_key_change_after_an_unconfirmed_join_leaves_no_join_kit_behind() {
         .sync_take_new_key(Arc::clone(&prepared.session), PASSWORD.as_bytes().to_vec())
         .expect("took key");
 
-    assert!(crate::sync::join_kit::load(inner(&prepared.service)).is_none());
+    assert!(crate::sync::join_kit::load(
+        inner(&prepared.service),
+        &crate::sync::sealing::session_key(&prepared.session).expect("key")
+    )
+    .is_none());
     prepared
         .service
         .sync_acknowledge_recovery_kit(Arc::clone(&prepared.session))
@@ -1811,15 +1852,24 @@ fn a_key_change_after_an_unconfirmed_join_leaves_no_join_kit_behind() {
 #[test]
 fn a_join_kit_file_the_vault_may_hold_still_blocks_reset_sync() {
     let prepared = prepared();
-    crate::sync::join_kit::remember(inner(&prepared.service), "FICTIONAL-KIT-IN-THE-VAULT", 1)
-        .expect("remembered");
+    crate::sync::join_kit::remember(
+        inner(&prepared.service),
+        "FICTIONAL-KIT-IN-THE-VAULT",
+        1,
+        &[&*crate::sync::sealing::session_key(&prepared.session).expect("key")],
+    )
+    .expect("remembered");
     crate::sync::join_kit::mark_written(inner(&prepared.service)).expect("marked");
 
     assert_eq!(
         prepared.service.unlink(),
         Err(SyncFailure::KeyChangeUnfinished)
     );
-    assert!(crate::sync::join_kit::load(inner(&prepared.service)).is_some());
+    assert!(crate::sync::join_kit::load(
+        inner(&prepared.service),
+        &crate::sync::sealing::session_key(&prepared.session).expect("key")
+    )
+    .is_some());
 }
 
 #[test]
@@ -1836,9 +1886,12 @@ fn a_marker_left_by_a_kill_before_the_rewrite_is_cleared_once_the_unlocked_vault
         .is_err());
     let dir = inner(&run.prepared.service).dir.clone();
     let adapter = ProtectionAdapter::new(Arc::clone(&inner(&run.prepared.service).protector));
-    let journal =
-        sesame_sync::rekey_journal::Journal::load_with(&files::journal_path(&dir), &adapter)
-            .expect("journal");
+    let journal = sesame_sync::rekey_journal::Journal::load_sealed_with(
+        &files::journal_path(&dir),
+        &adapter,
+        &crate::sync::sealing::session_key(&run.prepared.session).expect("key"),
+    )
+    .expect("journal");
     files::mark_kit_written(
         inner(&run.prepared.service),
         journal.package_digest.as_deref().expect("digest"),
@@ -1863,8 +1916,13 @@ fn a_join_kit_flag_left_by_a_kill_before_the_rewrite_is_cleared_once_the_unlocke
 ) {
     let prepared = prepared();
     let service_inner = inner(&prepared.service);
-    crate::sync::join_kit::remember(service_inner, "FICTIONAL-KIT-THE-VAULT-DOES-NOT-HOLD", 1)
-        .expect("remembered");
+    crate::sync::join_kit::remember(
+        service_inner,
+        "FICTIONAL-KIT-THE-VAULT-DOES-NOT-HOLD",
+        1,
+        &[&*crate::sync::sealing::session_key(&prepared.session).expect("key")],
+    )
+    .expect("remembered");
     crate::sync::join_kit::mark_written(service_inner).expect("marked");
     assert!(matches!(
         prepared.service.unlink(),
@@ -1881,13 +1939,31 @@ fn a_join_kit_flag_left_by_a_kill_before_the_rewrite_is_cleared_once_the_unlocke
 fn a_join_retry_with_the_same_kit_keeps_it_marked_as_written() {
     let prepared = prepared();
     let service_inner = inner(&prepared.service);
-    crate::sync::join_kit::remember(service_inner, "FICTIONAL-KIT-ONE", 1).expect("remembered");
+    crate::sync::join_kit::remember(
+        service_inner,
+        "FICTIONAL-KIT-ONE",
+        1,
+        &[&*crate::sync::sealing::session_key(&prepared.session).expect("key")],
+    )
+    .expect("remembered");
     crate::sync::join_kit::mark_written(service_inner).expect("marked");
 
-    crate::sync::join_kit::remember(service_inner, "FICTIONAL-KIT-ONE", 1).expect("retry");
+    crate::sync::join_kit::remember(
+        service_inner,
+        "FICTIONAL-KIT-ONE",
+        1,
+        &[&*crate::sync::sealing::session_key(&prepared.session).expect("key")],
+    )
+    .expect("retry");
 
     assert!(crate::sync::join_kit::is_written(service_inner));
-    crate::sync::join_kit::remember(service_inner, "FICTIONAL-KIT-TWO", 1).expect("other kit");
+    crate::sync::join_kit::remember(
+        service_inner,
+        "FICTIONAL-KIT-TWO",
+        1,
+        &[&*crate::sync::sealing::session_key(&prepared.session).expect("key")],
+    )
+    .expect("other kit");
     assert!(!crate::sync::join_kit::is_written(service_inner));
 }
 
@@ -2075,9 +2151,10 @@ fn a_poisoned_kit_lock_still_lets_the_unlocked_vault_clear_a_stale_marker() {
         .is_err());
     let service_inner = inner(&run.prepared.service);
     let adapter = ProtectionAdapter::new(Arc::clone(&service_inner.protector));
-    let journal = sesame_sync::rekey_journal::Journal::load_with(
+    let journal = sesame_sync::rekey_journal::Journal::load_sealed_with(
         &files::journal_path(&service_inner.dir),
         &adapter,
+        &crate::sync::sealing::session_key(&run.prepared.session).expect("key"),
     )
     .expect("journal");
     files::mark_kit_written(
@@ -2096,4 +2173,118 @@ fn a_poisoned_kit_lock_still_lets_the_unlocked_vault_clear_a_stale_marker() {
     assert!(waiting_kit(&run.prepared.service, &run.prepared.session).is_none());
     let reset = run.prepared.service.unlink();
     assert!(reset.is_ok(), "{reset:?}");
+}
+
+const PLANTED_KEY: [u8; 32] = [4u8; 32];
+
+fn keys_open_with(service: &Arc<SyncService>, key: &[u8; 32]) -> bool {
+    DeviceIdentity::load_sealed(
+        &files::identity_path(&inner(service).dir),
+        &ProtectionAdapter::new(Arc::clone(&inner(service).protector)),
+        key,
+    )
+    .is_ok()
+}
+
+#[test]
+fn a_journal_the_device_protector_alone_wrote_is_never_adopted() {
+    let prepared = prepared();
+    let (package, entries) = {
+        let world = prepared.world.lock().expect("world");
+        (world.package.clone(), world.entries.clone())
+    };
+    let list = DeviceList::verify(&entries).expect("list");
+    let kit = sesame_core::generate_recovery_kit().expect("kit");
+    let recovery = crate::sync::join::recovery_for(&PLANTED_KEY, &kit).expect("recovery");
+    let planted = sesame_sync::rekey_journal::Journal::for_adoption(
+        &package,
+        &list,
+        &PLANTED_KEY,
+        recovery,
+        kit,
+        None,
+        1,
+    )
+    .expect("planted journal");
+    planted
+        .save_with(
+            &files::journal_path(&inner(&prepared.service).dir),
+            &ProtectionAdapter::new(Arc::clone(&inner(&prepared.service).protector)),
+        )
+        .expect("older journal written");
+
+    let taken = prepared
+        .service
+        .sync_take_new_key(Arc::clone(&prepared.session), PASSWORD.as_bytes().to_vec())
+        .expect("took the key from the package");
+
+    assert_eq!(taken.vault_epoch, 2);
+    assert_ne!(session_key(&prepared.session), PLANTED_KEY);
+    assert_eq!(session_key(&prepared.session), NEW_KEY);
+}
+
+#[test]
+fn taking_a_new_key_seals_the_journal_and_the_device_keys_under_the_right_keys() {
+    let run = interrupted(Activation::Busy);
+    let old_key = session_key(&run.prepared.session);
+    assert!(run
+        .prepared
+        .service
+        .sync_take_new_key(
+            Arc::clone(&run.prepared.session),
+            PASSWORD.as_bytes().to_vec()
+        )
+        .is_err());
+    let dir = inner(&run.prepared.service).dir.clone();
+    let adapter = ProtectionAdapter::new(Arc::clone(&inner(&run.prepared.service).protector));
+    let path = files::journal_path(&dir);
+    let body: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(&path).expect("journal")).expect("json");
+    assert_eq!(body["version"], 2);
+    assert!(sesame_sync::rekey_journal::Journal::load_with(&path, &adapter).is_err());
+    assert!(
+        sesame_sync::rekey_journal::Journal::load_sealed_with(&path, &adapter, &old_key).is_ok()
+    );
+    assert!(
+        sesame_sync::rekey_journal::Journal::load_sealed_with(&path, &adapter, &NEW_KEY).is_ok()
+    );
+    assert!(
+        sesame_sync::rekey_journal::Journal::load_sealed_with(&path, &adapter, &PLANTED_KEY)
+            .is_err()
+    );
+
+    *run.activation.lock().expect("activation") = Activation::Accept;
+    run.prepared
+        .service
+        .sync_take_new_key(
+            Arc::clone(&run.prepared.session),
+            PASSWORD.as_bytes().to_vec(),
+        )
+        .expect("took key");
+
+    assert!(keys_open_with(&run.prepared.service, &NEW_KEY));
+    assert!(!keys_open_with(&run.prepared.service, &old_key));
+}
+
+#[test]
+fn a_key_change_whose_vault_write_fails_leaves_the_device_keys_on_the_old_key() {
+    let run = interrupted(Activation::Accept);
+    let old_key = session_key(&run.prepared.session);
+    let blocker = run.prepared.directory.path("vault.sesame.prev");
+    std::fs::create_dir_all(blocker.join("held")).expect("blocking folder");
+
+    let result = run.prepared.service.sync_take_new_key(
+        Arc::clone(&run.prepared.session),
+        PASSWORD.as_bytes().to_vec(),
+    );
+
+    std::fs::remove_dir_all(&blocker).expect("unblocked");
+    assert_eq!(result, Err(SyncFailure::StorageFailed));
+    assert_eq!(session_key(&run.prepared.session), old_key);
+    assert!(keys_open_with(&run.prepared.service, &old_key));
+    run.prepared.session.lock();
+    let reopened = reopen(&run.prepared.directory, &run.prepared.service);
+    assert_eq!(session_key(&reopened), old_key);
+    assert!(keys_open_with(&run.prepared.service, &old_key));
+    assert!(!keys_open_with(&run.prepared.service, &NEW_KEY));
 }

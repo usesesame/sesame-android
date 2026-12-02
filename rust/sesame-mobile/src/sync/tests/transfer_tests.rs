@@ -43,15 +43,15 @@ struct RemoveBody {
 pub(super) struct RoutineWorld {
     pub(super) keys: FakeKeys,
     pub(super) vault_id: String,
-    vault_key: [u8; 32],
+    pub(super) vault_key: [u8; 32],
     pub(super) identity: DeviceIdentity,
     list: DeviceList,
     pub(super) entries: Vec<DeviceListEntry>,
     pub(super) headers: Vec<Header>,
-    ciphertexts: HashMap<u64, String>,
+    pub(super) ciphertexts: HashMap<u64, String>,
     pub(super) current: u64,
-    device_state: String,
-    activated: bool,
+    pub(super) device_state: String,
+    pub(super) activated: bool,
     pub(super) minimum_android: Option<String>,
     pub(super) overrides: Vec<(&'static str, &'static str, FakeReply)>,
 }
@@ -249,7 +249,7 @@ fn fixture_key() -> [u8; 32] {
     key
 }
 
-fn fixture_payload() -> VaultPayload {
+pub(super) fn fixture_payload() -> VaultPayload {
     let opened = VaultLoader::load(
         crate::test_support::fixture_bytes(),
         Credential::MasterPassword(PASSWORD),
@@ -299,8 +299,19 @@ pub(super) fn install_state(
     let adapter = ProtectionAdapter::new(Arc::clone(&inner(service).protector));
     world
         .identity
-        .save_with(&files::identity_path(&inner(service).dir), &adapter)
+        .save_sealed(
+            &files::identity_path(&inner(service).dir),
+            &adapter,
+            &world.vault_key,
+        )
         .expect("identity");
+    sesame_sync::identity::pin_list(
+        &files::identity_path(&inner(service).dir),
+        &adapter,
+        &world.vault_key,
+        &DeviceList::verify(&world.entries).expect("list"),
+    )
+    .expect("pinned");
     sesame_sync::state::write_protected_with(
         &files::state_path(&inner(service).dir),
         &state,
@@ -455,6 +466,131 @@ fn a_clean_phone_pulls_a_newer_snapshot_and_writes_a_checkpoint() {
     .expect("state");
     assert_eq!(state.head_revision(), 2);
     assert!(state.receipt.is_some());
+}
+
+struct PullRun {
+    world: Arc<Mutex<RoutineWorld>>,
+    service: Arc<crate::sync::SyncService>,
+    session: Arc<VaultSession>,
+    _directory: crate::test_support::TestDir,
+}
+
+fn about_to_pull(remote_name: &str) -> PullRun {
+    let world = RoutineWorld::new();
+    let mut payload = fixture_payload();
+    world.lock().expect("world").add_payload(&payload);
+    payload.vault_name = remote_name.to_string();
+    payload.revision += 1;
+    world.lock().expect("world").add_payload(&payload);
+    let (service, _server, _protector) = routine(&world);
+    service
+        .link_official("a".repeat(32), "Android phone".to_string())
+        .expect("linked");
+    let (session, directory) = local_session();
+    install_state(
+        &service,
+        &world.lock().expect("world"),
+        local_digest(&session),
+    );
+    PullRun {
+        world,
+        service,
+        session,
+        _directory: directory,
+    }
+}
+
+#[test]
+fn an_automatic_download_first_keeps_a_copy_of_the_vault_it_replaces() {
+    let run = about_to_pull("Fictional pulled vault");
+
+    let status = run
+        .service
+        .sync_now(Arc::clone(&run.session))
+        .expect("sync");
+
+    assert_eq!(status.outcome, SyncOutcome::Pulled);
+    let copies = run
+        .service
+        .sync_list_conflict_backups(Arc::clone(&run.session))
+        .expect("copies");
+    assert_eq!(copies.len(), 1);
+    assert_eq!(copies[0].side, "this-device");
+    assert_eq!(copies[0].revision, 1);
+    assert!(copies[0].readable);
+    run.service
+        .sync_restore_conflict_backup(Arc::clone(&run.session), copies[0].name.clone())
+        .expect("the copy restores");
+    assert_eq!(
+        run.session.vault_name().expect("name"),
+        crate::fixtures::FIXTURE_VAULT_NAME
+    );
+}
+
+#[test]
+fn a_download_that_cannot_keep_a_copy_changes_neither_the_vault_nor_the_state() {
+    let run = about_to_pull("Fictional pulled vault");
+    let blocked = sesame_sync::conflict_backup::backup_dir(&inner(&run.service).dir);
+    std::fs::write(&blocked, b"not a folder").expect("a file where the copies go");
+    let digest_before = local_digest(&run.session);
+
+    let result = run.service.sync_now(Arc::clone(&run.session));
+
+    assert_eq!(result.err(), Some(SyncFailure::StorageFailed));
+    assert_eq!(local_digest(&run.session), digest_before);
+    assert_eq!(
+        run.session.vault_name().expect("name"),
+        crate::fixtures::FIXTURE_VAULT_NAME
+    );
+    assert_eq!(state_of(&run.service).head_revision(), 1);
+}
+
+#[test]
+fn a_run_that_replaces_nothing_keeps_no_copy() {
+    let world = RoutineWorld::new();
+    world.lock().expect("world").add_payload(&fixture_payload());
+    let (service, _server, _protector) = routine(&world);
+    service
+        .link_official("a".repeat(32), "Android phone".to_string())
+        .expect("linked");
+    let (session, _directory) = local_session();
+    install_state(
+        &service,
+        &world.lock().expect("world"),
+        local_digest(&session),
+    );
+
+    let status = service.sync_now(Arc::clone(&session)).expect("sync");
+
+    assert_eq!(status.outcome, SyncOutcome::UpToDate);
+    assert_eq!(backup_count(&service), 0);
+}
+
+#[test]
+fn copies_from_many_downloads_stay_within_the_limit_and_the_newest_is_kept() {
+    let run = about_to_pull("Fictional pulled vault 2");
+    let downloads = sesame_sync::conflict_backup::MAX_BACKUPS as u64 + 2;
+    for revision in 2..2 + downloads {
+        if revision > 2 {
+            let mut next = fixture_payload();
+            next.vault_name = format!("Fictional pulled vault {revision}");
+            next.revision += revision - 1;
+            run.world.lock().expect("world").add_payload(&next);
+        }
+        let status = run
+            .service
+            .sync_now(Arc::clone(&run.session))
+            .expect("sync");
+        assert_eq!(status.outcome, SyncOutcome::Pulled);
+        assert_eq!(status.revision, revision);
+    }
+
+    let copies = run
+        .service
+        .sync_list_conflict_backups(Arc::clone(&run.session))
+        .expect("copies");
+    assert_eq!(copies.len(), sesame_sync::conflict_backup::MAX_BACKUPS);
+    assert!(copies.iter().any(|copy| copy.revision == downloads));
 }
 
 #[test]
@@ -786,15 +922,15 @@ fn unlinking_deletes_the_account_connection_and_the_protector_key() {
     assert!(protector.deleted.load(std::sync::atomic::Ordering::SeqCst));
 }
 
-struct Joined {
-    world: Arc<Mutex<RoutineWorld>>,
-    service: Arc<crate::sync::SyncService>,
-    server: Arc<FakeServer>,
-    session: Arc<VaultSession>,
-    directory: crate::test_support::TestDir,
+pub(super) struct Joined {
+    pub(super) world: Arc<Mutex<RoutineWorld>>,
+    pub(super) service: Arc<crate::sync::SyncService>,
+    pub(super) server: Arc<FakeServer>,
+    pub(super) session: Arc<VaultSession>,
+    pub(super) directory: crate::test_support::TestDir,
 }
 
-fn joined_world() -> Joined {
+pub(super) fn joined_world() -> Joined {
     let world = RoutineWorld::new();
     world.lock().expect("world").add_payload(&fixture_payload());
     let (service, server, _protector) = routine(&world);
@@ -995,12 +1131,14 @@ fn an_upload_of_a_different_vault_is_refused_where_it_is_sealed() {
         world,
         service,
         server,
+        session,
         ..
     } = joined_world();
     let (other, _other_directory) = another_vault("Fictional replacement vault");
     let inner = inner(&service);
     let client = crate::sync::link::connect(inner).expect("client");
-    let identity = crate::sync::protector::load_identity(&inner.dir, &inner.protector)
+    let key = crate::sync::sealing::session_key(&session).expect("key");
+    let identity = crate::sync::protector::load_identity(&inner.dir, &inner.protector, &key)
         .expect("identity")
         .expect("present");
     let mut state = state_of(&service);
@@ -1080,58 +1218,156 @@ fn a_damaged_key_check_pauses_sync_and_uploads_nothing() {
     assert!(no_sync_requests(&server, before));
 }
 
-#[test]
-fn changing_the_master_password_on_a_synced_phone_pauses_sync_and_uploads_nothing() {
+const CHANGED_PASSWORD: &str = "fictional-heron-lantern-77";
+
+struct SyncedPhone {
+    world: Arc<Mutex<RoutineWorld>>,
+    service: Arc<crate::sync::SyncService>,
+    session: Arc<VaultSession>,
+    kit: Vec<u8>,
+    directory: crate::test_support::TestDir,
+}
+
+fn session_key(session: &Arc<VaultSession>) -> [u8; 32] {
+    *crate::sync::sealing::session_key(session).expect("vault key")
+}
+
+fn phone_with_its_own_vault(joined: bool) -> SyncedPhone {
     let directory = crate::test_support::TestDir::new();
+    let path = directory
+        .path("vault.sesame")
+        .to_string_lossy()
+        .into_owned();
     let created = crate::setup::create_vault(
-        directory
-            .path("vault.sesame")
-            .to_string_lossy()
-            .into_owned(),
+        path.clone(),
         "Fictional synced vault".to_string(),
         PASSWORD.as_bytes().to_vec(),
     )
     .expect("created");
-    let session = created.session;
-    session
+    created
+        .session
         .complete_recovery_setup(created.recovery_kit.clone())
         .expect("finished");
-    let key = session
-        .with_core(|core| {
-            core.vault_ref()?
-                .expose_vault_key(|key| Ok(*key))
-                .map_err(|_| crate::error::MobileError::Internal)
-        })
-        .expect("key");
-    let world = RoutineWorld::for_vault(key, session.vault_id().expect("id").expect("id"));
-    let payload = session
+    let key = session_key(&created.session);
+    let world = RoutineWorld::for_vault(key, created.session.vault_id().expect("id").expect("id"));
+    let payload = created
+        .session
         .with_core(|core| Ok(core.open_payload()?.clone()))
         .expect("payload");
     world.lock().expect("world").add_payload(&payload);
-    let (service, server, _protector) = routine(&world);
+    let (service, _server, _protector) = routine(&world);
     service
         .link_official("a".repeat(32), "Android phone".to_string())
         .expect("linked");
-    install_state(
-        &service,
-        &world.lock().expect("world"),
-        local_digest(&session),
-    );
-    session
+    if joined {
+        install_state(
+            &service,
+            &world.lock().expect("world"),
+            local_digest(&created.session),
+        );
+    }
+    created.session.lock();
+    let session =
+        VaultSession::unlock_with_sync(path, PASSWORD.as_bytes().to_vec(), Arc::clone(&service))
+            .expect("unlocked with Sync");
+    SyncedPhone {
+        world,
+        service,
+        session,
+        kit: created.recovery_kit,
+        directory,
+    }
+}
+
+fn file_opens_with_password(phone: &SyncedPhone, password: &str) -> bool {
+    let bytes = VaultLoader::read_bytes(&phone.directory.path("vault.sesame")).expect("vault");
+    VaultLoader::load(&bytes, Credential::MasterPassword(password)).is_ok()
+}
+
+fn file_opens_with_kit(phone: &SyncedPhone, kit: &[u8]) -> bool {
+    let bytes = VaultLoader::read_bytes(&phone.directory.path("vault.sesame")).expect("vault");
+    let kit = std::str::from_utf8(kit).expect("kit text");
+    VaultLoader::load(&bytes, Credential::RecoveryKit(kit)).is_ok()
+}
+
+#[test]
+fn changing_the_master_password_on_a_synced_phone_keeps_the_key_and_sync_running() {
+    let phone = phone_with_its_own_vault(true);
+    let key_before = session_key(&phone.session);
+
+    let changed = phone
+        .session
         .change_master_password(
             Some(PASSWORD.as_bytes().to_vec()),
-            Some(created.recovery_kit.clone()),
-            b"fictional-heron-lantern-77".to_vec(),
+            Some(phone.kit.clone()),
+            CHANGED_PASSWORD.as_bytes().to_vec(),
         )
         .expect("password changed");
-    let before = server.requests().len();
 
-    let status = service.sync_now(Arc::clone(&session)).expect("sync");
+    assert_eq!(session_key(&phone.session), key_before);
+    assert!(file_opens_with_password(&phone, CHANGED_PASSWORD));
+    assert!(!file_opens_with_password(&phone, PASSWORD));
+    assert!(file_opens_with_kit(&phone, &changed.recovery_kit));
+    assert!(!file_opens_with_kit(&phone, &phone.kit));
+    let status = phone
+        .service
+        .sync_now(Arc::clone(&phone.session))
+        .expect("sync");
+    assert_eq!(status.outcome, SyncOutcome::UpToDate);
+    rename(&phone.session, "Fictional edit after the password change");
+    let status = phone
+        .service
+        .sync_now(Arc::clone(&phone.session))
+        .expect("sync");
+    assert_eq!(status.outcome, SyncOutcome::Pushed);
+    assert_eq!(phone.world.lock().expect("world").current, 2);
+    assert!(head_opens_with_the_synced_key(&phone.world));
+}
 
-    assert_eq!(status.outcome, SyncOutcome::OtherKey);
-    assert!(no_sync_requests(&server, before));
-    assert_eq!(world.lock().expect("world").current, 1);
-    assert!(head_opens_with_the_synced_key(&world));
+#[test]
+fn changing_the_master_password_on_a_linked_phone_that_never_joined_makes_a_new_key() {
+    let phone = phone_with_its_own_vault(false);
+    let key_before = session_key(&phone.session);
+
+    phone
+        .session
+        .change_master_password(
+            Some(PASSWORD.as_bytes().to_vec()),
+            Some(phone.kit.clone()),
+            CHANGED_PASSWORD.as_bytes().to_vec(),
+        )
+        .expect("password changed");
+
+    assert_ne!(session_key(&phone.session), key_before);
+    assert!(file_opens_with_password(&phone, CHANGED_PASSWORD));
+}
+
+#[test]
+fn replacing_the_recovery_kit_on_a_synced_phone_keeps_the_key_and_sync_running() {
+    let phone = phone_with_its_own_vault(true);
+    let key_before = session_key(&phone.session);
+    let now = std::time::Instant::now();
+
+    let replaced = phone
+        .session
+        .with_core(|core| {
+            core.request_recovery_replacement(now, &crate::recovery::BootClock::at(100))?;
+            core.complete_recovery_replacement(
+                now,
+                &crate::recovery::BootClock::at(100 + crate::recovery::MINIMUM_WAIT_SECS),
+                PASSWORD.as_bytes(),
+            )
+        })
+        .expect("kit replaced");
+
+    assert_eq!(session_key(&phone.session), key_before);
+    assert!(file_opens_with_kit(&phone, &replaced.recovery_kit));
+    assert!(!file_opens_with_kit(&phone, &phone.kit));
+    let status = phone
+        .service
+        .sync_now(Arc::clone(&phone.session))
+        .expect("sync");
+    assert_eq!(status.outcome, SyncOutcome::UpToDate);
 }
 
 #[test]

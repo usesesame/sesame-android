@@ -26,6 +26,9 @@ enum class SyncErrorKind {
     KeyChangeUnfinished,
     OtherKey,
     SyncedDataUnopenable,
+    KeysUnusable,
+    HistoryNotKept,
+    JoinOvertaken,
 }
 
 class SyncException(
@@ -41,6 +44,8 @@ enum class SyncBlocker {
     Removed,
     OtherVault,
     OtherKey,
+    KeysUnusable,
+    HistoryNotKept,
 }
 
 data class SyncOverview(
@@ -117,6 +122,8 @@ fun SyncOutcome.blocker(): SyncBlocker = when (this) {
     SyncOutcome.LEFT_OR_REMOVED -> SyncBlocker.Removed
     SyncOutcome.OTHER_VAULT -> SyncBlocker.OtherVault
     SyncOutcome.OTHER_KEY -> SyncBlocker.OtherKey
+    SyncOutcome.KEYS_UNUSABLE -> SyncBlocker.KeysUnusable
+    SyncOutcome.HISTORY_NOT_KEPT -> SyncBlocker.HistoryNotKept
     else -> SyncBlocker.None
 }
 
@@ -143,6 +150,9 @@ fun Throwable.toSyncErrorKind(): SyncErrorKind = when (this) {
     is uniffi.sesame_mobile.SyncFailure.KeyChangeUnfinished -> SyncErrorKind.KeyChangeUnfinished
     is uniffi.sesame_mobile.SyncFailure.OtherKey -> SyncErrorKind.OtherKey
     is uniffi.sesame_mobile.SyncFailure.SyncedDataUnopenable -> SyncErrorKind.SyncedDataUnopenable
+    is uniffi.sesame_mobile.SyncFailure.KeysUnusable -> SyncErrorKind.KeysUnusable
+    is uniffi.sesame_mobile.SyncFailure.HistoryNotKept -> SyncErrorKind.HistoryNotKept
+    is uniffi.sesame_mobile.SyncFailure.JoinOvertaken -> SyncErrorKind.JoinOvertaken
     is app.usesesame.android.vault.VaultException ->
         if (kind == app.usesesame.android.vault.VaultErrorKind.Locked) {
             SyncErrorKind.Locked

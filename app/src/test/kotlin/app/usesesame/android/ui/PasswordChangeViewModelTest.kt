@@ -697,7 +697,7 @@ class PasswordChangeViewModelTest {
             PasswordChangeCopy.NEW_PASSWORD_HINT,
             PasswordChangeCopy.KIT_BODY,
             PasswordChangeCopy.DONE_BODY,
-            PasswordChangeCopy.SYNC_PAUSE_BODY,
+            PasswordChangeCopy.EXPLANATION_IN_SYNC,
             PasswordChangeCopy.leftoverCopies(null),
             PasswordChangeCopy.leftoverCopies(1u),
             PasswordChangeCopy.leftoverCopies(3u),
@@ -718,25 +718,35 @@ class PasswordChangeViewModelTest {
     )
 
     @Test
-    fun aPhoneInSyncIsToldBeforeTheChangeThatSyncWillPause() {
+    fun aPhoneInSyncIsToldThatTheKeyStaysAndSyncKeepsRunning() {
         val syncing = modelInSync { true }
 
-        assertTrue(syncing.pausesSync())
-        assertTrue(PasswordChangeCopy.SYNC_PAUSE_BODY.contains("Sync will pause on this phone"))
-        assertTrue(PasswordChangeCopy.SYNC_PAUSE_BODY.contains("Remove Sync and start again"))
-        assertTrue(PasswordChangeCopy.SYNC_PAUSE_BODY.contains("new ${SyncCopy.WEBSITE_CODE.lowercase()}"))
-        assertTrue(PasswordChangeCopy.SYNC_PAUSE_BODY.contains("new ${SyncCopy.PAIRING_CODE.lowercase()}"))
+        assertTrue(syncing.keepsVaultKey())
+        val text = PasswordChangeCopy.explanation(syncing.keepsVaultKey())
+        assertTrue(text.contains("keeps its encryption key"))
+        assertTrue(text.contains("Sync keeps running"))
+        assertTrue(text.contains("old recovery kit stops working"))
+        assertFalse(text.contains("new encryption key"))
+        assertFalse(text.contains("pause"))
+    }
+
+    @Test
+    fun aPhoneNotInSyncIsToldThatTheVaultGetsANewKey() {
+        val text = PasswordChangeCopy.explanation(model.keepsVaultKey())
+
+        assertTrue(text.contains("new encryption key"))
+        assertFalse(text.contains("Sync"))
     }
 
     @Test
     fun aPhoneNotInSyncGetsNoSyncWarning() {
-        assertFalse(modelInSync { false }.pausesSync())
-        assertFalse(model.pausesSync())
+        assertFalse(modelInSync { false }.keepsVaultKey())
+        assertFalse(model.keepsVaultKey())
     }
 
     @Test
     fun aSyncStatusThatCannotBeReadShowsNoWarningAndDoesNotCrash() {
-        assertFalse(modelInSync { error("status unreadable") }.pausesSync())
+        assertFalse(modelInSync { error("status unreadable") }.keepsVaultKey())
     }
 
     @Test
@@ -744,6 +754,6 @@ class PasswordChangeViewModelTest {
         val syncing = modelInSync { true }
         syncing.release()
 
-        assertFalse(syncing.pausesSync())
+        assertFalse(syncing.keepsVaultKey())
     }
 }

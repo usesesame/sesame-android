@@ -11,6 +11,7 @@ mod protector;
 pub(crate) mod removal;
 pub(crate) mod reseal;
 mod retirement;
+pub(crate) mod sealing;
 pub(crate) mod transfer;
 pub(crate) mod upgrade;
 
@@ -41,7 +42,14 @@ const SYNC_KEY_CHANGE_UNFINISHED_MESSAGE: &str = "A vault key change on this pho
 pub(crate) const SYNC_OTHER_VAULT_MESSAGE: &str = "The vault on this phone is not the vault this phone joined in Sync, so Sesame stopped syncing and sent nothing. Remove Sync on this phone and join again to sync this vault.";
 pub(crate) const SYNC_OTHER_KEY_MESSAGE: &str = "The vault on this phone is not sealed with the Sync key the other devices use, so Sesame stopped syncing and sent nothing. The vault on this phone stays as it is. Remove Sync on this phone and join again with a new code, and Sesame keeps this phone's vault under Safety copies in Backups when you join. Restoring that copy replaces the whole vault on this phone and does not add its items to the joined vault, and the next Sync check then replaces the vault on the other devices with that copy.";
 pub(crate) const SYNC_DATA_UNOPENABLE_MESSAGE: &str = "Sesame could not open the synced data, so it did not change the vault on this phone and sent nothing. Try again later.";
+pub(crate) const SYNC_HISTORY_NOT_KEPT_MESSAGE: &str = "Sesame could not check the changes this phone missed, because the Sync server sent no history for them, so it applied nothing and stopped syncing on this phone. Remove Sync on this phone and join again with a new code.";
+pub(crate) const SYNC_KEYS_UNUSABLE_MESSAGE: &str = "This phone's Sync keys do not match this vault or were made by an older Sesame, so Sesame stopped syncing and sent nothing. Remove Sync on this phone and join again with a new code.";
+pub(crate) const SYNC_JOIN_OVERTAKEN_MESSAGE: &str = "Another device changed the vault key while this phone was joining, so this join cannot finish. Stop joining with the master password, then join again with a new code.";
 pub(crate) const SYNC_LINK_NOT_SAVED_MESSAGE: &str = "The server accepted the one-time code, but Sesame could not save the link on this phone, so nothing was kept. Get a new code and link again.";
+
+pub(crate) fn holds_sync_files(inner: &Inner) -> bool {
+    files::holds_sync_files(&inner.dir)
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, uniffi::Enum)]
 pub enum SyncOutcome {
@@ -61,6 +69,8 @@ pub enum SyncOutcome {
     LinkEnded,
     OtherVault,
     OtherKey,
+    KeysUnusable,
+    HistoryNotKept,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
@@ -219,6 +229,9 @@ pub enum SyncFailure {
     KeyChangeUnfinished,
     OtherKey,
     SyncedDataUnopenable,
+    JoinOvertaken,
+    KeysUnusable,
+    HistoryNotKept,
 }
 
 impl SyncFailure {
@@ -266,6 +279,9 @@ impl fmt::Display for SyncFailure {
             Self::KeyChangeUnfinished => SYNC_KEY_CHANGE_UNFINISHED_MESSAGE,
             Self::OtherKey => SYNC_OTHER_KEY_MESSAGE,
             Self::SyncedDataUnopenable => SYNC_DATA_UNOPENABLE_MESSAGE,
+            Self::JoinOvertaken => SYNC_JOIN_OVERTAKEN_MESSAGE,
+            Self::KeysUnusable => SYNC_KEYS_UNUSABLE_MESSAGE,
+            Self::HistoryNotKept => SYNC_HISTORY_NOT_KEPT_MESSAGE,
         })
     }
 }

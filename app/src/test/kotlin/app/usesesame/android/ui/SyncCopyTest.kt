@@ -255,4 +255,29 @@ class SyncCopyTest {
         assertEquals(SyncCopy.JOIN_CODE_WRONG, SyncCopy.joinError(error))
         assertEquals(SyncErrorKind.InvalidInput, error.toSyncErrorKind())
     }
+
+    @Test
+    fun unusableKeysAndMissingHistorySayNothingWasAppliedAndHowToStartAgain() {
+        for (kind in listOf(SyncProblemKind.KeysUnusable, SyncProblemKind.HistoryNotKept)) {
+            assertEquals(SyncCopy.RESET_SYNC, SyncCopy.problemAction(kind))
+            assertTrue(SyncCopy.problemBody(kind).contains("stopped syncing"))
+            assertTrue(SyncCopy.problemBody(kind).contains("join with a new code"))
+        }
+        assertFalse(SyncCopy.problemBody(SyncProblemKind.HistoryNotKept).contains("disagree"))
+        assertEquals(SyncCopy.STOP_JOINING, SyncCopy.problemAction(SyncProblemKind.JoinOvertaken))
+    }
+
+    @Test
+    fun theNewSyncFailuresMapToTheirOwnKinds() {
+        assertEquals(SyncErrorKind.KeysUnusable, uniffi.sesame_mobile.SyncFailure.KeysUnusable().toSyncErrorKind())
+        assertEquals(SyncErrorKind.HistoryNotKept, uniffi.sesame_mobile.SyncFailure.HistoryNotKept().toSyncErrorKind())
+        assertEquals(SyncErrorKind.JoinOvertaken, uniffi.sesame_mobile.SyncFailure.JoinOvertaken().toSyncErrorKind())
+    }
+
+    @Test
+    fun theRecoveryCopiesTextSaysWhenCopiesAreKeptAndHowMany() {
+        assertTrue(SyncCopy.BACKUPS_BODY.contains("before a Sync download replaces it"))
+        assertTrue(SyncCopy.BACKUPS_BODY.contains("both copies from a conflict"))
+        assertTrue(SyncCopy.BACKUPS_BODY.contains("newest 12"))
+    }
 }

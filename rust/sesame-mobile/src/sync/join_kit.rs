@@ -5,15 +5,19 @@ use sesame_core::atomic_replace;
 use zeroize::Zeroizing;
 
 use crate::sync::protector::{protection_failure, require_key, KeyUse};
+use crate::sync::sealing::{open_with, seal_for};
 use crate::sync::{Inner, SyncFailure};
+use sesame_sync::seal::Sealed;
 
 const FILE_NAME: &str = "sync-join-kit.bin";
-const MAX_FILE_BYTES: u64 = 4 * 1024;
+const MAX_FILE_BYTES: u64 = 8 * 1024;
+
+const SEAL_PURPOSE: &str = "android-join-kit";
 
 #[derive(Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct Stored {
-    kit: String,
+    seals: Vec<Sealed>,
     epoch: u64,
     #[serde(default)]
     written: bool,
@@ -23,12 +27,22 @@ pub(crate) fn join_kit_path(dir: &Path) -> PathBuf {
     dir.join(FILE_NAME)
 }
 
-pub(crate) fn remember(inner: &Inner, kit: &str, epoch: u64) -> Result<(), SyncFailure> {
-    let written = read(inner).is_some_and(|stored| stored.written && stored.kit == kit);
+pub(crate) fn remember(
+    inner: &Inner,
+    kit: &str,
+    epoch: u64,
+    keys: &[&[u8; 32]],
+) -> Result<(), SyncFailure> {
+    let written = match (read(inner), keys.first()) {
+        (Some(stored), Some(key)) => {
+            stored.written && open(&stored, key).is_some_and(|opened| opened.as_str() == kit)
+        }
+        _ => false,
+    };
     store(
         inner,
         &Stored {
-            kit: kit.to_string(),
+            seals: seal_for(keys, SEAL_PURPOSE, kit.as_bytes())?,
             epoch,
             written,
         },
@@ -62,6 +76,18 @@ pub(crate) fn forget_unwritten(inner: &Inner) -> Result<(), SyncFailure> {
     }
 }
 
+pub(crate) fn keep_seal_for(inner: &Inner, key: &[u8; 32]) {
+    let Some(mut stored) = read(inner) else {
+        return;
+    };
+    let id = sesame_sync::seal::seal_id(key);
+    if stored.seals.len() < 2 || open(&stored, key).is_none() {
+        return;
+    }
+    stored.seals.retain(|sealed| sealed.seal_id == id);
+    let _ = store(inner, &stored);
+}
+
 fn store(inner: &Inner, stored: &Stored) -> Result<(), SyncFailure> {
     require_key(&inner.dir, &inner.protector, KeyUse::Write)?;
     let body = Zeroizing::new(serde_json::to_vec(stored).map_err(|_| SyncFailure::Internal)?);
@@ -72,8 +98,15 @@ fn store(inner: &Inner, stored: &Stored) -> Result<(), SyncFailure> {
     atomic_replace(&join_kit_path(&inner.dir), &protected).map_err(|_| SyncFailure::StorageFailed)
 }
 
-pub(crate) fn load(inner: &Inner) -> Option<(Zeroizing<String>, u64)> {
-    read(inner).map(|stored| (Zeroizing::new(stored.kit), stored.epoch))
+fn open(stored: &Stored, key: &[u8; 32]) -> Option<Zeroizing<String>> {
+    let opened = open_with(&stored.seals, key, SEAL_PURPOSE)?;
+    let text = std::str::from_utf8(&opened).ok()?;
+    Some(Zeroizing::new(text.to_string()))
+}
+
+pub(crate) fn load(inner: &Inner, key: &[u8; 32]) -> Option<(Zeroizing<String>, u64)> {
+    let stored = read(inner)?;
+    open(&stored, key).map(|kit| (kit, stored.epoch))
 }
 
 fn read(inner: &Inner) -> Option<Stored> {

@@ -17,6 +17,7 @@ fun PasswordChangeCredentialsScreen(
     problem: PasswordChangeProblem?,
     onContinue: () -> Unit,
     onCancel: () -> Unit,
+    keepsVaultKey: Boolean = false,
 ) {
     PageScreen(
         header = { PageHeader(PasswordChangeCopy.TITLE, onBack = onCancel) },
@@ -24,7 +25,7 @@ fun PasswordChangeCredentialsScreen(
     ) {
         MetaText(PasswordChangeCopy.STEP_CREDENTIALS)
         Spacer(Modifier.height(Spacing.s3))
-        BodyText(PasswordChangeCopy.EXPLANATION)
+        BodyText(PasswordChangeCopy.explanation(keepsVaultKey))
         Spacer(Modifier.height(Spacing.s5))
         PasswordField(
             input = recoveryKit,
@@ -58,8 +59,6 @@ fun PasswordChangeNewPasswordScreen(
     onNewPasswordChanged: () -> Unit,
     onChange: () -> Unit,
     onBack: () -> Unit,
-    pausesSync: Boolean = false,
-    onCancel: () -> Unit = {},
 ) {
     PageScreen(
         header = { PageHeader(PasswordChangeCopy.TITLE, onBack = if (busy) null else onBack) },
@@ -67,12 +66,6 @@ fun PasswordChangeNewPasswordScreen(
     ) {
         MetaText(PasswordChangeCopy.STEP_NEW_PASSWORD)
         Spacer(Modifier.height(Spacing.s5))
-        if (pausesSync) {
-            BodyText(PasswordChangeCopy.SYNC_PAUSE_BODY)
-            Spacer(Modifier.height(Spacing.s3))
-            SecondaryButton(PasswordChangeCopy.SYNC_PAUSE_CANCEL, onCancel, enabled = !busy)
-            Spacer(Modifier.height(Spacing.s5))
-        }
         PasswordField(
             input = newPassword,
             label = PasswordChangeCopy.NEW_PASSWORD,

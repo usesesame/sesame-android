@@ -1,4 +1,8 @@
-use sesame_core::storage::{rotate_master_password_for_session, RotationCredentials};
+use sesame_core::key_proof::{KeySettings, NewKeyWraps};
+use sesame_core::storage::{
+    commit_master_password_rotation, prove_rotation_credentials, RotationCredentials,
+    VaultKeyChoice,
+};
 use sesame_core::UnlockedVault;
 use zeroize::Zeroizing;
 
@@ -57,6 +61,7 @@ pub(crate) fn change(
     current_password: Option<&[u8]>,
     recovery_kit: Option<&[u8]>,
     new_password: &[u8],
+    choice: VaultKeyChoice,
 ) -> Result<ChangedMasterPassword, Refusal> {
     let new_text = password_text(new_password).map_err(Refusal::Other)?;
     if let Some(rule) = policy_for(new_password)
@@ -69,7 +74,13 @@ pub(crate) fn change(
         current_password: optional_password(current_password).map_err(Refusal::Other)?,
         recovery_kit: optional_kit(recovery_kit).map_err(Refusal::Other)?,
     };
-    let rotation = rotate_master_password_for_session(vault, credentials, new_text)
+    let proofs = prove_rotation_credentials(&KeySettings::of(vault), credentials, new_text)
+        .map_err(|message| rotation_error(&message))?;
+    proofs
+        .confirm(vault)
+        .map_err(|message| rotation_error(&message))?;
+    let wraps = NewKeyWraps::derive(new_text).map_err(|message| rotation_error(&message))?;
+    let rotation = commit_master_password_rotation(vault, &proofs, &wraps, choice)
         .map_err(|message| rotation_error(&message))?;
     let kit = Zeroizing::new(rotation.recovery_kit);
     Ok(ChangedMasterPassword {

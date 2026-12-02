@@ -36,6 +36,9 @@ enum class SyncProblemKind {
     LinkEnded,
     OtherVault,
     OtherKey,
+    KeysUnusable,
+    HistoryNotKept,
+    JoinOvertaken,
 }
 
 enum class SyncKitKind {
@@ -102,6 +105,7 @@ sealed interface SyncStage {
     data class Leave(
         val working: Boolean = false,
         val error: String? = null,
+        val stopJoining: Boolean = false,
     ) : SyncStage
 
     data class Unlink(
@@ -520,6 +524,11 @@ class SyncViewModel(
         stage = SyncStage.Leave()
     }
 
+    fun requestStopJoining() {
+        if ((stage as? SyncStage.Problem)?.kind != SyncProblemKind.JoinOvertaken) return
+        stage = SyncStage.Leave(stopJoining = true)
+    }
+
     fun leave(masterPassword: ByteArray) {
         val current = stage as? SyncStage.Leave ?: run {
             masterPassword.fill(0)
@@ -534,7 +543,7 @@ class SyncViewModel(
         controller.leave(masterPassword) { result ->
             if (!isCurrent(expected)) return@leave
             result.fold(
-                onSuccess = { reload(SyncCopy.LEFT) },
+                onSuccess = { reload(if (current.stopJoining) SyncCopy.JOIN_STOPPED else SyncCopy.LEFT) },
                 onFailure = {
                     val problem = problemOrNull(it)
                     if (it.toSyncErrorKind() == SyncErrorKind.KeyChangeUnfinished) {
@@ -655,6 +664,8 @@ class SyncViewModel(
             SyncOutcome.LINK_ENDED -> stage = SyncStage.Problem(SyncProblemKind.LinkEnded)
             SyncOutcome.OTHER_VAULT -> stage = SyncStage.Problem(SyncProblemKind.OtherVault)
             SyncOutcome.OTHER_KEY -> stage = SyncStage.Problem(SyncProblemKind.OtherKey)
+            SyncOutcome.KEYS_UNUSABLE -> stage = SyncStage.Problem(SyncProblemKind.KeysUnusable)
+            SyncOutcome.HISTORY_NOT_KEPT -> stage = SyncStage.Problem(SyncProblemKind.HistoryNotKept)
             else -> {
                 val loaded = overview ?: return
                 stage = SyncStage.Joined(
@@ -708,6 +719,8 @@ class SyncViewModel(
             loaded.blocker == SyncBlocker.Removed -> SyncStage.Problem(SyncProblemKind.Removed)
             loaded.blocker == SyncBlocker.OtherVault -> SyncStage.Problem(SyncProblemKind.OtherVault)
             loaded.blocker == SyncBlocker.OtherKey -> SyncStage.Problem(SyncProblemKind.OtherKey)
+            loaded.blocker == SyncBlocker.KeysUnusable -> SyncStage.Problem(SyncProblemKind.KeysUnusable)
+            loaded.blocker == SyncBlocker.HistoryNotKept -> SyncStage.Problem(SyncProblemKind.HistoryNotKept)
             loaded.blocker == SyncBlocker.Conflict -> SyncStage.Conflict(details = null, loading = false)
             loaded.blocker == SyncBlocker.NeedsNewKey -> SyncStage.NeedsNewKey()
             !loaded.joined -> SyncStage.LinkedNotJoined(loaded)
@@ -741,6 +754,9 @@ class SyncViewModel(
         SyncErrorKind.LinkEnded -> SyncStage.Problem(SyncProblemKind.LinkEnded)
         SyncErrorKind.OtherVault -> SyncStage.Problem(SyncProblemKind.OtherVault)
         SyncErrorKind.OtherKey -> SyncStage.Problem(SyncProblemKind.OtherKey)
+        SyncErrorKind.KeysUnusable -> SyncStage.Problem(SyncProblemKind.KeysUnusable)
+        SyncErrorKind.HistoryNotKept -> SyncStage.Problem(SyncProblemKind.HistoryNotKept)
+        SyncErrorKind.JoinOvertaken -> SyncStage.Problem(SyncProblemKind.JoinOvertaken)
         else -> null
     }
 
