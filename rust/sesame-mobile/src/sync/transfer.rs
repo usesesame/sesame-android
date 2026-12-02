@@ -30,9 +30,9 @@ use crate::sync::key_check::KeyCheck;
 use crate::sync::link::connect;
 use crate::sync::protector::{require_key, KeyUse, ProtectionAdapter};
 use crate::sync::{
-    Inner, SyncFailure, SyncOutcome, SyncRunStatus, SYNC_KEYS_UNUSABLE_MESSAGE,
-    SYNC_LINK_ENDED_MESSAGE, SYNC_OTHER_KEY_MESSAGE, SYNC_OTHER_VAULT_MESSAGE,
-    SYNC_TOO_LARGE_MESSAGE,
+    Inner, SyncFailure, SyncOutcome, SyncRunStatus, SYNC_HISTORY_NOT_KEPT_MESSAGE,
+    SYNC_KEYS_UNUSABLE_MESSAGE, SYNC_LINK_ENDED_MESSAGE, SYNC_OTHER_KEY_MESSAGE,
+    SYNC_OTHER_VAULT_MESSAGE, SYNC_TOO_LARGE_MESSAGE,
 };
 
 const SEAL_OVERHEAD_BYTES: usize = 16;
@@ -60,6 +60,7 @@ pub(crate) enum RunError {
     Incompatible(String),
     Removed(String),
     Fork(String),
+    HistoryNotKept,
     NotActivated(String),
     IdentityLost,
     Locked,
@@ -73,7 +74,7 @@ pub(crate) enum RunError {
 
 impl RunError {
     fn leaves_evidence(&self) -> bool {
-        matches!(self, Self::Fork(_))
+        matches!(self, Self::Fork(_) | Self::HistoryNotKept)
     }
 
     fn message(&self) -> String {
@@ -86,6 +87,7 @@ impl RunError {
             Self::LinkEnded => SYNC_LINK_ENDED_MESSAGE.to_string(),
             Self::OtherVault => SYNC_OTHER_VAULT_MESSAGE.to_string(),
             Self::OtherKey => SYNC_OTHER_KEY_MESSAGE.to_string(),
+            Self::HistoryNotKept => SYNC_HISTORY_NOT_KEPT_MESSAGE.to_string(),
             Self::Refused(message)
             | Self::Incompatible(message)
             | Self::Removed(message)
@@ -116,6 +118,7 @@ pub(crate) fn run_failure(error: RunError) -> SyncFailure {
         RunError::Incompatible(_) => SyncFailure::Incompatible,
         RunError::Removed(_) => SyncFailure::IdentityLost,
         RunError::Fork(_) => SyncFailure::Fork,
+        RunError::HistoryNotKept => SyncFailure::HistoryNotKept,
         RunError::NotActivated(_) => SyncFailure::ServerRefused,
         RunError::IdentityLost => SyncFailure::IdentityLost,
         RunError::Locked => SyncFailure::Locked,
@@ -178,9 +181,8 @@ impl From<SyncFailure> for RunError {
 
 fn proof_error(error: ProofError) -> RunError {
     match error.kind {
-        ProofKind::DeviceList | ProofKind::History | ProofKind::HistoryNotKept => {
-            RunError::Fork(error.to_string())
-        }
+        ProofKind::DeviceList | ProofKind::History => RunError::Fork(error.to_string()),
+        ProofKind::HistoryNotKept => RunError::HistoryNotKept,
         ProofKind::Invalid => RunError::Refused(error.to_string()),
     }
 }
@@ -896,6 +898,7 @@ fn status_for_error(
         }
         RunError::Removed(message) => (SyncOutcome::LeftOrRemoved, Some(message.clone())),
         RunError::Fork(message) => (SyncOutcome::ForkAlarm, Some(message.clone())),
+        RunError::HistoryNotKept => (SyncOutcome::HistoryNotKept, Some(error.message())),
         RunError::NotActivated(message) => (SyncOutcome::NeedsNewKey, Some(message.clone())),
         RunError::IdentityLost => (SyncOutcome::IdentityLost, Some(error.message())),
         RunError::OtherVault => (SyncOutcome::OtherVault, Some(error.message())),

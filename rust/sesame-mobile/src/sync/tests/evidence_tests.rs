@@ -146,3 +146,36 @@ fn a_refused_evidence_checkpoint_keeps_the_fork_and_the_stored_record() {
     assert_eq!(status.outcome, SyncOutcome::ForkAlarm);
     assert_eq!(state_of(&joined.service).last_checkpoint, None);
 }
+
+#[test]
+fn history_the_service_no_longer_keeps_has_its_own_state_applies_nothing_and_leaves_evidence() {
+    let joined = joined_world();
+    {
+        let mut world = joined.world.lock().expect("world");
+        let mut payload = super::transfer_tests::fixture_payload();
+        for name in ["Fictional missed vault", "Fictional newest vault"] {
+            payload.vault_name = name.to_string();
+            payload.revision += 1;
+            world.add_payload(&payload);
+        }
+        world.headers.remove(1);
+    }
+    let before_name = joined.session.vault_name().expect("name");
+    let before = joined.server.requests().len();
+
+    let status = joined
+        .service
+        .sync_now(Arc::clone(&joined.session))
+        .expect("status");
+
+    assert_eq!(status.outcome, SyncOutcome::HistoryNotKept);
+    assert_eq!(
+        status.alarm.as_deref(),
+        Some(crate::sync::SYNC_HISTORY_NOT_KEPT_MESSAGE)
+    );
+    assert_eq!(joined.session.vault_name().expect("name"), before_name);
+    assert_eq!(state_of(&joined.service).head_revision(), 1);
+    let posted = checkpoint_posts(&joined.server, before);
+    assert_eq!(posted.len(), 1);
+    assert_eq!(posted[0]["headerRevision"], 1);
+}
