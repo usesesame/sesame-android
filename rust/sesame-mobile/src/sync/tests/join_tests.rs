@@ -1340,6 +1340,32 @@ fn a_join_overtaken_by_a_key_change_says_so_and_can_be_stopped() {
         .is_some());
 }
 
+#[test]
+fn a_kit_replacement_during_a_paused_join_keeps_the_key_so_the_join_still_finishes() {
+    let run = join_run();
+    run.world.lock().expect("world").activation_mode = ActivationMode::Refuse;
+    assert!(join(&run).is_err(), "setup: the activation is refused");
+    assert!(journal_pending(&run));
+    let before = phone_key(&run.session);
+    let now = std::time::Instant::now();
+
+    run.session
+        .with_core(|core| {
+            core.request_recovery_replacement(now, &crate::recovery::BootClock::at(100))?;
+            core.complete_recovery_replacement(
+                now,
+                &crate::recovery::BootClock::at(100 + crate::recovery::MINIMUM_WAIT_SECS),
+                PASSWORD.as_bytes(),
+            )
+        })
+        .expect("kit replaced");
+
+    assert_eq!(phone_key(&run.session), before);
+    run.world.lock().expect("world").activation_mode = ActivationMode::Accept;
+    join(&run).expect("the join finishes");
+    assert_eq!(phone_key(&run.session), synced_key(&run));
+}
+
 fn serve_a_snapshot_the_old_key_cannot_open(run: &JoinRun) {
     let mut world = run.world.lock().expect("world");
     world.vault_epoch = 2;

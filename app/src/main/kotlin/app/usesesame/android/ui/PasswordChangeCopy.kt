@@ -11,9 +11,11 @@ object PasswordChangeCopy {
             "Your old recovery kit stops working. " +
             "Sesame also removes the safety copies of your vault on this phone, " +
             "because they still open with your old master password."
-    const val SYNC_PAUSE_BODY =
-        "This phone is in Sync. Changing the master password gives the vault a new key, so Sync will pause on this phone and Sesame will send nothing until you join again. To join again, open Sync after the change, choose Remove Sync and start again, and link this phone again with a new website code. Then enter a new pairing code from another device."
-    const val SYNC_PAUSE_CANCEL = "Cancel and keep Sync running"
+    const val EXPLANATION_IN_SYNC =
+        "This makes a new recovery kit for your vault, and your old recovery kit stops working. " +
+            "This phone is in Sync, so the vault keeps its encryption key and Sync keeps running. " +
+            "Sesame also removes the safety copies of your vault on this phone, " +
+            "because they still open with your old master password."
     const val CURRENT_PASSWORD = "Current master password"
     const val CURRENT_PASSWORD_NOTE =
         "You can leave this empty. Sesame checks your recovery kit."
@@ -35,6 +37,8 @@ object PasswordChangeCopy {
     const val DONE_ACTION = "Done"
     const val INPUT_UNREADABLE = "Sesame could not read what you entered. Check it and try again."
     const val PASSWORD_INCORRECT = "Your current master password is not correct."
+
+    fun explanation(keepsVaultKey: Boolean): String = if (keepsVaultKey) EXPLANATION_IN_SYNC else EXPLANATION
 
     fun leftoverCopies(count: UInt?): String? = when {
         count == null ->

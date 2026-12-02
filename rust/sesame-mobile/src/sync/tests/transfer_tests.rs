@@ -1093,58 +1093,156 @@ fn a_damaged_key_check_pauses_sync_and_uploads_nothing() {
     assert!(no_sync_requests(&server, before));
 }
 
-#[test]
-fn changing_the_master_password_on_a_synced_phone_pauses_sync_and_uploads_nothing() {
+const CHANGED_PASSWORD: &str = "fictional-heron-lantern-77";
+
+struct SyncedPhone {
+    world: Arc<Mutex<RoutineWorld>>,
+    service: Arc<crate::sync::SyncService>,
+    session: Arc<VaultSession>,
+    kit: Vec<u8>,
+    directory: crate::test_support::TestDir,
+}
+
+fn session_key(session: &Arc<VaultSession>) -> [u8; 32] {
+    *crate::sync::sealing::session_key(session).expect("vault key")
+}
+
+fn phone_with_its_own_vault(joined: bool) -> SyncedPhone {
     let directory = crate::test_support::TestDir::new();
+    let path = directory
+        .path("vault.sesame")
+        .to_string_lossy()
+        .into_owned();
     let created = crate::setup::create_vault(
-        directory
-            .path("vault.sesame")
-            .to_string_lossy()
-            .into_owned(),
+        path.clone(),
         "Fictional synced vault".to_string(),
         PASSWORD.as_bytes().to_vec(),
     )
     .expect("created");
-    let session = created.session;
-    session
+    created
+        .session
         .complete_recovery_setup(created.recovery_kit.clone())
         .expect("finished");
-    let key = session
-        .with_core(|core| {
-            core.vault_ref()?
-                .expose_vault_key(|key| Ok(*key))
-                .map_err(|_| crate::error::MobileError::Internal)
-        })
-        .expect("key");
-    let world = RoutineWorld::for_vault(key, session.vault_id().expect("id").expect("id"));
-    let payload = session
+    let key = session_key(&created.session);
+    let world = RoutineWorld::for_vault(key, created.session.vault_id().expect("id").expect("id"));
+    let payload = created
+        .session
         .with_core(|core| Ok(core.open_payload()?.clone()))
         .expect("payload");
     world.lock().expect("world").add_payload(&payload);
-    let (service, server, _protector) = routine(&world);
+    let (service, _server, _protector) = routine(&world);
     service
         .link_official("a".repeat(32), "Android phone".to_string())
         .expect("linked");
-    install_state(
-        &service,
-        &world.lock().expect("world"),
-        local_digest(&session),
-    );
-    session
+    if joined {
+        install_state(
+            &service,
+            &world.lock().expect("world"),
+            local_digest(&created.session),
+        );
+    }
+    created.session.lock();
+    let session =
+        VaultSession::unlock_with_sync(path, PASSWORD.as_bytes().to_vec(), Arc::clone(&service))
+            .expect("unlocked with Sync");
+    SyncedPhone {
+        world,
+        service,
+        session,
+        kit: created.recovery_kit,
+        directory,
+    }
+}
+
+fn file_opens_with_password(phone: &SyncedPhone, password: &str) -> bool {
+    let bytes = VaultLoader::read_bytes(&phone.directory.path("vault.sesame")).expect("vault");
+    VaultLoader::load(&bytes, Credential::MasterPassword(password)).is_ok()
+}
+
+fn file_opens_with_kit(phone: &SyncedPhone, kit: &[u8]) -> bool {
+    let bytes = VaultLoader::read_bytes(&phone.directory.path("vault.sesame")).expect("vault");
+    let kit = std::str::from_utf8(kit).expect("kit text");
+    VaultLoader::load(&bytes, Credential::RecoveryKit(kit)).is_ok()
+}
+
+#[test]
+fn changing_the_master_password_on_a_synced_phone_keeps_the_key_and_sync_running() {
+    let phone = phone_with_its_own_vault(true);
+    let key_before = session_key(&phone.session);
+
+    let changed = phone
+        .session
         .change_master_password(
             Some(PASSWORD.as_bytes().to_vec()),
-            Some(created.recovery_kit.clone()),
-            b"fictional-heron-lantern-77".to_vec(),
+            Some(phone.kit.clone()),
+            CHANGED_PASSWORD.as_bytes().to_vec(),
         )
         .expect("password changed");
-    let before = server.requests().len();
 
-    let status = service.sync_now(Arc::clone(&session)).expect("sync");
+    assert_eq!(session_key(&phone.session), key_before);
+    assert!(file_opens_with_password(&phone, CHANGED_PASSWORD));
+    assert!(!file_opens_with_password(&phone, PASSWORD));
+    assert!(file_opens_with_kit(&phone, &changed.recovery_kit));
+    assert!(!file_opens_with_kit(&phone, &phone.kit));
+    let status = phone
+        .service
+        .sync_now(Arc::clone(&phone.session))
+        .expect("sync");
+    assert_eq!(status.outcome, SyncOutcome::UpToDate);
+    rename(&phone.session, "Fictional edit after the password change");
+    let status = phone
+        .service
+        .sync_now(Arc::clone(&phone.session))
+        .expect("sync");
+    assert_eq!(status.outcome, SyncOutcome::Pushed);
+    assert_eq!(phone.world.lock().expect("world").current, 2);
+    assert!(head_opens_with_the_synced_key(&phone.world));
+}
 
-    assert_eq!(status.outcome, SyncOutcome::OtherKey);
-    assert!(no_sync_requests(&server, before));
-    assert_eq!(world.lock().expect("world").current, 1);
-    assert!(head_opens_with_the_synced_key(&world));
+#[test]
+fn changing_the_master_password_on_a_linked_phone_that_never_joined_makes_a_new_key() {
+    let phone = phone_with_its_own_vault(false);
+    let key_before = session_key(&phone.session);
+
+    phone
+        .session
+        .change_master_password(
+            Some(PASSWORD.as_bytes().to_vec()),
+            Some(phone.kit.clone()),
+            CHANGED_PASSWORD.as_bytes().to_vec(),
+        )
+        .expect("password changed");
+
+    assert_ne!(session_key(&phone.session), key_before);
+    assert!(file_opens_with_password(&phone, CHANGED_PASSWORD));
+}
+
+#[test]
+fn replacing_the_recovery_kit_on_a_synced_phone_keeps_the_key_and_sync_running() {
+    let phone = phone_with_its_own_vault(true);
+    let key_before = session_key(&phone.session);
+    let now = std::time::Instant::now();
+
+    let replaced = phone
+        .session
+        .with_core(|core| {
+            core.request_recovery_replacement(now, &crate::recovery::BootClock::at(100))?;
+            core.complete_recovery_replacement(
+                now,
+                &crate::recovery::BootClock::at(100 + crate::recovery::MINIMUM_WAIT_SECS),
+                PASSWORD.as_bytes(),
+            )
+        })
+        .expect("kit replaced");
+
+    assert_eq!(session_key(&phone.session), key_before);
+    assert!(file_opens_with_kit(&phone, &replaced.recovery_kit));
+    assert!(!file_opens_with_kit(&phone, &phone.kit));
+    let status = phone
+        .service
+        .sync_now(Arc::clone(&phone.session))
+        .expect("sync");
+    assert_eq!(status.outcome, SyncOutcome::UpToDate);
 }
 
 #[test]

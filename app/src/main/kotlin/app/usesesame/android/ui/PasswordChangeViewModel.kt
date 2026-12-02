@@ -317,7 +317,7 @@ class PasswordChangeViewModel(
         }
     }
 
-    fun pausesSync(): Boolean = !closed && runCatching(inSync).getOrDefault(false)
+    fun keepsVaultKey(): Boolean = !closed && runCatching(inSync).getOrDefault(false)
 
     fun leave() = reset()
 

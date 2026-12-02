@@ -288,8 +288,9 @@ impl SessionCore {
     ) -> Result<ChangedMasterPassword, MobileError> {
         self.require_presence(now)?;
         self.presence.ensure_not_cooling(now)?;
+        let choice = self.vault_key_choice();
         let vault = self.vault.as_mut().ok_or(MobileError::Locked)?;
-        match crate::recovery::complete(vault, clock, password) {
+        match crate::recovery::complete(vault, clock, password, choice) {
             Ok(changed) => {
                 self.advance_epoch();
                 Ok(changed)
@@ -299,6 +300,15 @@ impl SessionCore {
                 Err(error)
             }
             Err(Refusal::Other(error)) => Err(error),
+        }
+    }
+
+    fn vault_key_choice(&self) -> sesame_core::storage::VaultKeyChoice {
+        match self.sync.as_ref() {
+            Some(inner) if crate::sync::holds_sync_files(inner) => {
+                sesame_core::storage::VaultKeyChoice::Keep
+            }
+            _ => sesame_core::storage::VaultKeyChoice::Replace,
         }
     }
 
@@ -513,9 +523,10 @@ impl SessionCore {
         recovery_kit: Option<&[u8]>,
         new_password: &[u8],
     ) -> Result<ChangedMasterPassword, MobileError> {
+        let choice = self.vault_key_choice();
         let vault = self.vault.as_mut().ok_or(MobileError::Locked)?;
         self.presence.ensure_not_cooling(now)?;
-        match rotation::change(vault, current_password, recovery_kit, new_password) {
+        match rotation::change(vault, current_password, recovery_kit, new_password, choice) {
             Ok(changed) => {
                 self.advance_epoch();
                 Ok(changed)

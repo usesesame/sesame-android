@@ -79,6 +79,17 @@ pub(crate) fn read_meta(dir: &Path) -> Option<u64> {
     text.trim().parse().ok()
 }
 
+pub(crate) fn holds_sync_files(dir: &Path) -> bool {
+    [state_path(dir), identity_path(dir), journal_path(dir)]
+        .iter()
+        .any(|path| {
+            !matches!(
+                std::fs::symlink_metadata(path),
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound
+            )
+        })
+}
+
 pub(crate) fn require_writable(inner: &Inner) -> Result<(), SyncFailure> {
     if inner.retirement.is_retired() {
         return Err(SyncFailure::StorageFailed);

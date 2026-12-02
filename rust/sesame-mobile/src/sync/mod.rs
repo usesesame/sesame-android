@@ -47,6 +47,10 @@ pub(crate) const SYNC_KEYS_UNUSABLE_MESSAGE: &str = "This phone's Sync keys do n
 pub(crate) const SYNC_JOIN_OVERTAKEN_MESSAGE: &str = "Another device changed the vault key while this phone was joining, so this join cannot finish. Stop joining with the master password, then join again with a new code.";
 pub(crate) const SYNC_LINK_NOT_SAVED_MESSAGE: &str = "The server accepted the one-time code, but Sesame could not save the link on this phone, so nothing was kept. Get a new code and link again.";
 
+pub(crate) fn holds_sync_files(inner: &Inner) -> bool {
+    files::holds_sync_files(&inner.dir)
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, uniffi::Enum)]
 pub enum SyncOutcome {
     UpToDate,
