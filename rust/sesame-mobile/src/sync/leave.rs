@@ -73,10 +73,9 @@ fn verified_vault_id(
 }
 
 fn forget_local(inner: &Inner) -> bool {
-    let state_removed = remove_state(&inner.dir).is_ok();
-    let identity_removed = remove_identity(&inner.dir).is_ok();
     let journal_removed = files::remove_journal(&inner.dir).is_ok();
-    state_removed && identity_removed && journal_removed
+    let state_removed = remove_state(&inner.dir).is_ok();
+    journal_removed && state_removed && remove_identity(&inner.dir).is_ok()
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -108,9 +107,14 @@ pub(crate) fn depart(
         return Ok((Departure::LocalOnly, forget_local(inner)));
     }
     let vault_key = crate::sync::sealing::session_key(session)?;
-    let identity = match crate::sync::sealing::checked_identity(inner, &vault_key, &state)? {
-        Some(identity) => identity,
-        None => {
+    let identity = match crate::sync::sealing::checked_identity(inner, &vault_key, &state) {
+        Err(SyncFailure::KeysUnusable) => {
+            crate::sync::join::verify_password(session, master_password)?;
+            return Ok((Departure::LocalOnly, forget_local(inner)));
+        }
+        Err(failure) => return Err(failure),
+        Ok(Some(identity)) => identity,
+        Ok(None) => {
             let _ = forget_local(inner);
             return Ok((Departure::LocalOnly, true));
         }

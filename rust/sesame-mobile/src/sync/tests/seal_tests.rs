@@ -86,7 +86,7 @@ fn keys_sealed_under_another_vault_key_are_refused_kept_and_never_replaced() {
 
     let status = service.sync_now(Arc::clone(&session)).expect("status");
 
-    assert_eq!(status.outcome, SyncOutcome::IdentityLost);
+    assert_eq!(status.outcome, SyncOutcome::KeysUnusable);
     assert_eq!(sync_requests_after(&server, before), 0);
     assert_eq!(std::fs::read(&path).expect("keys"), before_bytes);
 }
@@ -111,7 +111,7 @@ fn older_device_keys_are_refused_by_every_sync_call_and_left_as_they_were() {
     let before = server.requests().len();
 
     let status = service.sync_now(Arc::clone(&session)).expect("status");
-    assert_eq!(status.outcome, SyncOutcome::IdentityLost);
+    assert_eq!(status.outcome, SyncOutcome::KeysUnusable);
     assert!(service
         .sync_take_new_key(Arc::clone(&session), PASSWORD.as_bytes().to_vec())
         .is_err());
@@ -254,16 +254,19 @@ fn every_action_is_refused_before_the_server(
 ) {
     let before = server.requests().len();
     let status = service.sync_now(Arc::clone(session)).expect("status");
-    assert_eq!(status.outcome, SyncOutcome::IdentityLost);
-    assert!(service
-        .sync_take_new_key(Arc::clone(session), PASSWORD.as_bytes().to_vec())
-        .is_err());
-    assert!(service
-        .sync_resolve_conflict(Arc::clone(session), SyncConflictChoice::ThisDevice)
-        .is_err());
-    assert!(service
-        .leave(Arc::clone(session), PASSWORD.as_bytes().to_vec())
-        .is_err());
+    assert_eq!(status.outcome, SyncOutcome::KeysUnusable);
+    assert_eq!(
+        service
+            .sync_take_new_key(Arc::clone(session), PASSWORD.as_bytes().to_vec())
+            .err(),
+        Some(SyncFailure::KeysUnusable)
+    );
+    assert_eq!(
+        service
+            .sync_resolve_conflict(Arc::clone(session), SyncConflictChoice::ThisDevice)
+            .err(),
+        Some(SyncFailure::KeysUnusable)
+    );
     assert_eq!(sync_requests_after(server, before), 0);
 }
 
@@ -362,6 +365,82 @@ fn the_pinned_list_follows_the_list_and_a_list_cut_back_below_it_is_refused() {
 
     assert_eq!(
         crate::sync::sealing::checked_identity(inner(&service), &key, &first).err(),
-        Some(SyncFailure::IdentityLost)
+        Some(SyncFailure::KeysUnusable)
     );
+}
+
+#[test]
+fn leaving_with_unusable_keys_checks_the_password_and_forgets_this_phone_only() {
+    let Joined {
+        world,
+        service,
+        server,
+        session,
+        ..
+    } = joined_world();
+    let dir = inner(&service).dir.clone();
+    world
+        .lock()
+        .expect("world")
+        .identity
+        .save_sealed(&files::identity_path(&dir), &adapter(&service), &OTHER_KEY)
+        .expect("sealed under another key");
+    let before = server.requests().len();
+
+    assert_eq!(
+        service
+            .leave(Arc::clone(&session), b"fictional-wrong-password".to_vec())
+            .err(),
+        Some(SyncFailure::InvalidInput)
+    );
+    assert!(files::identity_path(&dir).exists());
+    assert!(files::state_path(&dir).exists());
+
+    assert!(service
+        .leave(Arc::clone(&session), PASSWORD.as_bytes().to_vec())
+        .expect("left"));
+    assert_eq!(sync_requests_after(&server, before), 0);
+    assert!(!files::identity_path(&dir).exists());
+    assert!(!files::state_path(&dir).exists());
+    assert!(files::read_connection(inner(&service))
+        .expect("read")
+        .is_some());
+}
+
+fn block_state_removal(service: &Arc<SyncService>) -> std::path::PathBuf {
+    let meta = files::meta_path(&inner(service).dir);
+    let _ = std::fs::remove_file(&meta);
+    std::fs::create_dir_all(meta.join("held")).expect("meta path blocked");
+    meta
+}
+
+#[test]
+fn a_leave_cut_before_the_state_is_forgotten_keeps_the_keys_to_try_again() {
+    let Joined {
+        service, session, ..
+    } = joined_world();
+    let meta = block_state_removal(&service);
+
+    let left = service
+        .leave(Arc::clone(&session), PASSWORD.as_bytes().to_vec())
+        .expect("the service took the removal");
+
+    assert!(!left);
+    assert!(files::identity_path(&inner(&service).dir).exists());
+    std::fs::remove_dir_all(&meta).expect("unblocked");
+    assert!(service
+        .leave(Arc::clone(&session), PASSWORD.as_bytes().to_vec())
+        .expect("left on retry"));
+    assert!(!files::identity_path(&inner(&service).dir).exists());
+}
+
+#[test]
+fn an_unlink_cut_before_the_state_is_forgotten_keeps_the_keys() {
+    let Joined { service, .. } = joined_world();
+    let meta = block_state_removal(&service);
+
+    assert!(service.unlink().is_err());
+
+    assert!(files::identity_path(&inner(&service).dir).exists());
+    std::fs::remove_dir_all(&meta).expect("unblocked");
 }

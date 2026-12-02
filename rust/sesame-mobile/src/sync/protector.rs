@@ -119,5 +119,15 @@ pub(crate) fn load_identity(
     let adapter = ProtectionAdapter::new(Arc::clone(protector));
     DeviceIdentity::load_sealed(&path, &adapter, vault_key)
         .map(Some)
-        .map_err(|_| SyncFailure::IdentityLost)
+        .map_err(|message| keys_failure(&message))
+}
+
+pub(crate) fn keys_failure(message: &str) -> SyncFailure {
+    match message {
+        sesame_sync::identity::OLDER_KEYS
+        | sesame_sync::identity::LIST_NOT_PINNED
+        | sesame_sync::seal::SEALED_FOR_ANOTHER_KEY
+        | sesame_sync::seal::SEAL_DAMAGED => SyncFailure::KeysUnusable,
+        _ => SyncFailure::IdentityLost,
+    }
 }

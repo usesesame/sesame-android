@@ -30,8 +30,9 @@ use crate::sync::key_check::KeyCheck;
 use crate::sync::link::connect;
 use crate::sync::protector::{require_key, KeyUse, ProtectionAdapter};
 use crate::sync::{
-    Inner, SyncFailure, SyncOutcome, SyncRunStatus, SYNC_LINK_ENDED_MESSAGE,
-    SYNC_OTHER_KEY_MESSAGE, SYNC_OTHER_VAULT_MESSAGE, SYNC_TOO_LARGE_MESSAGE,
+    Inner, SyncFailure, SyncOutcome, SyncRunStatus, SYNC_KEYS_UNUSABLE_MESSAGE,
+    SYNC_LINK_ENDED_MESSAGE, SYNC_OTHER_KEY_MESSAGE, SYNC_OTHER_VAULT_MESSAGE,
+    SYNC_TOO_LARGE_MESSAGE,
 };
 
 const SEAL_OVERHEAD_BYTES: usize = 16;
@@ -71,6 +72,10 @@ pub(crate) enum RunError {
 }
 
 impl RunError {
+    fn leaves_evidence(&self) -> bool {
+        matches!(self, Self::Fork(_))
+    }
+
     fn message(&self) -> String {
         match self {
             Self::Offline => "Sesame could not reach Sesame Sync.".to_string(),
@@ -1081,6 +1086,18 @@ pub(crate) fn sync_now(
                 None,
             ));
         }
+        Err(SyncFailure::KeysUnusable) => {
+            if let Err(refusal) = require_joined_vault(session, &JoinedVault::load(inner, &state)) {
+                return status_for_error(inner, Some(&state), &refusal, None);
+            }
+            return Ok(status_from(
+                inner,
+                Some(&state),
+                SyncOutcome::KeysUnusable,
+                Some(SYNC_KEYS_UNUSABLE_MESSAGE.to_string()),
+                None,
+            ));
+        }
         Err(_) => return Err(SyncFailure::StorageFailed),
     };
     let client =
@@ -1139,6 +1156,62 @@ pub(crate) fn sync_now(
         Err(RunError::SyncedDataUnopenable) => Err(SyncFailure::SyncedDataUnopenable),
         Err(RunError::VaultChanged) => Err(SyncFailure::VaultChanged),
         Err(RunError::Invalid(_)) => Err(SyncFailure::Internal),
-        Err(error) => status_for_error(inner, Some(&state), &error, None),
+        Err(error) => {
+            if error.leaves_evidence() {
+                leave_evidence(inner, &client, &identity);
+            }
+            status_for_error(inner, Some(&state), &error, None)
+        }
     }
+}
+
+fn leave_evidence(inner: &Inner, client: &Call, identity: &DeviceIdentity) {
+    let Ok(raw) = client.get(PATH_STATE, MAX_RESPONSE_BYTES as i64) else {
+        return;
+    };
+    let Ok(server) = serde_json::from_slice::<StateView>(&raw) else {
+        return;
+    };
+    if server.device_state != "approved"
+        || server.activated_epoch != server.vault_epoch
+        || sesame_sync::rekey_journal::is_pending(&crate::sync::files::journal_path(&inner.dir))
+    {
+        return;
+    }
+    let Ok(Some(mut saved)) = load_state(inner) else {
+        return;
+    };
+    let Ok(list) = saved.list() else {
+        return;
+    };
+    let now = unix_timestamp();
+    let checkpoint = identity.sign_checkpoint(Checkpoint::observe(
+        &list,
+        saved.head.as_ref(),
+        &saved.device_id,
+        now,
+    ));
+    let Ok(body) = serde_json::to_vec(&sesame_sync::wire::CheckpointBody {
+        checkpoint: &checkpoint,
+    }) else {
+        return;
+    };
+    if client
+        .signed(
+            identity,
+            "POST",
+            PATH_CHECKPOINTS,
+            Some(body),
+            MAX_RESPONSE_BYTES as i64,
+        )
+        .is_err()
+    {
+        return;
+    }
+    saved.last_checkpoint = Some(sesame_sync::state::PostedCheckpoint {
+        device_list_index: checkpoint.device_list_index,
+        header_revision: checkpoint.header_revision,
+        at: now,
+    });
+    let _ = save_state(inner, &saved);
 }

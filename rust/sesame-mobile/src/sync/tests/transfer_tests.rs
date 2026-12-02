@@ -48,10 +48,10 @@ pub(super) struct RoutineWorld {
     list: DeviceList,
     pub(super) entries: Vec<DeviceListEntry>,
     pub(super) headers: Vec<Header>,
-    ciphertexts: HashMap<u64, String>,
+    pub(super) ciphertexts: HashMap<u64, String>,
     pub(super) current: u64,
-    device_state: String,
-    activated: bool,
+    pub(super) device_state: String,
+    pub(super) activated: bool,
     pub(super) minimum_android: Option<String>,
     pub(super) overrides: Vec<(&'static str, &'static str, FakeReply)>,
 }
@@ -249,7 +249,7 @@ fn fixture_key() -> [u8; 32] {
     key
 }
 
-fn fixture_payload() -> VaultPayload {
+pub(super) fn fixture_payload() -> VaultPayload {
     let opened = VaultLoader::load(
         crate::test_support::fixture_bytes(),
         Credential::MasterPassword(PASSWORD),

@@ -943,8 +943,9 @@ pub(crate) fn join_with_code(
             None,
             MAX_RESPONSE_BYTES as i64,
         );
-        let _ = files::remove_identity(&inner.dir);
-        let _ = files::remove_state(&inner.dir);
+        if files::remove_state(&inner.dir).is_ok() {
+            let _ = files::remove_identity(&inner.dir);
+        }
     }
     outcome
 }

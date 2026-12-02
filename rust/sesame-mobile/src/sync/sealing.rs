@@ -132,10 +132,10 @@ fn require_pinned_list(
     if state.pending_join.is_some() {
         return Ok(());
     }
-    let list = state.list().map_err(|_| SyncFailure::IdentityLost)?;
+    let list = state.list().map_err(|_| SyncFailure::KeysUnusable)?;
     identity
         .require_pinned(&list)
-        .map_err(|_| SyncFailure::IdentityLost)?;
+        .map_err(|_| SyncFailure::KeysUnusable)?;
     if identity
         .pinned_list()
         .is_some_and(|pinned| pinned.index < list.head())

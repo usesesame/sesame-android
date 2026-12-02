@@ -628,9 +628,9 @@ pub(crate) fn revoke_connection(inner: &Inner) -> bool {
 pub(crate) fn unlink(inner: &Inner) -> Result<bool, SyncFailure> {
     let revoked = revoke_stored(inner, read_connection(inner)?);
     remove_connection(inner)?;
+    crate::sync::files::remove_journal(&inner.dir)?;
     crate::sync::files::remove_state(&inner.dir)?;
     crate::sync::files::remove_identity(&inner.dir)?;
-    crate::sync::files::remove_journal(&inner.dir)?;
     inner
         .protector
         .delete_key()
