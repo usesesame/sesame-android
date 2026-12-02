@@ -125,7 +125,17 @@ fn conflict_copies(service: &Arc<SyncService>) -> usize {
     std::fs::read_dir(sesame_sync::conflict_backup::backup_dir(
         &inner(service).dir,
     ))
-    .map(|entries| entries.count())
+    .map(|entries| {
+        entries
+            .flatten()
+            .filter(|entry| {
+                entry
+                    .file_name()
+                    .to_string_lossy()
+                    .contains("-other-device-")
+            })
+            .count()
+    })
     .unwrap_or(0)
 }
 
@@ -231,7 +241,7 @@ fn an_edit_made_before_the_upgrade_conflicts_when_the_server_moved() {
             crate::sync::SyncConflictChoice::ThisDevice,
         )
         .expect("resolved");
-    assert_eq!(conflict_copies(&run.service), 2);
+    assert_eq!(conflict_copies(&run.service), 1);
 }
 
 #[test]

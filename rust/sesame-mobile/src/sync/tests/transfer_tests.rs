@@ -468,6 +468,131 @@ fn a_clean_phone_pulls_a_newer_snapshot_and_writes_a_checkpoint() {
     assert!(state.receipt.is_some());
 }
 
+struct PullRun {
+    world: Arc<Mutex<RoutineWorld>>,
+    service: Arc<crate::sync::SyncService>,
+    session: Arc<VaultSession>,
+    _directory: crate::test_support::TestDir,
+}
+
+fn about_to_pull(remote_name: &str) -> PullRun {
+    let world = RoutineWorld::new();
+    let mut payload = fixture_payload();
+    world.lock().expect("world").add_payload(&payload);
+    payload.vault_name = remote_name.to_string();
+    payload.revision += 1;
+    world.lock().expect("world").add_payload(&payload);
+    let (service, _server, _protector) = routine(&world);
+    service
+        .link_official("a".repeat(32), "Android phone".to_string())
+        .expect("linked");
+    let (session, directory) = local_session();
+    install_state(
+        &service,
+        &world.lock().expect("world"),
+        local_digest(&session),
+    );
+    PullRun {
+        world,
+        service,
+        session,
+        _directory: directory,
+    }
+}
+
+#[test]
+fn an_automatic_download_first_keeps_a_copy_of_the_vault_it_replaces() {
+    let run = about_to_pull("Fictional pulled vault");
+
+    let status = run
+        .service
+        .sync_now(Arc::clone(&run.session))
+        .expect("sync");
+
+    assert_eq!(status.outcome, SyncOutcome::Pulled);
+    let copies = run
+        .service
+        .sync_list_conflict_backups(Arc::clone(&run.session))
+        .expect("copies");
+    assert_eq!(copies.len(), 1);
+    assert_eq!(copies[0].side, "this-device");
+    assert_eq!(copies[0].revision, 1);
+    assert!(copies[0].readable);
+    run.service
+        .sync_restore_conflict_backup(Arc::clone(&run.session), copies[0].name.clone())
+        .expect("the copy restores");
+    assert_eq!(
+        run.session.vault_name().expect("name"),
+        crate::fixtures::FIXTURE_VAULT_NAME
+    );
+}
+
+#[test]
+fn a_download_that_cannot_keep_a_copy_changes_neither_the_vault_nor_the_state() {
+    let run = about_to_pull("Fictional pulled vault");
+    let blocked = sesame_sync::conflict_backup::backup_dir(&inner(&run.service).dir);
+    std::fs::write(&blocked, b"not a folder").expect("a file where the copies go");
+    let digest_before = local_digest(&run.session);
+
+    let result = run.service.sync_now(Arc::clone(&run.session));
+
+    assert_eq!(result.err(), Some(SyncFailure::StorageFailed));
+    assert_eq!(local_digest(&run.session), digest_before);
+    assert_eq!(
+        run.session.vault_name().expect("name"),
+        crate::fixtures::FIXTURE_VAULT_NAME
+    );
+    assert_eq!(state_of(&run.service).head_revision(), 1);
+}
+
+#[test]
+fn a_run_that_replaces_nothing_keeps_no_copy() {
+    let world = RoutineWorld::new();
+    world.lock().expect("world").add_payload(&fixture_payload());
+    let (service, _server, _protector) = routine(&world);
+    service
+        .link_official("a".repeat(32), "Android phone".to_string())
+        .expect("linked");
+    let (session, _directory) = local_session();
+    install_state(
+        &service,
+        &world.lock().expect("world"),
+        local_digest(&session),
+    );
+
+    let status = service.sync_now(Arc::clone(&session)).expect("sync");
+
+    assert_eq!(status.outcome, SyncOutcome::UpToDate);
+    assert_eq!(backup_count(&service), 0);
+}
+
+#[test]
+fn copies_from_many_downloads_stay_within_the_limit_and_the_newest_is_kept() {
+    let run = about_to_pull("Fictional pulled vault 2");
+    let downloads = sesame_sync::conflict_backup::MAX_BACKUPS as u64 + 2;
+    for revision in 2..2 + downloads {
+        if revision > 2 {
+            let mut next = fixture_payload();
+            next.vault_name = format!("Fictional pulled vault {revision}");
+            next.revision += revision - 1;
+            run.world.lock().expect("world").add_payload(&next);
+        }
+        let status = run
+            .service
+            .sync_now(Arc::clone(&run.session))
+            .expect("sync");
+        assert_eq!(status.outcome, SyncOutcome::Pulled);
+        assert_eq!(status.revision, revision);
+    }
+
+    let copies = run
+        .service
+        .sync_list_conflict_backups(Arc::clone(&run.session))
+        .expect("copies");
+    assert_eq!(copies.len(), sesame_sync::conflict_backup::MAX_BACKUPS);
+    assert!(copies.iter().any(|copy| copy.revision == downloads));
+}
+
 #[test]
 fn a_changed_phone_pushes_a_signed_header_and_verifies_the_receipt() {
     let world = RoutineWorld::new();

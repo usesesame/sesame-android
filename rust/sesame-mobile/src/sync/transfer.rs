@@ -614,11 +614,39 @@ pub(crate) fn decrypt_remote_payload(
     ))
 }
 
+pub(crate) struct CopyBefore<'a> {
+    pub(crate) inner: &'a Inner,
+    pub(crate) applied_revision: u64,
+}
+
+fn keep_recovery_copy(
+    copy: &CopyBefore<'_>,
+    vault: &sesame_core::UnlockedVault,
+    local: &VaultPayload,
+) -> Result<(), MobileError> {
+    crate::sync::files::require_writable(copy.inner).map_err(|_| MobileError::StorageFailed)?;
+    let bytes =
+        zeroize::Zeroizing::new(serde_json::to_vec(local).map_err(|_| MobileError::Internal)?);
+    let directory = sesame_sync::conflict_backup::backup_dir(&copy.inner.dir);
+    let written = sesame_sync::conflict_backup::write_verified(
+        &directory,
+        vault,
+        sesame_sync::conflict_backup::Side::ThisDevice,
+        i64::try_from(copy.applied_revision).unwrap_or(i64::MAX),
+        &bytes,
+        &unix_timestamp().to_string(),
+    )
+    .map_err(|_| MobileError::StorageFailed)?;
+    let _ = sesame_sync::conflict_backup::prune_counting(&directory, &[written]);
+    Ok(())
+}
+
 pub(crate) fn apply_remote(
     session: &VaultSession,
     joined: &JoinedVault,
     expected_epoch: u64,
     mut payload: VaultPayload,
+    copy_before: Option<CopyBefore<'_>>,
 ) -> Result<String, RunError> {
     session
         .with_core(|core| {
@@ -627,6 +655,9 @@ pub(crate) fn apply_remote(
                 return Ok(Err(refusal));
             }
             let local = core.open_payload()?;
+            if let Some(copy) = copy_before.as_ref() {
+                keep_recovery_copy(copy, core.vault_ref()?, &local)?;
+            }
             payload.keep_newer_use_from(&local);
             drop(local);
             let digest = digest_after_commit(&payload).map_err(|_| MobileError::Internal)?;
@@ -770,20 +801,30 @@ fn has_same_changes_as_local(
         .map_err(mobile_error)
 }
 
+struct Pull<'a> {
+    remote: &'a Remote,
+    payload: VaultPayload,
+    replaces_changes: bool,
+}
+
 fn pull_remote(
     inner: &Inner,
     session: &VaultSession,
     state: &mut sesame_sync::state::SyncState,
     refreshed: &Refreshed,
-    remote: &Remote,
-    payload: VaultPayload,
+    pull: Pull<'_>,
     expected_epoch: u64,
 ) -> Result<(), RunError> {
+    let remote = pull.remote;
     let digest = apply_remote(
         session,
         &JoinedVault::load(inner, state),
         expected_epoch,
-        payload,
+        pull.payload,
+        pull.replaces_changes.then(|| CopyBefore {
+            inner,
+            applied_revision: state.head_revision(),
+        }),
     )?;
     state.entries = refreshed.update.entries.clone();
     state.head = Some(remote.header.clone());
@@ -999,8 +1040,11 @@ fn run_transfer(
                             session,
                             state,
                             &refreshed,
-                            &remote,
-                            payload,
+                            Pull {
+                                remote: &remote,
+                                payload,
+                                replaces_changes: false,
+                            },
                             local.epoch,
                         )?;
                         TransferRun::Pulled
@@ -1019,8 +1063,11 @@ fn run_transfer(
                 session,
                 state,
                 &refreshed,
-                &remote,
-                payload,
+                Pull {
+                    remote: &remote,
+                    payload,
+                    replaces_changes: true,
+                },
                 local.epoch,
             )?;
             TransferRun::Pulled

@@ -273,4 +273,11 @@ class SyncCopyTest {
         assertEquals(SyncErrorKind.HistoryNotKept, uniffi.sesame_mobile.SyncFailure.HistoryNotKept().toSyncErrorKind())
         assertEquals(SyncErrorKind.JoinOvertaken, uniffi.sesame_mobile.SyncFailure.JoinOvertaken().toSyncErrorKind())
     }
+
+    @Test
+    fun theRecoveryCopiesTextSaysWhenCopiesAreKeptAndHowMany() {
+        assertTrue(SyncCopy.BACKUPS_BODY.contains("before a Sync download replaces it"))
+        assertTrue(SyncCopy.BACKUPS_BODY.contains("both copies from a conflict"))
+        assertTrue(SyncCopy.BACKUPS_BODY.contains("newest 12"))
+    }
 }

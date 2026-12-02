@@ -233,6 +233,7 @@ pub(crate) fn resolve_conflict(
                 &joined,
                 expected_epoch,
                 written.remote_payload,
+                None,
             )
             .map_err(run_failure)?;
             state.entries = refreshed.update.entries.clone();

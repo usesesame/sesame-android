@@ -82,7 +82,7 @@ object SyncCopy {
     const val DEVICES_UNKNOWN = "Sesame counts devices on the next check."
     const val SYNC_NOW = "Sync now"
     const val SYNCING = "Checking Sync"
-    const val SHOW_BACKUPS = "Conflict backups"
+    const val SHOW_BACKUPS = "Recovery copies"
     const val LEAVE = "Leave Sync"
     const val LEAVE_BODY =
         "Leave Sync removes this phone from the synced vault and deletes its Sync data here. The vault stays on this phone."
@@ -100,11 +100,11 @@ object SyncCopy {
     const val KEEP_THIS = "Keep this phone's copy"
     const val KEEP_OTHER = "Keep the other device's copy"
     const val CONFLICT_BACKUPS_SAVED =
-        "Sesame saves both copies as conflict backups either way. You can restore one from the joined screen."
-    const val BACKUPS_TITLE = "Conflict backups"
+        "Sesame saves both copies as recovery copies either way. You can restore one from the joined screen."
+    const val BACKUPS_TITLE = "Recovery copies"
     const val BACKUPS_BODY =
-        "Sesame keeps copies from earlier conflicts, and restoring one replaces the vault on this phone. The other devices change only on the next Sync check."
-    const val NO_BACKUPS = "There are no conflict backups on this phone."
+        "Sesame keeps a copy of this phone's vault before a Sync download replaces it, and both copies from a conflict. It keeps the newest 12 and removes older ones. Restoring one replaces the vault on this phone, and the other devices change only on the next Sync check."
+    const val NO_BACKUPS = "There are no recovery copies on this phone."
     const val BACKUP_UNOPENABLE =
         "Sesame keeps this copy, but it was made under another vault key, so it cannot be restored here."
     const val RESTORE = "Restore"
@@ -113,7 +113,7 @@ object SyncCopy {
         "Restoring replaces the vault on this phone with this copy. Sesame keeps a backup of the current vault first."
     const val RESTORE_CANCEL = "Keep the current vault"
     const val RESTORED =
-        "The conflict backup was restored. Sync prepares this copy for the other devices on the next check."
+        "The recovery copy was restored. Sync prepares this copy for the other devices on the next check."
 
     const val KEY_TITLE = "A device was removed"
     const val KEY_BODY =
