@@ -465,12 +465,16 @@ fn fetch_synced_vault(
     client: &Call,
     pending: &SyncState,
     key: &[u8; 32],
+    joined_epoch: u64,
 ) -> Result<SyncedVault, SyncFailure> {
     let server: StateView = parse(
         &client
             .get(PATH_STATE, MAX_RESPONSE_BYTES as i64)
             .map_err(|problem| failure(inner, problem))?,
     )?;
+    if server.vault_epoch > joined_epoch {
+        return Err(SyncFailure::JoinOvertaken);
+    }
     if server.current_revision == 0 {
         return Err(SyncFailure::ServerRefused);
     }
@@ -605,8 +609,10 @@ fn complete_join(
     let list =
         sesame_sync::devicelist::DeviceList::verify(&entries).map_err(|_| SyncFailure::Fork)?;
     pending.entries = entries;
+    #[cfg(test)]
+    join_hook("package opened");
     let phone_key = crate::sync::sealing::session_key(session)?;
-    let synced = fetch_synced_vault(inner, client, &pending, &key)?;
+    let synced = fetch_synced_vault(inner, client, &pending, &key, package.vault_epoch)?;
     record_synced(inner, &mut pending, identity, &synced, &phone_key)?;
     let expected_epoch = session
         .with_core(|core| Ok(core.sync_epoch()))
@@ -722,10 +728,7 @@ fn resume_join(
         });
     }
     let phone_key = crate::sync::sealing::session_key(session)?;
-    let synced = fetch_synced_vault(inner, client, &pending, &key)?;
-    if synced.server.vault_epoch > journal.epoch_after {
-        return Err(SyncFailure::JoinOvertaken);
-    }
+    let synced = fetch_synced_vault(inner, client, &pending, &key, journal.epoch_after)?;
     record_synced(inner, &mut pending, identity, &synced, &phone_key)?;
     let text = Zeroizing::new(journal.recovery_kit().ok_or(SyncFailure::Internal)?);
     let remembered = secrets.kept_kit != Some(text.as_str());

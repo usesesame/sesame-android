@@ -1340,6 +1340,66 @@ fn a_join_overtaken_by_a_key_change_says_so_and_can_be_stopped() {
         .is_some());
 }
 
+fn serve_a_snapshot_the_old_key_cannot_open(run: &JoinRun) {
+    let mut world = run.world.lock().expect("world");
+    world.vault_epoch = 2;
+    world.ciphertext = Some(URL_SAFE_NO_PAD.encode([3u8; 64]));
+}
+
+#[test]
+fn a_retried_join_is_named_overtaken_before_it_reads_a_snapshot_under_the_newer_key() {
+    let run = join_run();
+    run.world.lock().expect("world").activation_mode = ActivationMode::Refuse;
+    assert!(join(&run).is_err(), "setup: the activation is refused");
+    serve_a_snapshot_the_old_key_cannot_open(&run);
+
+    assert_eq!(join(&run).err(), Some(SyncFailure::JoinOvertaken));
+}
+
+#[test]
+fn a_first_join_is_named_overtaken_before_it_reads_a_snapshot_under_the_newer_key() {
+    let run = join_run();
+    {
+        let world = Arc::clone(&run.world);
+        hook("package opened", move || {
+            let mut world = world.lock().expect("world");
+            world.vault_epoch = 2;
+            world.ciphertext = Some(URL_SAFE_NO_PAD.encode([3u8; 64]));
+        });
+    }
+
+    assert_eq!(join(&run).err(), Some(SyncFailure::JoinOvertaken));
+    assert!(!journal_pending(&run));
+    assert!(run.world.lock().expect("world").activations.is_empty());
+}
+
+#[test]
+fn a_join_that_adopted_the_vault_cannot_be_stopped_before_it_shows_its_kit() {
+    let run = join_run();
+    {
+        let protector = Arc::clone(&run.protector);
+        hook("vault adopted", move || protector.fail_after_protecting(0));
+    }
+    assert!(join(&run).is_err(), "setup: the state write fails");
+    run.protector
+        .invalid
+        .store(false, std::sync::atomic::Ordering::SeqCst);
+    assert_eq!(phone_key(&run.session), synced_key(&run));
+
+    let stopped = run
+        .service
+        .leave(Arc::clone(&run.session), PASSWORD.as_bytes().to_vec());
+
+    assert_eq!(stopped.err(), Some(SyncFailure::KeyChangeUnfinished));
+    assert!(journal_pending(&run));
+    assert!(files::state_path(&inner(&run.service).dir).exists());
+    let status = join(&run).expect("the retry finishes");
+    assert!(opens_this_vault(
+        &run,
+        status.recovery_kit.as_deref().expect("kit")
+    ));
+}
+
 #[test]
 fn a_vault_locked_while_the_join_waits_sends_no_pairing_confirmation() {
     let world = JoinWorld::new();
