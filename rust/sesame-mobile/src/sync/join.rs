@@ -20,6 +20,7 @@ use sesame_sync::identity::DeviceIdentity;
 use sesame_sync::key_change::PreparedRecovery;
 use sesame_sync::pairing::{package_key_commitment, ApproverIdentity, NewDeviceIdentity};
 use sesame_sync::pake::Offer;
+use sesame_sync::rekey_journal::{Journal, Purpose};
 use sesame_sync::request::KeyPackageV3;
 use sesame_sync::state::SyncState;
 use sesame_sync::wire::{
@@ -99,7 +100,10 @@ fn check_available(client: &Call) -> Result<(), SyncFailure> {
     }
 }
 
-fn verify_password(session: &VaultSession, master_password: &[u8]) -> Result<(), SyncFailure> {
+pub(crate) fn verify_password(
+    session: &VaultSession,
+    master_password: &[u8],
+) -> Result<(), SyncFailure> {
     let secret = password_text(master_password).map_err(|_| SyncFailure::InvalidInput)?;
     let verified = session
         .with_core(|core| {
@@ -245,6 +249,7 @@ fn confirm_pairing(
 
 fn wait_for_package(
     inner: &Inner,
+    session: &VaultSession,
     client: &Call,
     identity: &DeviceIdentity,
     pending: &SyncState,
@@ -266,6 +271,7 @@ fn wait_for_package(
                 let status: PairingStatus = parse(&status_bytes)?;
                 match join_action(pending, &status).map_err(|_| SyncFailure::ServerRefused)? {
                     JoinAction::Confirm { confirmation } => {
+                        require_unlocked(session)?;
                         confirm_pairing(inner, client, identity, &confirmation)?;
                     }
                     JoinAction::WaitForKeyPackage => {}
@@ -282,6 +288,17 @@ fn wait_for_package(
             return Err(SyncFailure::ServerRefused);
         }
         wait(inner, POLL)?;
+    }
+}
+
+fn require_unlocked(session: &VaultSession) -> Result<(), SyncFailure> {
+    let locked = session
+        .with_core(|core| Ok(core.is_locked()))
+        .map_err(|_| SyncFailure::Locked)?;
+    if locked {
+        Err(SyncFailure::Locked)
+    } else {
+        Ok(())
     }
 }
 
@@ -435,6 +452,119 @@ pub(crate) fn install_adopted_vault(
     Ok(())
 }
 
+struct SyncedVault {
+    server: StateView,
+    update: sesame_sync::engine::VerifiedUpdate,
+    head: sesame_sync::header::Header,
+    payload: VaultPayload,
+    digest: String,
+}
+
+fn fetch_synced_vault(
+    inner: &Inner,
+    client: &Call,
+    pending: &SyncState,
+    key: &[u8; 32],
+) -> Result<SyncedVault, SyncFailure> {
+    let server: StateView = parse(
+        &client
+            .get(PATH_STATE, MAX_RESPONSE_BYTES as i64)
+            .map_err(|problem| failure(inner, problem))?,
+    )?;
+    if server.current_revision == 0 {
+        return Err(SyncFailure::ServerRefused);
+    }
+    let known = pending.entries.len() as u64;
+    let entries_after = {
+        let raw = client
+            .get(
+                &format!("{PATH_DEVICE_LIST}?after={known}"),
+                MAX_RESPONSE_BYTES as i64,
+            )
+            .map_err(|problem| failure(inner, problem))?;
+        let view: sesame_sync::wire::Entries = parse(&raw)?;
+        view.entries
+    };
+    let after = server.current_revision.saturating_sub(1);
+    let mut headers = Vec::new();
+    let mut cursor = after;
+    loop {
+        let raw = client
+            .get(
+                &sesame_sync::wire::headers_path(cursor),
+                MAX_RESPONSE_BYTES as i64,
+            )
+            .map_err(|problem| failure(inner, problem))?;
+        let page: sesame_sync::wire::Headers = parse(&raw)?;
+        let count = page.headers.len();
+        if let Some(last) = page.headers.last() {
+            cursor = last.header.revision;
+        }
+        headers.extend(page.headers);
+        if headers.len() > sesame_sync::wire::MAX_HEADERS {
+            return Err(SyncFailure::Fork);
+        }
+        if count < sesame_sync::wire::HEADER_PAGE_SIZE {
+            break;
+        }
+    }
+    let update = verify_server_view(
+        pending,
+        &client.instance_key,
+        &ServerView {
+            entries_after: &entries_after,
+            headers: &headers,
+            latest_revision: server.current_revision,
+        },
+    )
+    .map_err(|_| SyncFailure::Fork)?;
+    let head = update.head.clone().ok_or(SyncFailure::ServerRefused)?;
+    let snapshot: sesame_sync::wire::ServedSnapshot = parse(
+        &client
+            .get(PATH_SNAPSHOT, MAX_RESPONSE_BYTES as i64)
+            .map_err(|problem| failure(inner, problem))?,
+    )?;
+    if snapshot.header.digest() != head.digest() {
+        return Err(SyncFailure::Fork);
+    }
+    let ciphertext = URL_SAFE_NO_PAD
+        .decode(&snapshot.ciphertext)
+        .map_err(|_| SyncFailure::ServerRefused)?;
+    head.verify_ciphertext(&ciphertext)
+        .map_err(|_| SyncFailure::Fork)?;
+    let blob = CipherBlob {
+        nonce: head.nonce.clone(),
+        ciphertext: snapshot.ciphertext.clone(),
+    };
+    let authenticated = VaultLoader::open_snapshot(head.version, key, &blob, &head.aad())
+        .map_err(|_| SyncFailure::ServerRefused)?;
+    let payload = (*authenticated.payload()).clone();
+    let digest = digest_after_commit(&payload).map_err(|_| SyncFailure::StorageFailed)?;
+    Ok(SyncedVault {
+        server,
+        update,
+        head,
+        payload,
+        digest,
+    })
+}
+
+fn record_synced(
+    inner: &Inner,
+    pending: &mut SyncState,
+    identity: &DeviceIdentity,
+    synced: &SyncedVault,
+    phone_key: &[u8; 32],
+) -> Result<(), SyncFailure> {
+    pending.entries = synced.update.entries.clone();
+    pending.head = synced.update.head.clone();
+    pending.payload_digest = synced.digest.clone();
+    pending.receipt = synced.update.receipt.clone();
+    pending.floor = sesame_sync::engine::floor_for(&pending.entries, &identity.device_id);
+    save_state(inner, pending)?;
+    crate::sync::sealing::pin_list(inner, phone_key, &synced.update.list)
+}
+
 fn complete_join(
     inner: &Inner,
     session: &VaultSession,
@@ -469,91 +599,161 @@ fn complete_join(
     let mut opened = identity
         .open_key_package(&sealed, &approver.vault_id, package.vault_epoch)
         .map_err(|_| SyncFailure::ServerRefused)?;
-    let key: [u8; 32] = opened
-        .as_slice()
-        .try_into()
-        .map_err(|_| SyncFailure::ServerRefused)?;
+    let key: Result<[u8; 32], _> = opened.as_slice().try_into();
     opened.zeroize();
-    let server: StateView = parse(
-        &client
-            .get(PATH_STATE, MAX_RESPONSE_BYTES as i64)
-            .map_err(|problem| failure(inner, problem))?,
-    )?;
-    if server.current_revision == 0 {
-        return Err(SyncFailure::ServerRefused);
-    }
-    let after = server.current_revision.saturating_sub(1);
-    let mut headers = Vec::new();
-    let mut cursor = after;
-    loop {
-        let raw = client
-            .get(
-                &sesame_sync::wire::headers_path(cursor),
-                MAX_RESPONSE_BYTES as i64,
-            )
-            .map_err(|problem| failure(inner, problem))?;
-        let page: sesame_sync::wire::Headers = parse(&raw)?;
-        let count = page.headers.len();
-        if let Some(last) = page.headers.last() {
-            cursor = last.header.revision;
-        }
-        headers.extend(page.headers);
-        if headers.len() > sesame_sync::wire::MAX_HEADERS {
-            return Err(SyncFailure::Fork);
-        }
-        if count < sesame_sync::wire::HEADER_PAGE_SIZE {
-            break;
-        }
-    }
-    let update = verify_server_view(
-        &pending,
-        &client.instance_key,
-        &ServerView {
-            entries_after: &[],
-            headers: &headers,
-            latest_revision: server.current_revision,
-        },
-    )
-    .map_err(|_| SyncFailure::Fork)?;
-    let head = update.head.clone().ok_or(SyncFailure::ServerRefused)?;
-    let snapshot: sesame_sync::wire::ServedSnapshot = parse(
-        &client
-            .get(PATH_SNAPSHOT, MAX_RESPONSE_BYTES as i64)
-            .map_err(|problem| failure(inner, problem))?,
-    )?;
-    if snapshot.header.digest() != head.digest() {
-        return Err(SyncFailure::Fork);
-    }
-    let ciphertext = URL_SAFE_NO_PAD
-        .decode(&snapshot.ciphertext)
-        .map_err(|_| SyncFailure::ServerRefused)?;
-    head.verify_ciphertext(&ciphertext)
-        .map_err(|_| SyncFailure::Fork)?;
-    let blob = CipherBlob {
-        nonce: head.nonce.clone(),
-        ciphertext: snapshot.ciphertext.clone(),
-    };
-    let authenticated = VaultLoader::open_snapshot(head.version, &key, &blob, &head.aad())
-        .map_err(|_| SyncFailure::ServerRefused)?;
-    let payload = (*authenticated.payload()).clone();
-    let entry_count = payload.entries.len() as u64;
-    let digest = digest_after_commit(&payload).map_err(|_| SyncFailure::StorageFailed)?;
+    let key = Zeroizing::new(key.map_err(|_| SyncFailure::ServerRefused)?);
+    let list =
+        sesame_sync::devicelist::DeviceList::verify(&entries).map_err(|_| SyncFailure::Fork)?;
     pending.entries = entries;
-    pending.head = update.head;
-    pending.payload_digest = digest;
-    pending.receipt = update.receipt;
-    pending.floor = sesame_sync::engine::floor_for(&pending.entries, &identity.device_id);
-    save_state(inner, &pending)?;
     let phone_key = crate::sync::sealing::session_key(session)?;
-    crate::sync::sealing::pin_list(inner, &phone_key, &update.list)?;
+    let synced = fetch_synced_vault(inner, client, &pending, &key)?;
+    record_synced(inner, &mut pending, identity, &synced, &phone_key)?;
     let expected_epoch = session
         .with_core(|core| Ok(core.sync_epoch()))
         .map_err(|_| SyncFailure::Locked)?;
     keep_phone_vault(session, expected_epoch)?;
-    let activation = serde_json::to_vec(&sesame_sync::wire::ActivateBody {
-        package_digest: &package.digest(),
-    })
+    let plan = kit_for_join(
+        inner,
+        &key,
+        &phone_key,
+        package.vault_epoch,
+        secrets.kept_kit,
+    )?;
+    let journal = Journal::for_join(
+        &package,
+        &list,
+        &key,
+        plan.recovery.clone(),
+        plan.text.to_string(),
+        sesame_core::unix_timestamp(),
+    )
     .map_err(|_| SyncFailure::Internal)?;
+    crate::sync::key::save_journal(inner, &journal, &phone_key)?;
+    #[cfg(test)]
+    join_hook("journal saved");
+    finish_join(
+        inner, session, client, identity, pending, &journal, synced, secrets, plan,
+    )
+}
+
+#[cfg(test)]
+pub(crate) type JoinHook = (&'static str, Box<dyn FnOnce()>);
+
+#[cfg(test)]
+thread_local! {
+    pub(crate) static JOIN_HOOKS: std::cell::RefCell<Vec<JoinHook>> =
+        const { std::cell::RefCell::new(Vec::new()) };
+}
+
+#[cfg(test)]
+fn join_hook(name: &str) {
+    let hook = JOIN_HOOKS.with(|slot| {
+        let mut hooks = slot.borrow_mut();
+        let position = hooks.iter().position(|(hook, _)| *hook == name)?;
+        Some(hooks.remove(position).1)
+    });
+    if let Some(hook) = hook {
+        hook();
+    }
+}
+
+fn join_journal(
+    inner: &Inner,
+    phone_key: &[u8; 32],
+    pending: &SyncState,
+) -> Result<Option<Journal>, SyncFailure> {
+    let path = files::journal_path(&inner.dir);
+    if !sesame_sync::rekey_journal::is_pending(&path) {
+        return Ok(None);
+    }
+    let adapter = ProtectionAdapter::new(Arc::clone(&inner.protector));
+    match Journal::load_sealed_with(&path, &adapter, phone_key) {
+        Ok(journal) if journal.purpose == Purpose::Join && journal.vault_id == pending.vault_id => {
+            Ok(Some(journal))
+        }
+        _ => {
+            files::remove_journal(&inner.dir)?;
+            Ok(None)
+        }
+    }
+}
+
+fn kit_to_return(
+    journal: &Journal,
+    secrets: JoinSecrets<'_>,
+) -> Result<Option<String>, SyncFailure> {
+    let kit = journal.recovery_kit().ok_or(SyncFailure::Internal)?;
+    Ok((secrets.kept_kit != Some(kit.as_str())).then_some(kit))
+}
+
+fn resume_join(
+    inner: &Inner,
+    session: &VaultSession,
+    client: &Call,
+    identity: &DeviceIdentity,
+    mut pending: SyncState,
+    journal: Journal,
+    secrets: JoinSecrets<'_>,
+) -> Result<SyncJoinStatus, SyncFailure> {
+    let key = Zeroizing::new(journal.key());
+    if crate::sync::key::vault_holds_key(session, &key)? {
+        let server: StateView = parse(
+            &client
+                .get(PATH_STATE, MAX_RESPONSE_BYTES as i64)
+                .map_err(|problem| failure(inner, problem))?,
+        )?;
+        if server.activated_epoch < journal.epoch_after {
+            activate(inner, client, identity, &journal)?;
+        }
+        let entry_count = session
+            .with_core(|core| Ok(core.open_payload()?.entries.len() as u64))
+            .map_err(|_| SyncFailure::Locked)?;
+        let revision = pending.head_revision();
+        pending.activated_epoch = journal.epoch_after;
+        pending.pending_join = None;
+        pending.pending_confirmation = None;
+        save_state(inner, &pending)?;
+        let recovery_kit = kit_to_return(&journal, secrets)?;
+        let _ = files::remove_journal(&inner.dir);
+        return Ok(SyncJoinStatus {
+            entry_count,
+            revision,
+            recovery_kit,
+        });
+    }
+    let phone_key = crate::sync::sealing::session_key(session)?;
+    let synced = fetch_synced_vault(inner, client, &pending, &key)?;
+    if synced.server.vault_epoch > journal.epoch_after {
+        return Err(SyncFailure::JoinOvertaken);
+    }
+    record_synced(inner, &mut pending, identity, &synced, &phone_key)?;
+    let text = Zeroizing::new(journal.recovery_kit().ok_or(SyncFailure::Internal)?);
+    let remembered = secrets.kept_kit != Some(text.as_str());
+    if remembered {
+        crate::sync::join_kit::remember(inner, &text, journal.epoch_after, &[&phone_key, &key])?;
+    }
+    let plan = JoinKit {
+        text,
+        recovery: journal.recovery.clone().ok_or(SyncFailure::Internal)?,
+        remembered,
+    };
+    finish_join(
+        inner, session, client, identity, pending, &journal, synced, secrets, plan,
+    )
+}
+
+fn activate(
+    inner: &Inner,
+    client: &Call,
+    identity: &DeviceIdentity,
+    journal: &Journal,
+) -> Result<(), SyncFailure> {
+    let package_digest = journal
+        .package_digest
+        .as_deref()
+        .ok_or(SyncFailure::Internal)?;
+    let activation = serde_json::to_vec(&sesame_sync::wire::ActivateBody { package_digest })
+        .map_err(|_| SyncFailure::Internal)?;
     client
         .signed(
             identity,
@@ -563,15 +763,31 @@ fn complete_join(
             MAX_RESPONSE_BYTES as i64,
         )
         .map_err(|problem| failure(inner, problem))?;
-    crate::sync::key_check::record(inner, &pending.vault_id, package.vault_epoch, &key)?;
-    let session_key = crate::sync::sealing::session_key(session)?;
-    let plan = kit_for_join(
-        inner,
-        &key,
-        &session_key,
-        package.vault_epoch,
-        secrets.kept_kit,
-    )?;
+    Ok(())
+}
+
+#[allow(clippy::too_many_arguments)]
+fn finish_join(
+    inner: &Inner,
+    session: &VaultSession,
+    client: &Call,
+    identity: &DeviceIdentity,
+    mut pending: SyncState,
+    journal: &Journal,
+    synced: SyncedVault,
+    secrets: JoinSecrets<'_>,
+    plan: JoinKit,
+) -> Result<SyncJoinStatus, SyncFailure> {
+    let key = Zeroizing::new(journal.key());
+    if synced.server.activated_epoch < journal.epoch_after {
+        activate(inner, client, identity, journal)?;
+    }
+    crate::sync::key_check::record(inner, &pending.vault_id, journal.epoch_after, &key)?;
+    let expected_epoch = session
+        .with_core(|core| Ok(core.sync_epoch()))
+        .map_err(|_| SyncFailure::Locked)?;
+    let entry_count = synced.payload.entries.len() as u64;
+    let revision = synced.head.revision;
     let _marks = inner
         .kit_marks
         .lock()
@@ -584,7 +800,7 @@ fn complete_join(
         inner,
         session,
         expected_epoch,
-        (key, payload),
+        (*key, synced.payload),
         secrets,
         &plan,
         &rewriting,
@@ -602,13 +818,18 @@ fn complete_join(
     if !plan.remembered {
         let _ = crate::sync::join_kit::forget(&inner.dir);
     }
-    pending.activated_epoch = package.vault_epoch;
+    #[cfg(test)]
+    join_hook("vault adopted");
+    pending.activated_epoch = journal.epoch_after;
     pending.pending_join = None;
     pending.pending_confirmation = None;
     save_state(inner, &pending)?;
+    #[cfg(test)]
+    join_hook("join finished");
+    let _ = files::remove_journal(&inner.dir);
     Ok(SyncJoinStatus {
         entry_count,
-        revision: head.revision,
+        revision,
         recovery_kit,
     })
 }
@@ -665,7 +886,12 @@ pub(crate) fn join_with_code(
         if pending.device_id != identity.device_id {
             return Err(SyncFailure::IdentityLost);
         }
-        let package = wait_for_package(inner, &client, &identity, &pending)?;
+        if let Some(journal) = join_journal(inner, &phone_key, &pending)? {
+            return resume_join(
+                inner, session, &client, &identity, pending, journal, secrets,
+            );
+        }
+        let package = wait_for_package(inner, session, &client, &identity, &pending)?;
         return complete_join(
             inner, session, &client, &identity, pending, package, secrets,
         );
@@ -691,7 +917,7 @@ pub(crate) fn join_with_code(
             ApproverIdentity::decode(&completed.approver_ad).ok_or(SyncFailure::ServerRefused)?;
         let mut pending = new_join_state(&identity, &approver, &completed.confirmation);
         save_state(inner, &pending)?;
-        let package = wait_for_package(inner, &client, &identity, &pending)?;
+        let package = wait_for_package(inner, session, &client, &identity, &pending)?;
         let entries = {
             let raw = client
                 .get(

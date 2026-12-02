@@ -104,7 +104,8 @@ pub(crate) fn depart(
         None => return Ok((Departure::NotJoined, forget_local(inner))),
     };
     if state.pending_join.is_some() {
-        return Err(SyncFailure::InvalidInput);
+        crate::sync::join::verify_password(session, master_password)?;
+        return Ok((Departure::LocalOnly, forget_local(inner)));
     }
     let vault_key = crate::sync::sealing::session_key(session)?;
     let identity = match crate::sync::sealing::checked_identity(inner, &vault_key, &state)? {

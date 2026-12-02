@@ -380,6 +380,7 @@ fn require_no_key_change(
     vault_key: &[u8; 32],
     activated_epoch: u64,
 ) -> Result<(), RunError> {
+    crate::sync::sealing::forget_finished_join_journal(inner, vault_key);
     let pending =
         sesame_sync::rekey_journal::is_pending(&crate::sync::files::journal_path(&inner.dir));
     if pending && !crate::sync::key::adoption_applied(inner, vault_key, activated_epoch) {

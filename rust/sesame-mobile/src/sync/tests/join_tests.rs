@@ -66,6 +66,24 @@ struct JoinWorld {
     ciphertext: Option<String>,
     activated: bool,
     rate_limit_once: bool,
+    vault_epoch: u64,
+    package_deleted: bool,
+    activations: Vec<String>,
+    package_fetches: usize,
+    activation_mode: ActivationMode,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum ActivationMode {
+    Accept,
+    LoseAnswer,
+    Refuse,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ActivateBody {
+    package_digest: String,
 }
 
 impl JoinWorld {
@@ -100,6 +118,11 @@ impl JoinWorld {
             ciphertext: None,
             activated: false,
             rate_limit_once: false,
+            vault_epoch: 1,
+            package_deleted: false,
+            activations: Vec::new(),
+            package_fetches: 0,
+            activation_mode: ActivationMode::Accept,
         }))
     }
 
@@ -118,7 +141,7 @@ impl JoinWorld {
             200,
             json!({
                 "vaultId": VAULT_ID,
-                "vaultEpoch": 1,
+                "vaultEpoch": self.vault_epoch,
                 "currentRevision": 1,
                 "deviceState": state,
                 "activatedEpoch": if self.activated { 1 } else { 0 },
@@ -261,10 +284,16 @@ impl JoinWorld {
                 }
             }
             ("POST", "/v1/sync/pairings/mine/confirm") => self.confirm(request),
-            ("GET", "/v1/sync/key-package") => match &self.package {
-                Some(package) => FakeReply::json(200, json!({"package": package})),
-                None => FakeReply::json(403, json!({"error":{"code":"sync_forbidden"}})),
-            },
+            ("GET", "/v1/sync/key-package") => {
+                self.package_fetches += 1;
+                match &self.package {
+                    Some(_) if self.package_deleted => {
+                        FakeReply::json(404, json!({"error":{"code":"sync_not_found"}}))
+                    }
+                    Some(package) => FakeReply::json(200, json!({"package": package})),
+                    None => FakeReply::json(403, json!({"error":{"code":"sync_forbidden"}})),
+                }
+            }
             ("GET", "/v1/sync/device-list") => {
                 let after = query_number(request.endpoint(), "after");
                 let entries: Vec<&DeviceListEntry> = self
@@ -293,7 +322,18 @@ impl JoinWorld {
                 }),
             ),
             ("POST", "/v1/sync/activate") => {
+                let mode = self.activation_mode;
+                self.activation_mode = ActivationMode::Accept;
+                if mode == ActivationMode::Refuse {
+                    return FakeReply::json(503, json!({"error":{"code":"sync_unavailable"}}));
+                }
+                let body: ActivateBody = request.json();
+                self.activations.push(body.package_digest);
                 self.activated = true;
+                self.package_deleted = true;
+                if mode == ActivationMode::LoseAnswer {
+                    return FakeReply::json(503, json!({"error":{"code":"sync_unavailable"}}));
+                }
                 FakeReply::empty(204)
             }
             ("DELETE", _) => FakeReply::empty(204),
@@ -1019,4 +1059,382 @@ fn a_join_pins_the_device_list_it_verified_in_the_device_keys() {
     assert_eq!(pinned.vault_id, state.vault_id);
     assert_eq!(pinned.index, list.head());
     assert!(identity.require_pinned(&list).is_ok());
+}
+
+struct JoinRun {
+    world: Arc<Mutex<JoinWorld>>,
+    service: Arc<crate::sync::SyncService>,
+    protector: Arc<FakeProtector>,
+    session: Arc<VaultSession>,
+    directory: crate::test_support::TestDir,
+    code: String,
+}
+
+fn join_run() -> JoinRun {
+    let world = JoinWorld::new();
+    let code = world.lock().expect("world").code.clone();
+    let keys = world.lock().expect("world").keys.clone();
+    let server = FakeServer::new({
+        let world = Arc::clone(&world);
+        move |request| world.lock().expect("world").handle(request)
+    });
+    let protector = FakeProtector::new();
+    let service = service(
+        Arc::clone(&server),
+        Arc::clone(&protector),
+        RecordingPause::new(),
+        &keys,
+    );
+    service
+        .link_official("a".repeat(32), "Android phone".to_string())
+        .expect("linked");
+    let (session, directory) = local_session();
+    JoinRun {
+        world,
+        service,
+        protector,
+        session,
+        directory,
+        code,
+    }
+}
+
+fn join(run: &JoinRun) -> Result<crate::sync::SyncJoinStatus, SyncFailure> {
+    run.service.join_with_code(
+        Arc::clone(&run.session),
+        run.code.clone(),
+        "Android phone".to_string(),
+        PASSWORD.as_bytes().to_vec(),
+        None,
+    )
+}
+
+fn hook(name: &'static str, action: impl FnOnce() + 'static) {
+    crate::sync::join::JOIN_HOOKS.with(|hooks| hooks.borrow_mut().push((name, Box::new(action))));
+}
+
+fn journal_pending(run: &JoinRun) -> bool {
+    files::journal_path(&inner(&run.service).dir).exists()
+}
+
+fn opens_this_vault(run: &JoinRun, kit: &str) -> bool {
+    crate::sync::join::vault_opens_with_kit(&run.session, kit).expect("kit check")
+}
+
+fn join_state(run: &JoinRun) -> sesame_sync::state::SyncState {
+    sesame_sync::state::read_protected_with(
+        &files::state_path(&inner(&run.service).dir),
+        &crate::sync::protector::ProtectionAdapter::new(Arc::clone(&inner(&run.service).protector)),
+    )
+    .expect("state")
+}
+
+fn synced_key(run: &JoinRun) -> [u8; 32] {
+    run.world.lock().expect("world").vault_key
+}
+
+#[test]
+fn a_join_writes_the_key_and_the_kit_to_a_sealed_journal_before_it_activates() {
+    let run = join_run();
+    let seen = Arc::new(Mutex::new(None));
+    {
+        let seen = Arc::clone(&seen);
+        let world = Arc::clone(&run.world);
+        let path = files::journal_path(&inner(&run.service).dir);
+        hook("journal saved", move || {
+            let body: serde_json::Value =
+                serde_json::from_slice(&std::fs::read(&path).expect("journal")).expect("json");
+            *seen.lock().expect("seen") = Some((
+                body["purpose"].as_str().map(str::to_string),
+                body["version"].as_u64(),
+                world.lock().expect("world").activated,
+            ));
+        });
+    }
+
+    let status = join(&run).expect("joined");
+
+    assert_eq!(
+        *seen.lock().expect("seen"),
+        Some((Some("join".to_string()), Some(2), false))
+    );
+    assert!(opens_this_vault(
+        &run,
+        status.recovery_kit.as_deref().expect("kit")
+    ));
+    assert!(!journal_pending(&run));
+}
+
+#[test]
+fn a_join_cut_after_activation_finishes_without_the_key_package_and_with_one_kit() {
+    let run = join_run();
+    let blocker = run.directory.path("vault.sesame.prev");
+    std::fs::create_dir_all(blocker.join("held")).expect("blocking folder");
+
+    let first = join(&run);
+
+    std::fs::remove_dir_all(&blocker).expect("unblocked");
+    assert!(first.is_err(), "setup: the vault write fails");
+    assert!(run.world.lock().expect("world").package_deleted);
+    assert!(journal_pending(&run));
+    let fetches = run.world.lock().expect("world").package_fetches;
+
+    let status = join(&run).expect("the retry finishes");
+
+    let world = run.world.lock().expect("world");
+    assert_eq!(world.activations.len(), 1);
+    assert_eq!(world.package_fetches, fetches);
+    drop(world);
+    assert_eq!(phone_key(&run.session), synced_key(&run));
+    assert!(opens_this_vault(
+        &run,
+        status.recovery_kit.as_deref().expect("kit")
+    ));
+    assert!(!journal_pending(&run));
+    assert!(join_state(&run).pending_join.is_none());
+}
+
+#[test]
+fn a_join_whose_activation_answer_was_lost_finishes_from_the_journal() {
+    let run = join_run();
+    run.world.lock().expect("world").activation_mode = ActivationMode::LoseAnswer;
+
+    assert!(join(&run).is_err(), "setup: the answer is lost");
+    assert!(run.world.lock().expect("world").package_deleted);
+    let fetches = run.world.lock().expect("world").package_fetches;
+
+    let status = join(&run).expect("the retry finishes");
+
+    let world = run.world.lock().expect("world");
+    assert_eq!(world.activations.len(), 1);
+    assert_eq!(world.package_fetches, fetches);
+    drop(world);
+    assert_eq!(phone_key(&run.session), synced_key(&run));
+    assert!(opens_this_vault(
+        &run,
+        status.recovery_kit.as_deref().expect("kit")
+    ));
+}
+
+#[test]
+fn a_join_cut_before_activation_activates_with_the_digest_the_journal_holds() {
+    let run = join_run();
+    run.world.lock().expect("world").activation_mode = ActivationMode::Refuse;
+
+    assert!(join(&run).is_err(), "setup: the activation is refused");
+    assert!(journal_pending(&run));
+    assert!(run.world.lock().expect("world").activations.is_empty());
+
+    join(&run).expect("the retry finishes");
+
+    let world = run.world.lock().expect("world");
+    let digest = world.package.as_ref().expect("package").digest();
+    assert_eq!(world.activations, vec![digest]);
+}
+
+#[test]
+fn a_join_journal_for_another_vault_is_not_used() {
+    let run = join_run();
+    run.world.lock().expect("world").activation_mode = ActivationMode::Refuse;
+    assert!(join(&run).is_err(), "setup: the activation is refused");
+    let planted_key = [5u8; 32];
+    let (mut package, entries) = {
+        let world = run.world.lock().expect("world");
+        (
+            world.package.clone().expect("package"),
+            world.entries.clone(),
+        )
+    };
+    package.vault_id = "vaultFictionalOther01".to_string();
+    let kit = sesame_core::generate_recovery_kit().expect("kit");
+    let planted = sesame_sync::rekey_journal::Journal::for_join(
+        &package,
+        &DeviceList::verify(&entries).expect("list"),
+        &planted_key,
+        crate::sync::join::recovery_for(&planted_key, &kit).expect("recovery"),
+        kit,
+        1,
+    )
+    .expect("journal");
+    crate::sync::key::save_journal(inner(&run.service), &planted, &phone_key(&run.session))
+        .expect("planted");
+
+    join(&run).expect("joined");
+
+    assert_eq!(phone_key(&run.session), synced_key(&run));
+    assert!(!journal_pending(&run));
+}
+
+#[test]
+fn a_join_retried_after_the_vault_was_adopted_keeps_the_edits_made_since() {
+    let run = join_run();
+    {
+        let protector = Arc::clone(&run.protector);
+        hook("vault adopted", move || protector.fail_after_protecting(0));
+    }
+    assert!(join(&run).is_err(), "setup: the state write fails");
+    run.protector
+        .invalid
+        .store(false, std::sync::atomic::Ordering::SeqCst);
+    assert_eq!(phone_key(&run.session), synced_key(&run));
+    let journal_kit = {
+        let journal = sesame_sync::rekey_journal::Journal::load_sealed_with(
+            &files::journal_path(&inner(&run.service).dir),
+            &crate::sync::protector::ProtectionAdapter::new(Arc::clone(
+                &inner(&run.service).protector,
+            )),
+            &synced_key(&run),
+        )
+        .expect("journal");
+        journal.recovery_kit().expect("kit")
+    };
+    run.session
+        .with_core(|core| {
+            let mut changed = core.open_payload()?.clone();
+            changed.vault_name = "Fictional edit after the join".to_string();
+            core.commit(changed)
+        })
+        .expect("edit");
+
+    let status = join(&run).expect("the retry finishes");
+
+    assert_eq!(
+        run.session.vault_name().expect("name"),
+        "Fictional edit after the join"
+    );
+    assert_eq!(status.recovery_kit.as_deref(), Some(journal_kit.as_str()));
+    assert!(join_state(&run).pending_join.is_none());
+    assert!(!journal_pending(&run));
+    assert_eq!(run.world.lock().expect("world").activations.len(), 1);
+}
+
+#[test]
+fn a_join_overtaken_by_a_key_change_says_so_and_can_be_stopped() {
+    let run = join_run();
+    run.world.lock().expect("world").activation_mode = ActivationMode::Refuse;
+    let before = phone_key(&run.session);
+    assert!(join(&run).is_err(), "setup: the activation is refused");
+    run.world.lock().expect("world").vault_epoch = 2;
+
+    assert_eq!(join(&run).err(), Some(SyncFailure::JoinOvertaken));
+    assert_eq!(phone_key(&run.session), before);
+
+    assert!(run
+        .service
+        .leave(
+            Arc::clone(&run.session),
+            b"fictional-wrong-password".to_vec()
+        )
+        .is_err());
+    assert!(files::state_path(&inner(&run.service).dir).exists());
+    assert!(run
+        .service
+        .leave(Arc::clone(&run.session), PASSWORD.as_bytes().to_vec())
+        .expect("stopped joining"));
+    let dir = &inner(&run.service).dir;
+    assert!(!files::state_path(dir).exists());
+    assert!(!files::identity_path(dir).exists());
+    assert!(!files::journal_path(dir).exists());
+    assert!(files::read_connection(inner(&run.service))
+        .expect("read")
+        .is_some());
+}
+
+#[test]
+fn a_vault_locked_while_the_join_waits_sends_no_pairing_confirmation() {
+    let world = JoinWorld::new();
+    let code = world.lock().expect("world").code.clone();
+    let keys = world.lock().expect("world").keys.clone();
+    let (session, _directory) = local_session();
+    let server = FakeServer::new({
+        let world = Arc::clone(&world);
+        let session = Arc::clone(&session);
+        move |request| {
+            if request.endpoint() == "/v1/sync/key-package" {
+                session.lock();
+            }
+            world.lock().expect("world").handle(request)
+        }
+    });
+    let service = service(
+        Arc::clone(&server),
+        FakeProtector::new(),
+        RecordingPause::new(),
+        &keys,
+    );
+    service
+        .link_official("a".repeat(32), "Android phone".to_string())
+        .expect("linked");
+
+    let result = service.join_with_code(
+        Arc::clone(&session),
+        code,
+        "Android phone".to_string(),
+        PASSWORD.as_bytes().to_vec(),
+        None,
+    );
+
+    assert_eq!(result.err(), Some(SyncFailure::Locked));
+    assert!(!server
+        .requests()
+        .iter()
+        .any(|request| request.endpoint() == "/v1/sync/pairings/mine/confirm"));
+}
+
+#[test]
+fn a_journal_that_cannot_be_removed_after_the_join_still_returns_the_kit() {
+    let run = join_run();
+    {
+        let path = files::journal_path(&inner(&run.service).dir);
+        hook("join finished", move || {
+            std::fs::remove_file(&path).expect("journal removed");
+            std::fs::create_dir_all(path.join("held")).expect("journal path blocked");
+        });
+    }
+
+    let status = join(&run).expect("joined");
+
+    assert!(opens_this_vault(
+        &run,
+        status.recovery_kit.as_deref().expect("kit")
+    ));
+    let _ = std::fs::remove_dir_all(files::journal_path(&inner(&run.service).dir));
+}
+
+#[test]
+fn a_join_journal_left_after_a_finished_join_is_forgotten_at_the_next_unlock() {
+    let run = join_run();
+    join(&run).expect("joined");
+    let key = synced_key(&run);
+    let (package, entries) = {
+        let world = run.world.lock().expect("world");
+        (
+            world.package.clone().expect("package"),
+            world.entries.clone(),
+        )
+    };
+    let kit = sesame_core::generate_recovery_kit().expect("kit");
+    let leftover = sesame_sync::rekey_journal::Journal::for_join(
+        &package,
+        &DeviceList::verify(&entries).expect("list"),
+        &key,
+        crate::sync::join::recovery_for(&key, &kit).expect("recovery"),
+        kit,
+        1,
+    )
+    .expect("journal");
+    crate::sync::key::save_journal(inner(&run.service), &leftover, &key).expect("leftover");
+    run.session.lock();
+
+    VaultSession::unlock_with_sync(
+        run.directory
+            .path("vault.sesame")
+            .to_string_lossy()
+            .into_owned(),
+        PASSWORD.as_bytes().to_vec(),
+        Arc::clone(&run.service),
+    )
+    .expect("unlocked with Sync");
+
+    assert!(!journal_pending(&run));
 }

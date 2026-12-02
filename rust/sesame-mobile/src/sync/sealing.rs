@@ -3,6 +3,7 @@ use std::sync::Arc;
 use sesame_core::UnlockedVault;
 use sesame_sync::devicelist::DeviceList;
 use sesame_sync::identity::DeviceIdentity;
+use sesame_sync::rekey_journal::{Journal, Purpose};
 use sesame_sync::seal::Sealed;
 use sesame_sync::state::SyncState;
 use zeroize::Zeroizing;
@@ -107,6 +108,7 @@ pub(crate) fn after_unlock(inner: &Inner, vault: &UnlockedVault) {
     };
     keep_identity_seal(inner, &key);
     crate::sync::join_kit::keep_seal_for(inner, &key);
+    forget_finished_join_journal(inner, &key);
 }
 
 pub(crate) fn checked_identity(
@@ -151,4 +153,29 @@ pub(crate) fn pin_list(
     sesame_sync::identity::pin_list(&identity_path(&inner.dir), &adapter(inner), vault_key, list)
         .map(|_| ())
         .map_err(|_| SyncFailure::StorageFailed)
+}
+
+pub(crate) fn forget_finished_join_journal(inner: &Inner, vault_key: &[u8; 32]) {
+    let path = crate::sync::files::journal_path(&inner.dir);
+    if !sesame_sync::rekey_journal::is_pending(&path) {
+        return;
+    }
+    let Ok(journal) = Journal::load_sealed_with(&path, &adapter(inner), vault_key) else {
+        return;
+    };
+    if journal.purpose != Purpose::Join {
+        return;
+    }
+    let Some(state) = sesame_sync::state::read_protected_with(
+        &crate::sync::files::state_path(&inner.dir),
+        &adapter(inner),
+    ) else {
+        return;
+    };
+    if state.pending_join.is_none()
+        && state.vault_id == journal.vault_id
+        && state.activated_epoch >= journal.epoch_after
+    {
+        let _ = crate::sync::files::remove_journal(&inner.dir);
+    }
 }
