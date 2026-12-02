@@ -57,7 +57,10 @@ impl CallProblem {
 
 fn from_sync_error(error: SyncError) -> CallProblem {
     match error {
-        SyncError::Unavailable(_) | SyncError::Unreachable => CallProblem::Offline,
+        SyncError::SyncOff { .. }
+        | SyncError::Unreachable
+        | SyncError::NoAnswer
+        | SyncError::CertificateUntrusted => CallProblem::Offline,
         SyncError::Busy { retry_after_secs } | SyncError::RateLimited { retry_after_secs } => {
             CallProblem::TryLater(retry_after_secs)
         }
@@ -71,6 +74,13 @@ fn from_sync_error(error: SyncError) -> CallProblem {
         SyncError::StorageFull => CallProblem::StorageFull,
         SyncError::Rejected => CallProblem::Rejected,
         SyncError::ServerNeedsUpdate => CallProblem::Incompatible(error.to_string()),
+        SyncError::PaymentDue
+        | SyncError::ServerFull { .. }
+        | SyncError::AccountSuspended { .. }
+        | SyncError::ServerError
+        | SyncError::Unrecognized
+        | SyncError::SignatureRefused
+        | SyncError::Replayed => CallProblem::Refused(error.to_string()),
         SyncError::Failed(message) => CallProblem::Refused(message),
     }
 }

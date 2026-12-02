@@ -173,7 +173,9 @@ impl From<SyncFailure> for RunError {
 
 fn proof_error(error: ProofError) -> RunError {
     match error.kind {
-        ProofKind::DeviceList | ProofKind::History => RunError::Fork(error.to_string()),
+        ProofKind::DeviceList | ProofKind::History | ProofKind::HistoryNotKept => {
+            RunError::Fork(error.to_string())
+        }
         ProofKind::Invalid => RunError::Refused(error.to_string()),
     }
 }
@@ -329,6 +331,7 @@ pub(crate) fn refresh(
                 unix_timestamp(),
             )
             .map_err(proof_error)?
+            .confirmed_at
         }
         _ => None,
     };
