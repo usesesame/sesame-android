@@ -109,6 +109,37 @@ jobs:
       - name: Fail on any failed, ignored or filtered test
         run: node scripts/check-test-results.mjs --cargo "$RUNNER_TEMP/sync-e2e.log"
 
+  advisories:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+
+      - name: Install the pinned toolchains
+        run: scripts/ci-setup.sh
+
+      - name: Install the pinned Rust audit tool
+        run: |
+          . scripts/env.sh
+          cargo install cargo-audit --version 0.22.2 --locked
+
+      - name: Audit the Rust lock file
+        run: |
+          . scripts/env.sh
+          cargo audit --file rust/Cargo.lock
+
+      - name: Audit the Gradle modules the release ships
+        run: |
+          . scripts/env.sh
+          ./gradlew --no-daemon --dependency-verification strict -q :app:dependencies --configuration releaseRuntimeClasspath > "$RUNNER_TEMP/runtime-dependencies.txt"
+          node scripts/audit-gradle-advisories.mjs "$RUNNER_TEMP/runtime-dependencies.txt"
+
   android:
     runs-on: ubuntu-24.04
     timeout-minutes: 90
