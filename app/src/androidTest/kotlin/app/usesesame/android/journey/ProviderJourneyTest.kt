@@ -1,6 +1,7 @@
 package app.usesesame.android.journey
 
 import android.app.UiAutomation
+import android.content.ClipboardManager
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
@@ -64,6 +65,9 @@ class ProviderJourneyTest {
             installed.contains("package:"),
         )
         vault.replaceWithFictionalVault()
+        instrumentation.runOnMainSync {
+            context.getSystemService(ClipboardManager::class.java).clearPrimaryClip()
+        }
         shell("settings put secure $AUTOFILL_SETTING $serviceName")
         assertEquals(serviceName, readService())
         shell("am force-stop $TARGET_PACKAGE")
