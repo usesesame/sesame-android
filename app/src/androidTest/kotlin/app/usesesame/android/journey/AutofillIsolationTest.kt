@@ -5,11 +5,13 @@ import android.content.ClipboardManager
 import android.content.ComponentName
 import android.os.ParcelFileDescriptor
 import android.os.SystemClock
+import android.view.WindowInsets
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.By
 import androidx.test.uiautomator.UiDevice
+import androidx.test.uiautomator.UiObject2
 import androidx.test.uiautomator.Until
 import app.usesesame.android.MainActivity
 import app.usesesame.android.sesame
@@ -115,22 +117,17 @@ class AutofillIsolationTest {
 
     @Test
     fun aTextFieldSendsNoFillRequestAndOffersNoAutofillMenuItem() {
-        ActivityScenario.launch(PageScreenProbeActivity::class.java).use {
-            val group = device.wait(Until.findObject(By.desc(PROBE_FIELD)), UI_TIMEOUT_MS)
-                ?: throw AssertionError("The probe page shows no \"$PROBE_FIELD\" field.")
-            val field = if (group.className == EDIT_TEXT_CLASS) {
-                group
-            } else {
-                group.parent?.takeIf { it.className == EDIT_TEXT_CLASS }
-                    ?: group.findObject(By.clazz(EDIT_TEXT_CLASS))
-                    ?: throw AssertionError("The \"$PROBE_FIELD\" field has no text input.")
-            }
-            field.click()
+        ActivityScenario.launch(PageScreenProbeActivity::class.java).use { scenario ->
+            probeField().click()
             instrumentation.runOnMainSync {
                 instrumentation.targetContext.getSystemService(ClipboardManager::class.java)
                     .setPrimaryClip(ClipData.newPlainText(PROBE_FIELD, PROBE_TEXT))
             }
-            field.longClick()
+            scenario.onActivity { activity ->
+                activity.window.insetsController?.hide(WindowInsets.Type.ime())
+            }
+            device.waitForIdle()
+            probeField().longClick()
             assertTrue(
                 "The text menu never opened, so this test checked nothing.",
                 device.wait(Until.hasObject(By.text(PASTE_MENU_ITEM)), UI_TIMEOUT_MS),
@@ -138,6 +135,15 @@ class AutofillIsolationTest {
             assertFalse("The text menu offers \"$AUTOFILL_MENU_ITEM\".", device.hasObject(By.text(AUTOFILL_MENU_ITEM)))
             assertNoRequestFromSesame("after a text field took focus and its menu opened")
         }
+    }
+
+    private fun probeField(): UiObject2 {
+        val group = device.wait(Until.findObject(By.desc(PROBE_FIELD)), UI_TIMEOUT_MS)
+            ?: throw AssertionError("The probe page shows no \"$PROBE_FIELD\" field.")
+        if (group.className == EDIT_TEXT_CLASS) return group
+        return group.parent?.takeIf { it.className == EDIT_TEXT_CLASS }
+            ?: group.findObject(By.clazz(EDIT_TEXT_CLASS))
+            ?: throw AssertionError("The \"$PROBE_FIELD\" field has no text input.")
     }
 
     private fun awaitRequest(line: String): Boolean {
