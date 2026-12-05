@@ -204,6 +204,13 @@ jobs:
       - name: Install the pinned toolchains
         run: scripts/ci-setup.sh
 
+      - name: Free disk space for the emulator
+        run: |
+          df -h /
+          sudo rm -rf /usr/share/dotnet /usr/local/.ghcup /opt/ghc /opt/hostedtoolcache/CodeQL /usr/share/swift /usr/local/share/powershell /usr/local/share/chromium
+          sudo docker image prune --all --force > /dev/null
+          df -h /
+
       - name: Run the instrumented tests on an emulator
         run: |
           serial="$(scripts/start-test-emulator.sh 5554 "$RUNNER_TEMP/emulator.log" | tail -n 1)"

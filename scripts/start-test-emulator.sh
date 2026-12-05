@@ -15,11 +15,6 @@ log="$(readlink -f "$(dirname "$2")")/$(basename "$2")"
 script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 . "$script_dir/env.sh"
 export ANDROID_AVD_HOME="$ANDROID_USER_HOME/avd"
-if [ -n "${GITHUB_ACTIONS:-}" ] && [ -d /mnt ]; then
-  sudo mkdir -p /mnt/sesame-avd
-  sudo chown "$(id -u):$(id -g)" /mnt/sesame-avd
-  export ANDROID_AVD_HOME=/mnt/sesame-avd
-fi
 
 if [ ! -e /dev/kvm ]; then
   echo "this machine has no /dev/kvm, so the emulator cannot run" >&2
