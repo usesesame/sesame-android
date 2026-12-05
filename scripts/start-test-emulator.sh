@@ -16,10 +16,12 @@ script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 . "$script_dir/env.sh"
 export ANDROID_AVD_HOME="$ANDROID_USER_HOME/avd"
 
+if [ ! -e /dev/kvm ]; then
+  echo "this machine has no /dev/kvm, so the emulator cannot run" >&2
+  exit 1
+fi
 if [ -n "${GITHUB_ACTIONS:-}" ] && ! { [ -r /dev/kvm ] && [ -w /dev/kvm ]; }; then
-  echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules > /dev/null
-  sudo udevadm control --reload-rules
-  sudo udevadm trigger --name-match=kvm
+  sudo chmod 0666 /dev/kvm
 fi
 if ! { [ -r /dev/kvm ] && [ -w /dev/kvm ]; }; then
   echo "the emulator needs read and write access to /dev/kvm" >&2
