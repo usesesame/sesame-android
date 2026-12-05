@@ -57,6 +57,9 @@ until [ "$(adb -s "$serial" shell getprop sys.boot_completed 2>/dev/null | tr -d
   sleep 5
 done
 
+if adb -s "$serial" shell pm list packages com.google.android.apps.messaging | grep -qx 'package:com.google.android.apps.messaging'; then
+  adb -s "$serial" shell pm disable-user --user 0 com.google.android.apps.messaging > /dev/null
+fi
 for setting in window_animation_scale transition_animation_scale animator_duration_scale; do
   adb -s "$serial" shell settings put global "$setting" 0
 done
