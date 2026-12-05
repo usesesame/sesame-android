@@ -29,8 +29,8 @@ fi
 image="system-images;android-36;google_apis;x86_64"
 avd="sesame-instrumented-test"
 serial="emulator-$port"
-sdkmanager --install emulator "$image" > /dev/null
-echo no | avdmanager create avd --force --name "$avd" --package "$image" --device pixel_10 > /dev/null
+sdkmanager --install emulator "$image" "cmdline-tools;22.0" > /dev/null
+echo no | "$ANDROID_HOME/cmdline-tools/22.0/bin/avdmanager" create avd --force --name "$avd" --package "$image" --device pixel_10 > /dev/null
 
 if adb devices | grep -q "^$serial\b"; then
   echo "$serial is already running" >&2
