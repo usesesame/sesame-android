@@ -29,7 +29,7 @@ base64 = "=0.23.1"
 time = { version = "=0.3.55", default-features = false, features = ["std", "parsing"] }
 serde = "=1.0.229"
 serde_json = "=1.0.154"
-url = "=2.5.8"
+url = "=2.5.9"
 psl = "=2.1.251"
 
 [dev-dependencies]

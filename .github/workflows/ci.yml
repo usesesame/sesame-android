@@ -109,6 +109,37 @@ jobs:
       - name: Fail on any failed, ignored or filtered test
         run: node scripts/check-test-results.mjs --cargo "$RUNNER_TEMP/sync-e2e.log"
 
+  advisories:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+
+      - name: Install the pinned toolchains
+        run: scripts/ci-setup.sh
+
+      - name: Install the pinned Rust audit tool
+        run: |
+          . scripts/env.sh
+          cargo install cargo-audit --version 0.22.2 --locked
+
+      - name: Audit the Rust lock file
+        run: |
+          . scripts/env.sh
+          cargo audit --file rust/Cargo.lock
+
+      - name: Audit the Gradle modules the release ships
+        run: |
+          . scripts/env.sh
+          ./gradlew --no-daemon --dependency-verification strict -q :app:dependencies --configuration releaseRuntimeClasspath > "$RUNNER_TEMP/runtime-dependencies.txt"
+          node scripts/audit-gradle-advisories.mjs "$RUNNER_TEMP/runtime-dependencies.txt"
+
   android:
     runs-on: ubuntu-24.04
     timeout-minutes: 90
@@ -156,4 +187,41 @@ jobs:
           path: |
             app/build/reports/
             app/build/test-results/
+          retention-days: 7
+
+  instrumented:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+
+      - name: Install the pinned toolchains
+        run: scripts/ci-setup.sh
+
+      - name: Free disk space for the emulator
+        run: |
+          df -h /
+          sudo rm -rf /usr/share/dotnet /usr/local/.ghcup /opt/ghc /opt/hostedtoolcache/CodeQL /usr/share/swift /usr/local/share/powershell /usr/local/share/chromium
+          sudo docker image prune --all --force > /dev/null
+          df -h /
+
+      - name: Run the instrumented tests on an emulator
+        run: |
+          serial="$(scripts/start-test-emulator.sh 5554 "$RUNNER_TEMP/emulator.log" | tail -n 1)"
+          scripts/run-instrumented-tests.sh "$serial"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: failure()
+        with:
+          name: instrumented-reports
+          path: |
+            app/build/outputs/instrumented/
+            app/build/reports/androidTests/
+            ${{ runner.temp }}/emulator.log
           retention-days: 7
