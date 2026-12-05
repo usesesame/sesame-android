@@ -84,7 +84,7 @@ jobs:
         with:
           persist-credentials: false
           repository: usesesame/sesame-server
-          ref: 6edf66c0e5f38dbbf8954d6c5b41279af323fa52
+          ref: b2a74c78cf339e35fdf8aefff6caf2d1a9f5224f
           path: sesame-server
 
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
@@ -96,7 +96,7 @@ jobs:
           go-version-file: sesame-server/go.mod
           cache: false
 
-      - name: Build the Sync test server from server v0.6.0
+      - name: Build the Sync test server from server main for 0.7.2
         working-directory: sesame-server
         run: go build -tags synctestserver -trimpath -o "$RUNNER_TEMP/synctestserver" ./cmd/synctestserver
 
