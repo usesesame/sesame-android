@@ -166,6 +166,23 @@ impl KeyWorld {
         FakeReply::empty(204)
     }
 
+    fn accept_upload(&mut self, request: &super::fake::Recorded) -> FakeReply {
+        let body: serde_json::Value = serde_json::from_slice(&request.body).expect("upload body");
+        let header: Header = serde_json::from_value(body["header"].clone()).expect("header");
+        let ciphertext = body["ciphertext"].as_str().expect("ciphertext").to_string();
+        if header.previous_digest != self.newest().0.digest() {
+            return FakeReply::json(409, json!({"error":{"code":"sync_conflict"}}));
+        }
+        let accepted = json!({
+            "revision": header.revision,
+            "digest": header.digest(),
+            "receipt": self.keys.receipt(&header, ACCEPTED_UNIX),
+            "acceptedAt": ACCEPTED_AT,
+        });
+        self.later.push((header, ciphertext));
+        FakeReply::json(201, accepted)
+    }
+
     fn handle(&mut self, request: &super::fake::Recorded) -> FakeReply {
         let endpoint = request.endpoint().split('?').next().unwrap_or_default();
         match (request.method.as_str(), endpoint) {
@@ -207,6 +224,7 @@ impl KeyWorld {
                 FakeReply::json(200, json!({"package": self.package}))
             }
             ("POST", "/v1/sync/activate") => self.activate(request),
+            ("POST", "/v1/sync/snapshots") => self.accept_upload(request),
             _ => FakeReply::json(404, json!({"error":{"code":"sync_not_found"}})),
         }
     }

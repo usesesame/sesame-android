@@ -338,31 +338,67 @@ fn a_key_change_cut_after_the_vault_was_rewritten_sends_nothing_until_it_finishe
 }
 
 #[test]
-fn a_header_the_removed_device_signs_before_its_removal_is_never_applied_by_a_survivor_on_the_new_key(
-) {
+fn a_survivor_on_the_new_key_publishes_over_a_header_the_removed_device_signed_without_opening_it()
+{
     let survivor = survivor();
     survivor.take_key().expect("took key");
     confirm_kit(&survivor.prepared.service, &survivor.prepared.session);
     let name = survivor.vault_name();
     serve_from_the_removed_device(&mut survivor.world());
-    let before = survivor.local_files();
-    let posts = survivor.signed_posts();
+    let removed = survivor.world().newest().0.clone();
+    let requests = survivor.server.requests().len();
 
     let status = survivor.sync();
 
-    assert_eq!(status.outcome, SyncOutcome::WaitingForNewKey);
-    assert_eq!(
-        status.alarm.as_deref(),
-        Some(crate::sync::SYNC_WAITING_FOR_NEW_KEY_MESSAGE)
-    );
-    assert_eq!(
-        status.retry_after_secs,
-        Some(crate::sync::transfer::WAITING_FOR_NEW_KEY_RECHECK_SECS)
-    );
-    assert_eq!(status.revision, 1);
-    assert!(survivor.local_files() == before);
+    assert_eq!(status.outcome, SyncOutcome::Pushed);
+    assert_eq!(status.revision, removed.revision + 1);
     assert_eq!(survivor.vault_name(), name);
-    assert_eq!(survivor.signed_posts(), posts);
+    let head = state_of(&survivor.prepared.service)
+        .head
+        .expect("published head");
+    assert_eq!(head.previous_digest, removed.digest());
+    assert_eq!(head.vault_epoch, 2);
+    assert_eq!(
+        snapshots_sealed_with(&survivor.server, requests, &NEW_KEY),
+        vec![true]
+    );
+    let world = survivor.world();
+    assert_eq!(head.device_id, world.phone.device_id);
+    assert_eq!(world.newest().0, &head);
+}
+
+#[test]
+fn a_publish_over_a_header_the_removed_device_signed_that_failed_is_sent_again_on_the_next_run() {
+    let survivor = survivor();
+    survivor.take_key().expect("took key");
+    confirm_kit(&survivor.prepared.service, &survivor.prepared.session);
+    serve_from_the_removed_device(&mut survivor.world());
+    let removed = survivor.world().newest().0.clone();
+    let mut state = state_of(&survivor.prepared.service);
+    let (staged, _) = {
+        let world = survivor.world();
+        signed_after_newest(
+            &world,
+            &world.phone,
+            world.entries.len(),
+            &NEW_KEY,
+            "Fictional upload whose answer was lost",
+        )
+    };
+    state.pending_upload = Some(sesame_sync::state::PendingUpload {
+        header: staged,
+        payload_digest: state.payload_digest.clone(),
+    });
+    crate::sync::transfer::save_state(inner(&survivor.prepared.service), &state)
+        .unwrap_or_else(|_| panic!("state saved"));
+
+    let status = survivor.sync();
+
+    assert_eq!(status.outcome, SyncOutcome::Pushed);
+    assert_eq!(status.revision, removed.revision + 1);
+    assert!(state_of(&survivor.prepared.service)
+        .pending_upload
+        .is_none());
 }
 
 #[test]
@@ -435,4 +471,23 @@ fn this_phones_own_upload_under_the_old_key_still_lands_after_it_took_the_new_ke
 
     assert_eq!(status.outcome, SyncOutcome::UpToDate);
     assert_eq!(state_of(&survivor.prepared.service).head, Some(own));
+}
+
+#[test]
+fn a_phone_with_no_head_waits_instead_of_publishing_over_a_header_the_removed_device_signed() {
+    let survivor = survivor();
+    survivor.take_key().expect("took key");
+    confirm_kit(&survivor.prepared.service, &survivor.prepared.session);
+    serve_from_the_removed_device(&mut survivor.world());
+    let mut state = state_of(&survivor.prepared.service);
+    state.head = None;
+    crate::sync::transfer::save_state(inner(&survivor.prepared.service), &state)
+        .unwrap_or_else(|_| panic!("state saved"));
+    let posts = survivor.signed_posts();
+
+    let status = survivor.sync();
+
+    assert_eq!(status.outcome, SyncOutcome::WaitingForNewKey);
+    assert!(state_of(&survivor.prepared.service).head.is_none());
+    assert_eq!(survivor.signed_posts(), posts);
 }

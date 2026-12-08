@@ -270,6 +270,15 @@ pub(crate) fn refresh(
     client: &Call,
     state: &sesame_sync::state::SyncState,
 ) -> Result<Refreshed, RunError> {
+    let refreshed = refresh_history(client, state)?;
+    require_newest_under_held_key(state, &refreshed.update)?;
+    Ok(refreshed)
+}
+
+pub(crate) fn refresh_history(
+    client: &Call,
+    state: &sesame_sync::state::SyncState,
+) -> Result<Refreshed, RunError> {
     let peer_checkpoints: Option<Vec<ServedCheckpoint>> = client
         .get(PATH_CHECKPOINTS, MAX_RESPONSE_BYTES as i64)
         .ok()
@@ -326,7 +335,6 @@ pub(crate) fn refresh(
         },
     )
     .map_err(proof_error)?;
-    require_newest_under_held_key(state, &update)?;
     let peer_confirmed_at = match peer_checkpoints {
         Some(checkpoints) if !checkpoints.is_empty() => {
             let (history, _history_missing) =
@@ -353,17 +361,48 @@ pub(crate) fn refresh(
     })
 }
 
+fn newest_is_under_an_older_key(
+    state: &sesame_sync::state::SyncState,
+    update: &VerifiedUpdate,
+) -> bool {
+    update.head != state.head
+        && update.head.as_ref().is_some_and(|newest| {
+            newest.vault_epoch < state.activated_epoch && newest.device_id != state.device_id
+        })
+}
+
+fn newest_is_from_a_device_that_left(
+    state: &sesame_sync::state::SyncState,
+    update: &VerifiedUpdate,
+) -> bool {
+    newest_is_under_an_older_key(state, update)
+        && update.head.as_ref().is_some_and(|newest| {
+            update
+                .list
+                .member_at(&newest.device_id, update.list.head())
+                .is_none()
+        })
+}
+
 pub(crate) fn require_newest_under_held_key(
     state: &sesame_sync::state::SyncState,
     update: &VerifiedUpdate,
 ) -> Result<(), RunError> {
-    let newest_is_older = update.head.as_ref().is_some_and(|newest| {
-        newest.vault_epoch < state.activated_epoch && newest.device_id != state.device_id
-    });
-    if update.head != state.head && newest_is_older {
+    if newest_is_under_an_older_key(state, update) {
         return Err(RunError::WaitingForNewKey);
     }
     Ok(())
+}
+
+fn publishes_over_a_device_that_left(
+    state: &sesame_sync::state::SyncState,
+    update: &VerifiedUpdate,
+) -> Result<bool, RunError> {
+    if state.head.is_some() && newest_is_from_a_device_that_left(state, update) {
+        return Ok(true);
+    }
+    require_newest_under_held_key(state, update)?;
+    Ok(false)
 }
 
 pub(crate) fn require_active(
@@ -998,7 +1037,7 @@ fn run_transfer(
 ) -> Result<(TransferRun, Option<u64>), RunError> {
     require_no_key_change(inner, vault_key, state.activated_epoch)?;
     require_joined_vault(session, &JoinedVault::load(inner, state))?;
-    let mut refreshed = refresh(client, state)?;
+    let mut refreshed = refresh_history(client, state)?;
     require_active(inner, vault_key, &refreshed, state)?;
     if let Some(pending) = state.pending_upload.clone() {
         let head_digest = refreshed.update.head.as_ref().map(Header::digest);
@@ -1022,8 +1061,9 @@ fn run_transfer(
                 save_state(inner, state)?;
             }
         }
-        refreshed = refresh(client, state)?;
+        refreshed = refresh_history(client, state)?;
     }
+    let publish_over = publishes_over_a_device_that_left(state, &refreshed.update)?;
     if state.entries != refreshed.update.entries {
         state.entries = refreshed.update.entries.clone();
         save_state(inner, state)?;
@@ -1031,7 +1071,7 @@ fn run_transfer(
     let local = local_changes(inner, session, state)?;
     #[cfg(test)]
     run_after_local_decision();
-    let choice = if local.changed {
+    let choice = if publish_over || local.changed {
         sesame_sync::flow::TransferChoice::Upload
     } else if refreshed.server.current_revision > state.head_revision() {
         sesame_sync::flow::TransferChoice::Download {
@@ -1041,6 +1081,22 @@ fn run_transfer(
         sesame_sync::flow::TransferChoice::AlreadyCurrent
     };
     let run = match choice {
+        sesame_sync::flow::TransferChoice::Upload if publish_over => {
+            let previous = refreshed.update.head.clone();
+            upload(
+                inner,
+                client,
+                identity,
+                session,
+                state,
+                &refreshed,
+                UploadBase {
+                    previous: previous.as_ref(),
+                    expected_digest: None,
+                },
+            )?;
+            TransferRun::Pushed
+        }
         sesame_sync::flow::TransferChoice::Upload => {
             match decide_upload(state.head_revision(), refreshed.server.current_revision) {
                 UploadDecision::Offer { .. } => {
