@@ -148,6 +148,9 @@ object SyncCopy {
     const val FORK_TITLE = "Devices disagree"
     const val FORK_BODY =
         "The devices disagree about Sync history, so try again, and if it keeps happening, unlink this phone and join again."
+    const val WAITING_FOR_NEW_KEY_TITLE = "Waiting for the new key"
+    const val WAITING_FOR_NEW_KEY_BODY =
+        "The newest synced version was saved with the old vault key. Sesame will catch up when a device with the new key syncs."
     const val TRY_LATER_TITLE = "Sync server busy"
     const val TRY_LATER_BODY =
         "The Sync server is busy right now, so nothing was sent and nothing on this phone changed."
@@ -268,6 +271,7 @@ object SyncCopy {
         SyncProblemKind.KeysUnusable -> KEYS_UNUSABLE_TITLE
         SyncProblemKind.HistoryNotKept -> HISTORY_NOT_KEPT_TITLE
         SyncProblemKind.JoinOvertaken -> JOIN_OVERTAKEN_TITLE
+        SyncProblemKind.WaitingForNewKey -> WAITING_FOR_NEW_KEY_TITLE
     }
 
     fun problemBody(kind: SyncProblemKind): String = when (kind) {
@@ -286,6 +290,7 @@ object SyncCopy {
         SyncProblemKind.KeysUnusable -> KEYS_UNUSABLE_BODY
         SyncProblemKind.HistoryNotKept -> HISTORY_NOT_KEPT_BODY
         SyncProblemKind.JoinOvertaken -> JOIN_OVERTAKEN_BODY
+        SyncProblemKind.WaitingForNewKey -> WAITING_FOR_NEW_KEY_BODY
     }
 
     fun retryIn(seconds: ULong?): String? = when {

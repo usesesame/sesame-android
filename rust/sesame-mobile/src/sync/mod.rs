@@ -44,6 +44,7 @@ pub(crate) const SYNC_OTHER_KEY_MESSAGE: &str = "The vault on this phone is not 
 pub(crate) const SYNC_DATA_UNOPENABLE_MESSAGE: &str = "Sesame could not open the synced data, so it did not change the vault on this phone and sent nothing. Try again later.";
 pub(crate) const SYNC_HISTORY_NOT_KEPT_MESSAGE: &str = "Sesame could not check the changes this phone missed, because the Sync server sent no history for them, so it applied nothing and stopped syncing on this phone. Remove Sync on this phone and join again with a new code.";
 pub(crate) const SYNC_KEYS_UNUSABLE_MESSAGE: &str = "This phone's Sync keys do not match this vault or were made by an older Sesame, so Sesame stopped syncing and sent nothing. Remove Sync on this phone and join again with a new code.";
+pub(crate) const SYNC_WAITING_FOR_NEW_KEY_MESSAGE: &str = "The newest synced version was saved with the old vault key. Sesame will catch up when a device with the new key syncs.";
 pub(crate) const SYNC_JOIN_OVERTAKEN_MESSAGE: &str = "Another device changed the vault key while this phone was joining, so this join cannot finish. Stop joining with the master password, then join again with a new code.";
 pub(crate) const SYNC_LINK_NOT_SAVED_MESSAGE: &str = "The server accepted the one-time code, but Sesame could not save the link on this phone, so nothing was kept. Get a new code and link again.";
 
@@ -71,6 +72,7 @@ pub enum SyncOutcome {
     OtherKey,
     KeysUnusable,
     HistoryNotKept,
+    WaitingForNewKey,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]

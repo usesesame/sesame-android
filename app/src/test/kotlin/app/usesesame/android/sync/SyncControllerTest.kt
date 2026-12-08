@@ -341,6 +341,25 @@ class SyncControllerTest {
     }
 
     @Test
+    fun waitingForTheNewKeyIsCheckedAgainOnItsOwnAndBlocksNothing() {
+        unlock()
+        joined()
+        gateway.runStatus = status(SyncOutcome.WAITING_FOR_NEW_KEY, retryAfterSecs = 300UL)
+        controller.syncNow {}
+        scheduler.settle()
+        assertEquals(SyncBlocker.None, controller.blocker())
+        gateway.runStatus = status(SyncOutcome.PULLED, revision = 3UL)
+
+        scheduler.advance(299_999)
+        scheduler.settle()
+        assertEquals(1, gateway.syncCalls)
+        scheduler.advance(1)
+        scheduler.settle()
+        assertEquals(2, gateway.syncCalls)
+        assertEquals(SyncOutcome.PULLED, controller.lastRun()?.outcome)
+    }
+
+    @Test
     fun aBusyServerWithoutAWaitIsCheckedAgainAfterTheDefault() {
         unlock()
         joined()

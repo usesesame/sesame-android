@@ -139,6 +139,7 @@ enum class PreviewScreen {
     SyncOffline,
     SyncServerRefused,
     SyncFork,
+    SyncWaitingForKey,
 }
 
 private val previewFormats = listOf(
@@ -958,6 +959,7 @@ fun PreviewGallery(screen: PreviewScreen, dark: Boolean = false, fontScale: Floa
                 PreviewScreen.SyncOffline,
                 PreviewScreen.SyncServerRefused,
                 PreviewScreen.SyncFork,
+                PreviewScreen.SyncWaitingForKey,
                 -> SyncPreview(syncPreviewStage(screen))
             }
         }
@@ -1049,6 +1051,10 @@ private fun syncPreviewStage(screen: PreviewScreen): SyncStage = when (screen) {
     PreviewScreen.SyncOffline -> SyncStage.Problem(SyncProblemKind.Offline)
     PreviewScreen.SyncServerRefused -> SyncStage.Problem(SyncProblemKind.ServerRefused)
     PreviewScreen.SyncFork -> SyncStage.Problem(SyncProblemKind.Fork)
+    PreviewScreen.SyncWaitingForKey -> SyncStage.Problem(
+        SyncProblemKind.WaitingForNewKey,
+        SyncCopy.retryIn(300UL),
+    )
     else -> SyncStage.Loading
 }
 

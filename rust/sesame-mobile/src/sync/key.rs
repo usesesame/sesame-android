@@ -445,7 +445,7 @@ pub(crate) fn take_new_key(
             if journal_kit_in_the_vault(inner, session)?.is_some() {
                 return Err(SyncFailure::KeyChangeUnfinished);
             }
-            if refreshed.server.activated_epoch >= epoch && state.activated_epoch >= epoch {
+            if state.activated_epoch >= epoch {
                 return Err(SyncFailure::ServerRefused);
             }
             let package = package_for(inner, &client, &identity, &state, &refreshed)?;

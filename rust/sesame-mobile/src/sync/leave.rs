@@ -144,10 +144,10 @@ pub(crate) fn depart(
         let _ = forget_local(inner);
         return Ok((Departure::ServerKnows, true));
     }
-    if refreshed.server.activated_epoch != refreshed.server.vault_epoch {
+    let list = &refreshed.update.list;
+    if state.activated_epoch != list.epoch() {
         return Err(SyncFailure::ServerRefused);
     }
-    let list = &refreshed.update.list;
     let entry = remove_entry(&identity, list, &identity.device_id)
         .map_err(|_| SyncFailure::ServerRefused)?;
     let mut new_key = [0u8; 32];

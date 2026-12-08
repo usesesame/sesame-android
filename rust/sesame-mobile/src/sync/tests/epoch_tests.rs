@@ -1,0 +1,401 @@
+use super::*;
+use crate::sync::SyncConflictChoice;
+
+const SIGNED_PATHS: [&str; 4] = [
+    "/v1/sync/snapshots",
+    "/v1/sync/checkpoints",
+    "/v1/sync/devices/remove",
+    "/v1/sync/activate",
+];
+
+struct Survivor {
+    prepared: Prepared,
+    server: Arc<FakeServer>,
+}
+
+fn survivor() -> Survivor {
+    let world = KeyWorld::new();
+    let (service, server, _protector) = key_service(&world);
+    service
+        .link_official("a".repeat(32), "Android phone".to_string())
+        .expect("linked");
+    let (session, directory) = local_session();
+    install_state(
+        &service,
+        &world.lock().expect("world"),
+        local_digest(&session),
+    );
+    Survivor {
+        prepared: Prepared {
+            world,
+            service,
+            session,
+            directory,
+        },
+        server,
+    }
+}
+
+impl Survivor {
+    fn world(&self) -> std::sync::MutexGuard<'_, KeyWorld> {
+        self.prepared.world.lock().expect("world")
+    }
+
+    fn sync(&self) -> crate::sync::SyncRunStatus {
+        self.prepared
+            .service
+            .sync_now(Arc::clone(&self.prepared.session))
+            .expect("sync")
+    }
+
+    fn take_key(&self) -> Result<crate::sync::SyncTakeKeyResult, SyncFailure> {
+        self.prepared.service.sync_take_new_key(
+            Arc::clone(&self.prepared.session),
+            PASSWORD.as_bytes().to_vec(),
+        )
+    }
+
+    fn leave(&self) -> Result<bool, SyncFailure> {
+        self.prepared.service.leave(
+            Arc::clone(&self.prepared.session),
+            PASSWORD.as_bytes().to_vec(),
+        )
+    }
+
+    fn resolve(&self, keep: SyncConflictChoice) -> Result<(), SyncFailure> {
+        self.prepared
+            .service
+            .sync_resolve_conflict(Arc::clone(&self.prepared.session), keep)
+            .map(|_| ())
+    }
+
+    fn signed_posts(&self) -> Vec<String> {
+        self.server
+            .requests()
+            .iter()
+            .filter(|request| request.method == "POST")
+            .map(|request| request.endpoint().to_string())
+            .filter(|endpoint| SIGNED_PATHS.contains(&endpoint.as_str()))
+            .collect()
+    }
+
+    fn fetched(&self, path: &str) -> usize {
+        self.server
+            .requests()
+            .iter()
+            .filter(|request| request.method == "GET" && request.endpoint() == path)
+            .count()
+    }
+
+    fn local_files(&self) -> (SyncState, Vec<(String, Vec<u8>)>, bool) {
+        (
+            state_of(&self.prepared.service),
+            vault_folder(&self.prepared.directory),
+            journal_pending(&self.prepared.service),
+        )
+    }
+
+    fn vault_name(&self) -> String {
+        self.prepared.session.vault_name().expect("name")
+    }
+
+    fn connected(&self) -> (crate::sync::http::Call, DeviceIdentity) {
+        let inner = inner(&self.prepared.service);
+        let client = crate::sync::link::connect(inner).expect("client");
+        let identity = crate::sync::sealing::checked_identity(
+            inner,
+            &session_key(&self.prepared.session),
+            &state_of(&self.prepared.service),
+        )
+        .expect("identity")
+        .expect("identity present");
+        (client, identity)
+    }
+}
+
+const REMOVAL_INDEX: usize = 4;
+const BEFORE_THE_REMOVAL: usize = REMOVAL_INDEX - 1;
+
+fn signed_after_newest(
+    world: &KeyWorld,
+    signer: &DeviceIdentity,
+    known_entries: usize,
+    key: &[u8; 32],
+    name: &str,
+) -> (Header, String) {
+    let list = DeviceList::verify(&world.entries[..known_entries]).expect("list");
+    let mut payload = fixture_payload();
+    payload.vault_name = name.to_string();
+    let plan = plan_header(&signer.device_id, &list, Some(world.newest().0)).expect("plan");
+    let serialized = serialize_payload(&payload).expect("serialize");
+    let blob = encrypt_bytes(key, &serialized, &plan.aad()).expect("encrypt");
+    let nonce = URL_SAFE_NO_PAD.decode(&blob.nonce).expect("nonce");
+    let ciphertext = URL_SAFE_NO_PAD
+        .decode(&blob.ciphertext)
+        .expect("ciphertext");
+    (
+        build_header(signer, &plan, &nonce, &ciphertext),
+        blob.ciphertext,
+    )
+}
+
+fn serve_from_the_removed_device(world: &mut KeyWorld) {
+    let old_key = world.old_key;
+    let signed = signed_after_newest(
+        world,
+        &world.removed,
+        BEFORE_THE_REMOVAL,
+        &old_key,
+        "Fictional edit by the removed tablet",
+    );
+    world.later.push(signed);
+}
+
+fn serve_from_the_laptop_before_the_removal(world: &mut KeyWorld) {
+    let old_key = world.old_key;
+    let signed = signed_after_newest(
+        world,
+        &world.creator,
+        BEFORE_THE_REMOVAL,
+        &old_key,
+        "Fictional edit before the removal",
+    );
+    world.later.push(signed);
+}
+
+fn serve_from_the_laptop_under_the_new_key(world: &mut KeyWorld) {
+    let entries = world.entries.len();
+    let signed = signed_after_newest(
+        world,
+        &world.creator,
+        entries,
+        &NEW_KEY,
+        "Fictional edit under the new key",
+    );
+    world.later.push(signed);
+}
+
+#[test]
+fn a_survivor_on_the_old_key_sends_and_applies_nothing_when_the_server_says_it_took_the_new_key() {
+    let survivor = survivor();
+    survivor.world().reported_activated = Some(2);
+    rename(&survivor.prepared.session, "Fictional edit on the phone");
+    let before = survivor.local_files();
+
+    let upload = survivor.sync();
+    serve_from_the_removed_device(&mut survivor.world());
+    let download = survivor.sync();
+    let kept_mine = survivor.resolve(SyncConflictChoice::ThisDevice);
+    let kept_theirs = survivor.resolve(SyncConflictChoice::OtherDevice);
+
+    assert_eq!(upload.outcome, SyncOutcome::NeedsNewKey);
+    assert_eq!(download.outcome, SyncOutcome::NeedsNewKey);
+    assert_eq!(download.revision, 1);
+    assert!(kept_mine.is_err());
+    assert!(kept_theirs.is_err());
+    assert_eq!(survivor.signed_posts(), Vec::<String>::new());
+    assert!(survivor.local_files() == before);
+    assert_eq!(survivor.vault_name(), "Fictional edit on the phone");
+}
+
+#[test]
+fn a_false_vault_epoch_does_not_let_a_survivor_on_the_old_key_upload_or_leave() {
+    let survivor = survivor();
+    {
+        let mut world = survivor.world();
+        world.reported_activated = Some(1);
+        world.reported_vault_epoch = Some(1);
+    }
+    rename(&survivor.prepared.session, "Fictional edit on the phone");
+    let before = survivor.local_files();
+
+    let upload = survivor.sync();
+    let left = survivor.leave();
+
+    assert_eq!(upload.outcome, SyncOutcome::NeedsNewKey);
+    assert_eq!(left, Err(SyncFailure::ServerRefused));
+    assert_eq!(survivor.signed_posts(), Vec::<String>::new());
+    assert!(survivor.local_files() == before);
+}
+
+#[test]
+fn a_survivor_on_the_old_key_seals_no_new_key_when_it_leaves() {
+    let survivor = survivor();
+    survivor.world().reported_activated = Some(2);
+    let before = survivor.local_files();
+
+    assert_eq!(survivor.leave(), Err(SyncFailure::ServerRefused));
+    assert_eq!(survivor.signed_posts(), Vec::<String>::new());
+    assert!(survivor.local_files() == before);
+}
+
+#[test]
+fn a_checkpoint_is_signed_only_once_this_phone_holds_the_verified_epoch() {
+    let survivor = survivor();
+    let (client, identity) = survivor.connected();
+    let inner = inner(&survivor.prepared.service);
+    let mut stale = state_of(&survivor.prepared.service);
+
+    assert!(!crate::sync::transfer::post_checkpoint(
+        inner, &client, &identity, &mut stale
+    ));
+    assert_eq!(survivor.signed_posts(), Vec::<String>::new());
+
+    let mut current = stale.clone();
+    current.activated_epoch = 2;
+    assert!(crate::sync::transfer::post_checkpoint(
+        inner,
+        &client,
+        &identity,
+        &mut current
+    ));
+    assert_eq!(survivor.signed_posts(), vec!["/v1/sync/checkpoints"]);
+}
+
+#[test]
+fn a_survivor_on_the_old_key_leaves_no_evidence_checkpoint() {
+    let survivor = survivor();
+    survivor.world().reported_activated = Some(2);
+    let (client, identity) = survivor.connected();
+    let inner = inner(&survivor.prepared.service);
+
+    crate::sync::transfer::leave_evidence(inner, &client, &identity);
+    assert_eq!(survivor.signed_posts(), Vec::<String>::new());
+
+    survivor.take_key().expect("took key");
+    confirm_kit(&survivor.prepared.service, &survivor.prepared.session);
+    let (client, identity) = survivor.connected();
+    let posted = survivor.signed_posts().len();
+    crate::sync::transfer::leave_evidence(inner, &client, &identity);
+    assert_eq!(survivor.signed_posts().len(), posted + 1);
+}
+
+#[test]
+fn a_phone_that_holds_the_current_key_syncs_when_the_server_says_it_does_not() {
+    let survivor = survivor();
+    survivor.take_key().expect("took key");
+    survivor.world().reported_activated = Some(1);
+
+    let status = survivor.sync();
+
+    assert_eq!(status.outcome, SyncOutcome::UpToDate);
+    assert_eq!(status.vault_epoch, 2);
+}
+
+#[test]
+fn taking_the_new_key_decides_from_the_epoch_this_phone_stored() {
+    let survivor = survivor();
+    survivor.world().reported_activated = Some(2);
+
+    let taken = survivor.take_key().expect("took key");
+    assert_eq!(taken.vault_epoch, 2);
+    assert_eq!(session_key(&survivor.prepared.session), NEW_KEY);
+    assert_eq!(state_of(&survivor.prepared.service).activated_epoch, 2);
+    confirm_kit(&survivor.prepared.service, &survivor.prepared.session);
+    let packages = survivor.fetched("/v1/sync/key-package");
+    let posts = survivor.signed_posts();
+    survivor.world().reported_activated = Some(1);
+    let vault_before = vault_folder(&survivor.prepared.directory);
+
+    assert_eq!(survivor.take_key().err(), Some(SyncFailure::ServerRefused));
+    assert_eq!(survivor.fetched("/v1/sync/key-package"), packages);
+    assert_eq!(survivor.signed_posts(), posts);
+    assert!(vault_folder(&survivor.prepared.directory) == vault_before);
+    assert_eq!(session_key(&survivor.prepared.session), NEW_KEY);
+}
+
+#[test]
+fn a_key_change_cut_after_the_vault_was_rewritten_sends_nothing_until_it_finishes_from_the_journal()
+{
+    let run = cut_off_after_the_vault_was_rewritten();
+    let survivor = Survivor {
+        prepared: run.prepared,
+        server: run.server,
+    };
+    assert_eq!(state_of(&survivor.prepared.service).activated_epoch, 1);
+    rename(&survivor.prepared.session, "Fictional edit during the cut");
+    let posts = survivor.signed_posts();
+    let packages = survivor.fetched("/v1/sync/key-package");
+
+    let upload = survivor.sync();
+    let left = survivor.leave();
+    let kept_mine = survivor.resolve(SyncConflictChoice::ThisDevice);
+
+    assert_ne!(upload.outcome, SyncOutcome::Pushed);
+    assert!(left.is_err());
+    assert!(kept_mine.is_err());
+    assert_eq!(survivor.signed_posts(), posts);
+    assert_eq!(state_of(&survivor.prepared.service).activated_epoch, 1);
+
+    survivor.take_key().expect("finished from the journal");
+    assert_eq!(survivor.fetched("/v1/sync/key-package"), packages);
+    assert_eq!(state_of(&survivor.prepared.service).activated_epoch, 2);
+}
+
+#[test]
+fn a_header_the_removed_device_signs_before_its_removal_is_never_applied_by_a_survivor_on_the_new_key(
+) {
+    let survivor = survivor();
+    survivor.take_key().expect("took key");
+    confirm_kit(&survivor.prepared.service, &survivor.prepared.session);
+    let name = survivor.vault_name();
+    serve_from_the_removed_device(&mut survivor.world());
+    let before = survivor.local_files();
+    let posts = survivor.signed_posts();
+
+    let status = survivor.sync();
+
+    assert_eq!(status.outcome, SyncOutcome::WaitingForNewKey);
+    assert_eq!(
+        status.alarm.as_deref(),
+        Some(crate::sync::SYNC_WAITING_FOR_NEW_KEY_MESSAGE)
+    );
+    assert_eq!(
+        status.retry_after_secs,
+        Some(crate::sync::transfer::WAITING_FOR_NEW_KEY_RECHECK_SECS)
+    );
+    assert_eq!(status.revision, 1);
+    assert!(survivor.local_files() == before);
+    assert_eq!(survivor.vault_name(), name);
+    assert_eq!(survivor.signed_posts(), posts);
+}
+
+#[test]
+fn a_version_from_before_the_removal_waits_and_the_next_one_under_the_new_key_is_downloaded() {
+    let survivor = survivor();
+    survivor.take_key().expect("took key");
+    confirm_kit(&survivor.prepared.service, &survivor.prepared.session);
+    serve_from_the_laptop_before_the_removal(&mut survivor.world());
+
+    let waiting = survivor.sync();
+    assert_eq!(waiting.outcome, SyncOutcome::WaitingForNewKey);
+    assert_eq!(state_of(&survivor.prepared.service).head_revision(), 1);
+
+    serve_from_the_laptop_under_the_new_key(&mut survivor.world());
+    let pulled = survivor.sync();
+
+    assert_eq!(pulled.outcome, SyncOutcome::Pulled);
+    assert_eq!(pulled.revision, 3);
+    assert_eq!(survivor.vault_name(), "Fictional edit under the new key");
+}
+
+#[test]
+fn a_phone_with_no_head_takes_no_newest_header_under_an_older_key() {
+    let survivor = survivor();
+    survivor.take_key().expect("took key");
+    confirm_kit(&survivor.prepared.service, &survivor.prepared.session);
+    serve_from_the_laptop_before_the_removal(&mut survivor.world());
+    let mut state = state_of(&survivor.prepared.service);
+    state.head = None;
+    crate::sync::transfer::save_state(inner(&survivor.prepared.service), &state)
+        .unwrap_or_else(|_| panic!("state saved"));
+    let name = survivor.vault_name();
+    let posts = survivor.signed_posts();
+
+    let status = survivor.sync();
+
+    assert_eq!(status.outcome, SyncOutcome::WaitingForNewKey);
+    assert!(state_of(&survivor.prepared.service).head.is_none());
+    assert_eq!(survivor.vault_name(), name);
+    assert_eq!(survivor.signed_posts(), posts);
+}

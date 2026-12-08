@@ -39,6 +39,7 @@ enum class SyncProblemKind {
     KeysUnusable,
     HistoryNotKept,
     JoinOvertaken,
+    WaitingForNewKey,
 }
 
 enum class SyncKitKind {
@@ -666,6 +667,10 @@ class SyncViewModel(
             SyncOutcome.OTHER_KEY -> stage = SyncStage.Problem(SyncProblemKind.OtherKey)
             SyncOutcome.KEYS_UNUSABLE -> stage = SyncStage.Problem(SyncProblemKind.KeysUnusable)
             SyncOutcome.HISTORY_NOT_KEPT -> stage = SyncStage.Problem(SyncProblemKind.HistoryNotKept)
+            SyncOutcome.WAITING_FOR_NEW_KEY -> stage = SyncStage.Problem(
+                SyncProblemKind.WaitingForNewKey,
+                SyncCopy.retryIn(run.retryAfterSecs),
+            )
             else -> {
                 val loaded = overview ?: return
                 stage = SyncStage.Joined(

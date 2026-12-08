@@ -482,7 +482,7 @@ class SyncController(
                     if (status.outcome == SyncOutcome.PULLED) authority.invalidate()
                     onDone?.invoke(Result.success(summary))
                     finishRun()
-                    if (status.outcome == SyncOutcome.TRY_LATER) scheduleRetry(status.retryAfterSecs)
+                    if (status.outcome in RECHECKED_OUTCOMES) scheduleRetry(status.retryAfterSecs)
                 } else {
                     val failure = Result.failure<SyncRunSummary>(result.exceptionOrNull()!!)
                     if (failure.exceptionOrNull()?.toSyncErrorKind() == SyncErrorKind.IdentityLost) {
@@ -560,5 +560,6 @@ class SyncController(
         const val DEFAULT_RETRY_SECS = 5UL
         const val MIN_RETRY_SECS = 1UL
         const val MAX_RETRY_SECS = 300UL
+        val RECHECKED_OUTCOMES = setOf(SyncOutcome.TRY_LATER, SyncOutcome.WAITING_FOR_NEW_KEY)
     }
 }

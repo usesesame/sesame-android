@@ -1427,6 +1427,18 @@ fun SyncForkDark() {
 
 @Preview
 @Composable
+fun SyncWaitingForKeyLight() {
+    PreviewGallery(PreviewScreen.SyncWaitingForKey, dark = false, fontScale = 1f)
+}
+
+@Preview
+@Composable
+fun SyncWaitingForKeyDark() {
+    PreviewGallery(PreviewScreen.SyncWaitingForKey, dark = true, fontScale = 1f)
+}
+
+@Preview
+@Composable
 fun CreateVaultSyncLight() {
     PreviewGallery(PreviewScreen.CreateVaultSync, dark = false, fontScale = 1f)
 }

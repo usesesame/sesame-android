@@ -32,10 +32,11 @@ use crate::sync::protector::{require_key, KeyUse, ProtectionAdapter};
 use crate::sync::{
     Inner, SyncFailure, SyncOutcome, SyncRunStatus, SYNC_HISTORY_NOT_KEPT_MESSAGE,
     SYNC_KEYS_UNUSABLE_MESSAGE, SYNC_LINK_ENDED_MESSAGE, SYNC_OTHER_KEY_MESSAGE,
-    SYNC_OTHER_VAULT_MESSAGE, SYNC_TOO_LARGE_MESSAGE,
+    SYNC_OTHER_VAULT_MESSAGE, SYNC_TOO_LARGE_MESSAGE, SYNC_WAITING_FOR_NEW_KEY_MESSAGE,
 };
 
 const SEAL_OVERHEAD_BYTES: usize = 16;
+pub(crate) const WAITING_FOR_NEW_KEY_RECHECK_SECS: u64 = 300;
 
 #[cfg(test)]
 thread_local! {
@@ -62,6 +63,7 @@ pub(crate) enum RunError {
     Fork(String),
     HistoryNotKept,
     NotActivated(String),
+    WaitingForNewKey,
     IdentityLost,
     Locked,
     Storage(String),
@@ -88,6 +90,7 @@ impl RunError {
             Self::OtherVault => SYNC_OTHER_VAULT_MESSAGE.to_string(),
             Self::OtherKey => SYNC_OTHER_KEY_MESSAGE.to_string(),
             Self::HistoryNotKept => SYNC_HISTORY_NOT_KEPT_MESSAGE.to_string(),
+            Self::WaitingForNewKey => SYNC_WAITING_FOR_NEW_KEY_MESSAGE.to_string(),
             Self::Refused(message)
             | Self::Incompatible(message)
             | Self::Removed(message)
@@ -119,7 +122,7 @@ pub(crate) fn run_failure(error: RunError) -> SyncFailure {
         RunError::Removed(_) => SyncFailure::IdentityLost,
         RunError::Fork(_) => SyncFailure::Fork,
         RunError::HistoryNotKept => SyncFailure::HistoryNotKept,
-        RunError::NotActivated(_) => SyncFailure::ServerRefused,
+        RunError::NotActivated(_) | RunError::WaitingForNewKey => SyncFailure::ServerRefused,
         RunError::IdentityLost => SyncFailure::IdentityLost,
         RunError::Locked => SyncFailure::Locked,
         RunError::Storage(_) => SyncFailure::StorageFailed,
@@ -323,6 +326,7 @@ pub(crate) fn refresh(
         },
     )
     .map_err(proof_error)?;
+    require_newest_under_held_key(state, &update)?;
     let peer_confirmed_at = match peer_checkpoints {
         Some(checkpoints) if !checkpoints.is_empty() => {
             let (history, _history_missing) =
@@ -349,6 +353,20 @@ pub(crate) fn refresh(
     })
 }
 
+pub(crate) fn require_newest_under_held_key(
+    state: &sesame_sync::state::SyncState,
+    update: &VerifiedUpdate,
+) -> Result<(), RunError> {
+    let newest_is_older = update
+        .head
+        .as_ref()
+        .is_some_and(|newest| newest.vault_epoch < state.activated_epoch);
+    if update.head != state.head && newest_is_older {
+        return Err(RunError::WaitingForNewKey);
+    }
+    Ok(())
+}
+
 pub(crate) fn require_active(
     inner: &Inner,
     vault_key: &[u8; 32],
@@ -370,9 +388,7 @@ pub(crate) fn require_active(
             ))
         }
     }
-    if refreshed.server.activated_epoch != refreshed.server.vault_epoch
-        || state.activated_epoch < refreshed.update.list.epoch()
-    {
+    if state.activated_epoch != refreshed.update.list.epoch() {
         return Err(not_activated());
     }
     require_no_key_change(inner, vault_key, state.activated_epoch)
@@ -833,7 +849,7 @@ fn pull_remote(
     save_state(inner, state)
 }
 
-fn post_checkpoint(
+pub(crate) fn post_checkpoint(
     inner: &Inner,
     client: &Call,
     identity: &DeviceIdentity,
@@ -842,6 +858,9 @@ fn post_checkpoint(
     let Ok(list) = state.list() else {
         return false;
     };
+    if state.activated_epoch != list.epoch() {
+        return false;
+    }
     let head = state.head.as_ref();
     let now = unix_timestamp();
     let revision = head.map_or(0, |header| header.revision);
@@ -941,6 +960,16 @@ fn status_for_error(
         RunError::Fork(message) => (SyncOutcome::ForkAlarm, Some(message.clone())),
         RunError::HistoryNotKept => (SyncOutcome::HistoryNotKept, Some(error.message())),
         RunError::NotActivated(message) => (SyncOutcome::NeedsNewKey, Some(message.clone())),
+        RunError::WaitingForNewKey => {
+            return Ok(status_waiting(
+                inner,
+                state,
+                SyncOutcome::WaitingForNewKey,
+                Some(error.message()),
+                peer_confirmed_at,
+                Some(WAITING_FOR_NEW_KEY_RECHECK_SECS),
+            ))
+        }
         RunError::IdentityLost => (SyncOutcome::IdentityLost, Some(error.message())),
         RunError::OtherVault => (SyncOutcome::OtherVault, Some(error.message())),
         RunError::OtherKey => (SyncOutcome::OtherKey, Some(error.message())),
@@ -1215,7 +1244,7 @@ pub(crate) fn sync_now(
     }
 }
 
-fn leave_evidence(inner: &Inner, client: &Call, identity: &DeviceIdentity) {
+pub(crate) fn leave_evidence(inner: &Inner, client: &Call, identity: &DeviceIdentity) {
     let Ok(raw) = client.get(PATH_STATE, MAX_RESPONSE_BYTES as i64) else {
         return;
     };
@@ -1234,6 +1263,9 @@ fn leave_evidence(inner: &Inner, client: &Call, identity: &DeviceIdentity) {
     let Ok(list) = saved.list() else {
         return;
     };
+    if saved.activated_epoch != list.epoch() || server.vault_epoch != list.epoch() {
+        return;
+    }
     let now = unix_timestamp();
     let checkpoint = identity.sign_checkpoint(Checkpoint::observe(
         &list,

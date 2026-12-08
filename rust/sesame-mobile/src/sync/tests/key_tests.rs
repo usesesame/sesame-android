@@ -43,6 +43,11 @@ struct KeyWorld {
     ciphertext: String,
     activated: bool,
     activation_digests: Vec<String>,
+    creator: DeviceIdentity,
+    removed: DeviceIdentity,
+    later: Vec<(Header, String)>,
+    reported_activated: Option<u64>,
+    reported_vault_epoch: Option<u64>,
 }
 
 impl KeyWorld {
@@ -113,7 +118,20 @@ impl KeyWorld {
             ciphertext: blob.ciphertext.clone(),
             activated: false,
             activation_digests: Vec::new(),
+            creator,
+            removed,
+            later: Vec::new(),
+            reported_activated: None,
+            reported_vault_epoch: None,
         }))
+    }
+
+    fn newest(&self) -> (&Header, &String) {
+        self.later
+            .last()
+            .map_or((&self.header, &self.ciphertext), |(header, ciphertext)| {
+                (header, ciphertext)
+            })
     }
 
     fn state(&self) -> FakeReply {
@@ -121,19 +139,21 @@ impl KeyWorld {
             200,
             json!({
                 "vaultId": self.vault_id,
-                "vaultEpoch": self.package.vault_epoch,
-                "currentRevision": 1,
+                "vaultEpoch": self.reported_vault_epoch.unwrap_or(self.package.vault_epoch),
+                "currentRevision": self.newest().0.revision,
                 "deviceState": "approved",
-                "activatedEpoch": if self.activated { self.package.vault_epoch } else { 1 },
+                "activatedEpoch": self.reported_activated.unwrap_or(
+                    if self.activated { self.package.vault_epoch } else { 1 }
+                ),
                 "deviceId": self.phone.device_id,
             }),
         )
     }
 
-    fn served(&self) -> serde_json::Value {
-        let mut value = serde_json::to_value(&self.header).expect("header");
-        value["digest"] = json!(self.header.digest());
-        value["receipt"] = json!(self.keys.receipt(&self.header, ACCEPTED_UNIX));
+    fn served(&self, header: &Header) -> serde_json::Value {
+        let mut value = serde_json::to_value(header).expect("header");
+        value["digest"] = json!(header.digest());
+        value["receipt"] = json!(self.keys.receipt(header, ACCEPTED_UNIX));
         value["acceptedAt"] = json!(ACCEPTED_AT);
         value
     }
@@ -165,21 +185,24 @@ impl KeyWorld {
             }
             ("GET", "/v1/sync/headers") => {
                 let after = query_number(request.endpoint(), "after");
-                let headers = if self.header.revision > after {
-                    vec![self.served()]
-                } else {
-                    Vec::new()
-                };
+                let headers: Vec<serde_json::Value> = std::iter::once(&self.header)
+                    .chain(self.later.iter().map(|(header, _)| header))
+                    .filter(|header| header.revision > after)
+                    .map(|header| self.served(header))
+                    .collect();
                 FakeReply::json(200, json!({ "headers": headers }))
             }
-            ("GET", "/v1/sync/snapshot") => FakeReply::json(
-                200,
-                json!({
-                    "header": self.header,
-                    "acceptedAt": ACCEPTED_AT,
-                    "ciphertext": self.ciphertext,
-                }),
-            ),
+            ("GET", "/v1/sync/snapshot") => {
+                let (header, ciphertext) = self.newest();
+                FakeReply::json(
+                    200,
+                    json!({
+                        "header": header,
+                        "acceptedAt": ACCEPTED_AT,
+                        "ciphertext": ciphertext,
+                    }),
+                )
+            }
             ("GET", "/v1/sync/key-package") => {
                 FakeReply::json(200, json!({"package": self.package}))
             }
@@ -2288,3 +2311,6 @@ fn a_key_change_whose_vault_write_fails_leaves_the_device_keys_on_the_old_key() 
     assert!(keys_open_with(&run.prepared.service, &old_key));
     assert!(!keys_open_with(&run.prepared.service, &NEW_KEY));
 }
+
+#[path = "epoch_tests.rs"]
+mod epoch_tests;
