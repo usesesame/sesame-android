@@ -433,6 +433,35 @@ fn head_is_under_an_older_key(
             .is_some_and(|head| head.vault_epoch < state.activated_epoch)
 }
 
+pub(crate) fn new_kit_unconfirmed(inner: &Inner) -> bool {
+    sesame_sync::rekey_journal::is_pending(&crate::sync::files::journal_path(&inner.dir))
+}
+
+fn take_the_winner(
+    inner: &Inner,
+    client: &Call,
+    session: &VaultSession,
+    state: &mut sesame_sync::state::SyncState,
+    expected_epoch: u64,
+) -> Result<TransferRun, RunError> {
+    let refreshed = refresh(client, state)?;
+    let remote = fetch_remote(client, &refreshed)?;
+    let (_bytes, payload) = decrypt_remote(session, &remote)?;
+    pull_remote(
+        inner,
+        session,
+        state,
+        &refreshed,
+        Pull {
+            remote: &remote,
+            payload,
+            replaces_changes: true,
+        },
+        expected_epoch,
+    )?;
+    Ok(TransferRun::Pulled)
+}
+
 pub(crate) fn require_active(
     inner: &Inner,
     vault_key: &[u8; 32],
@@ -1103,7 +1132,11 @@ fn run_transfer(
     let local = local_changes(inner, session, state)?;
     #[cfg(test)]
     run_after_local_decision();
-    let choice = if publish_over || local.changed || head_is_under_an_older_key(state, &refreshed) {
+    let wants_upload =
+        publish_over || local.changed || head_is_under_an_older_key(state, &refreshed);
+    let choice = if wants_upload && new_kit_unconfirmed(inner) {
+        sesame_sync::flow::TransferChoice::AlreadyCurrent
+    } else if wants_upload {
         sesame_sync::flow::TransferChoice::Upload
     } else if refreshed.server.current_revision > state.head_revision() {
         sesame_sync::flow::TransferChoice::Download {
@@ -1128,18 +1161,21 @@ fn run_transfer(
                     expected_digest: None,
                 },
             ) {
-                Err(RunError::Refused(message)) if message == conflict => {
-                    return Err(RunError::WaitingForNewKey)
+                Err(RunError::Refused(message)) if message == conflict && !local.changed => {
+                    take_the_winner(inner, client, session, state, local.epoch)?
                 }
-                published => published?,
-            };
-            TransferRun::Pushed
+                published => {
+                    published?;
+                    TransferRun::Pushed
+                }
+            }
         }
         sesame_sync::flow::TransferChoice::Upload => {
             match decide_upload(state.head_revision(), refreshed.server.current_revision) {
                 UploadDecision::Offer { .. } => {
                     let previous = state.head.clone();
-                    upload(
+                    let conflict = crate::sync::http::CallProblem::Conflict.message();
+                    match upload(
                         inner,
                         client,
                         identity,
@@ -1150,8 +1186,17 @@ fn run_transfer(
                             previous: previous.as_ref(),
                             expected_digest: None,
                         },
-                    )?;
-                    TransferRun::Pushed
+                    ) {
+                        Err(RunError::Refused(message))
+                            if message == conflict && !local.changed =>
+                        {
+                            take_the_winner(inner, client, session, state, local.epoch)?
+                        }
+                        published => {
+                            published?;
+                            TransferRun::Pushed
+                        }
+                    }
                 }
                 UploadDecision::Conflict { .. } => {
                     let remote = fetch_remote(client, &refreshed)?;

@@ -50,6 +50,7 @@ struct KeyWorld {
     reported_vault_epoch: Option<u64>,
     hide_entries_from_once: Option<u64>,
     conflict_next_upload: bool,
+    winner_next_upload: Option<(Header, String)>,
 }
 
 impl KeyWorld {
@@ -127,6 +128,7 @@ impl KeyWorld {
             reported_vault_epoch: None,
             hide_entries_from_once: None,
             conflict_next_upload: false,
+            winner_next_upload: None,
         }))
     }
 
@@ -174,6 +176,10 @@ impl KeyWorld {
         let body: serde_json::Value = serde_json::from_slice(&request.body).expect("upload body");
         let header: Header = serde_json::from_value(body["header"].clone()).expect("header");
         let ciphertext = body["ciphertext"].as_str().expect("ciphertext").to_string();
+        if let Some(winner) = self.winner_next_upload.take() {
+            self.later.push(winner);
+            return FakeReply::json(409, json!({"error":{"code":"sync_conflict"}}));
+        }
         if std::mem::take(&mut self.conflict_next_upload)
             || header.previous_digest != self.newest().0.digest()
         {
@@ -196,6 +202,15 @@ impl KeyWorld {
             ("POST", "/v1/desktop/link") => super::fake::link_response("Android phone"),
             ("GET", "/v1/sync/checkpoints") => FakeReply::json(200, json!({"checkpoints": []})),
             ("POST", "/v1/sync/checkpoints") => FakeReply::empty(204),
+            ("POST", "/v1/sync/devices/remove") => {
+                let body: serde_json::Value =
+                    serde_json::from_slice(&request.body).expect("remove");
+                let entry: DeviceListEntry =
+                    serde_json::from_value(body["entry"].clone()).expect("entry");
+                assert_eq!(entry.kind, sesame_sync::devicelist::ENTRY_REMOVE);
+                assert_eq!(entry.subject_device_id, self.phone.device_id);
+                FakeReply::empty(204)
+            }
             ("GET", "/v1/sync/state") => self.state(),
             ("GET", "/v1/sync/device-list") => {
                 let after = query_number(request.endpoint(), "after");
@@ -745,14 +760,15 @@ fn a_retry_after_a_failed_activation_takes_the_key_without_an_upload() {
     );
     assert_eq!(session_key(&run.prepared.session), NEW_KEY);
     assert!(journal_pending(&run.prepared.service));
+    assert_eq!(uploads(&run.server), 0);
     confirm_kit(&run.prepared.service, &run.prepared.session);
     let status = run
         .prepared
         .service
         .sync_now(Arc::clone(&run.prepared.session))
         .expect("sync");
-    assert_eq!(status.outcome, SyncOutcome::UpToDate);
-    assert_eq!(uploads(&run.server), 0);
+    assert_eq!(status.outcome, SyncOutcome::Pushed);
+    assert_eq!(uploads(&run.server), 1);
 }
 
 #[test]
@@ -843,14 +859,15 @@ fn a_key_change_cut_off_after_the_vault_was_rewritten_returns_the_same_kit_on_re
     );
     assert_eq!(state_of(&run.prepared.service).activated_epoch, 2);
     assert!(journal_pending(&run.prepared.service));
+    assert_eq!(uploads(&run.server), 0);
     confirm_kit(&run.prepared.service, &run.prepared.session);
     let status = run
         .prepared
         .service
         .sync_now(Arc::clone(&run.prepared.session))
         .expect("sync");
-    assert_eq!(status.outcome, SyncOutcome::UpToDate);
-    assert_eq!(uploads(&run.server), 0);
+    assert_eq!(status.outcome, SyncOutcome::Pushed);
+    assert_eq!(uploads(&run.server), 1);
 }
 
 fn cut_off_after_the_vault_was_rewritten() -> Interrupted {
@@ -1194,6 +1211,7 @@ fn a_resealed_copy_is_uploaded_under_the_new_key_after_a_restart() {
     let service = restarted(&run.service, &run.server, &run.protector, &run.world);
     let session = reopen(&run.directory, &service);
     rename(&session, "Fictional edit after restoring");
+    confirm_kit(&service, &session);
     let before = run.server.requests().len();
 
     let _ = service.sync_now(Arc::clone(&session));
@@ -1272,6 +1290,7 @@ fn a_conflict_copy_restored_after_the_key_change_is_uploaded_under_the_new_key()
     service
         .sync_take_new_key(Arc::clone(&session), PASSWORD.as_bytes().to_vec())
         .expect("key taken");
+    confirm_kit(&service, &session);
     let listed = service
         .sync_list_conflict_backups(Arc::clone(&session))
         .expect("backups");

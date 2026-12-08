@@ -13,7 +13,7 @@ use crate::session::VaultSession;
 use crate::sync::files::{remove_identity, remove_state};
 use crate::sync::http::CallProblem;
 use crate::sync::link::connect;
-use crate::sync::transfer::refresh;
+use crate::sync::transfer::refresh_history;
 use crate::sync::{files, Inner, SyncFailure};
 
 fn failure(inner: &Inner, problem: CallProblem) -> SyncFailure {
@@ -123,7 +123,7 @@ pub(crate) fn depart(
         return Err(SyncFailure::InvalidInput);
     }
     let client = connect(inner)?;
-    let refreshed = match refresh(&client, &state) {
+    let refreshed = match refresh_history(&client, &state) {
         Ok(refreshed) => refreshed,
         Err(crate::sync::transfer::RunError::Removed(_)) => {
             let _ = forget_local(inner);

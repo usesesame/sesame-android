@@ -25,7 +25,8 @@ use crate::sync::link::connect;
 use crate::sync::protector::{require_key, KeyUse, ProtectionAdapter};
 use crate::sync::sealing::session_key;
 use crate::sync::transfer::{
-    digest_after_commit, load_state, refresh, run_failure, save_state, session_failure, Refreshed,
+    digest_after_commit, load_state, refresh_history, run_failure, save_state, session_failure,
+    Refreshed,
 };
 use crate::sync::{Inner, SyncFailure, SyncTakeKeyResult};
 
@@ -432,7 +433,7 @@ pub(crate) fn take_new_key(
         None => return Err(SyncFailure::IdentityLost),
     };
     let client = connect(inner)?;
-    let refreshed = refresh(&client, &state).map_err(run_failure)?;
+    let refreshed = refresh_history(&client, &state).map_err(run_failure)?;
     if refreshed.server.device_state != "approved" {
         return Err(SyncFailure::IdentityLost);
     }

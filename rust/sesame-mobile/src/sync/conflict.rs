@@ -197,6 +197,11 @@ pub(crate) fn resolve_conflict(
     let client = connect(inner)?;
     let refreshed = refresh(&client, &state).map_err(run_failure)?;
     require_active(inner, &vault_key, &refreshed, &state).map_err(run_failure)?;
+    if matches!(keep, SyncConflictChoice::ThisDevice)
+        && crate::sync::transfer::new_kit_unconfirmed(inner)
+    {
+        return Err(SyncFailure::KeyChangeUnfinished);
+    }
     let joined = JoinedVault::load(inner, &state);
     require_joined_vault(session, &joined).map_err(run_failure)?;
     let remote = fetch_remote(&client, &refreshed).map_err(run_failure)?;

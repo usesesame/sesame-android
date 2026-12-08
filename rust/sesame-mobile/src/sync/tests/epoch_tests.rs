@@ -279,6 +279,7 @@ fn a_survivor_on_the_old_key_leaves_no_evidence_checkpoint() {
 fn a_phone_that_holds_the_current_key_syncs_when_the_server_says_it_does_not() {
     let survivor = survivor();
     survivor.take_key().expect("took key");
+    confirm_kit(&survivor.prepared.service, &survivor.prepared.session);
     survivor.world().reported_activated = Some(1);
     let requests = survivor.server.requests().len();
 
@@ -637,4 +638,140 @@ fn a_replayed_upload_this_phone_signed_under_the_old_key_is_written_over_without
         .expect("published head");
     assert_eq!(head.previous_digest, replayed.digest());
     assert_eq!(head.vault_epoch, 2);
+}
+
+fn a_winner_under_the_new_key(world: &KeyWorld) -> (Header, String) {
+    let entries = world.entries.len();
+    signed_after_newest(
+        world,
+        &world.creator,
+        entries,
+        &NEW_KEY,
+        "Fictional edit that won the race",
+    )
+}
+
+#[test]
+fn a_phone_that_loses_the_race_to_publish_over_downloads_the_winner() {
+    let survivor = survivor();
+    survivor.take_key().expect("took key");
+    confirm_kit(&survivor.prepared.service, &survivor.prepared.session);
+    serve_from_the_removed_device(&mut survivor.world());
+    let winner = {
+        let mut world = survivor.world();
+        let winner = a_winner_under_the_new_key(&world);
+        world.winner_next_upload = Some(winner.clone());
+        winner.0
+    };
+
+    let status = survivor.sync();
+
+    assert_eq!(status.outcome, SyncOutcome::Pulled);
+    assert_eq!(survivor.vault_name(), "Fictional edit that won the race");
+    assert_eq!(
+        state_of(&survivor.prepared.service).head.expect("head"),
+        winner
+    );
+}
+
+#[test]
+fn a_phone_that_loses_the_race_to_publish_again_downloads_the_winner() {
+    let survivor = survivor();
+    survivor.take_key().expect("took key");
+    confirm_kit(&survivor.prepared.service, &survivor.prepared.session);
+    let winner = {
+        let mut world = survivor.world();
+        let winner = a_winner_under_the_new_key(&world);
+        world.winner_next_upload = Some(winner.clone());
+        winner.0
+    };
+
+    let status = survivor.sync();
+
+    assert_eq!(status.outcome, SyncOutcome::Pulled);
+    assert_eq!(survivor.vault_name(), "Fictional edit that won the race");
+    assert_eq!(
+        state_of(&survivor.prepared.service).head.expect("head"),
+        winner
+    );
+}
+
+#[test]
+fn a_phone_uploads_nothing_under_the_new_key_until_the_new_kit_is_confirmed() {
+    let survivor = survivor();
+    survivor.take_key().expect("took key");
+    let posts = survivor.signed_posts();
+
+    let waiting = survivor.sync();
+    let sent_while_waiting = survivor.signed_posts();
+    confirm_kit(&survivor.prepared.service, &survivor.prepared.session);
+    let published = survivor.sync();
+
+    assert_eq!(waiting.outcome, SyncOutcome::UpToDate);
+    assert_eq!(
+        sent_while_waiting
+            .iter()
+            .filter(|path| path.as_str() == "/v1/sync/snapshots")
+            .count(),
+        posts
+            .iter()
+            .filter(|path| path.as_str() == "/v1/sync/snapshots")
+            .count()
+    );
+    assert_eq!(published.outcome, SyncOutcome::Pushed);
+    assert_eq!(
+        state_of(&survivor.prepared.service)
+            .head
+            .expect("head")
+            .vault_epoch,
+        2
+    );
+}
+
+#[test]
+fn a_phone_waiting_on_a_member_header_under_the_old_key_can_still_leave() {
+    let survivor = survivor();
+    survivor.take_key().expect("took key");
+    confirm_kit(&survivor.prepared.service, &survivor.prepared.session);
+    serve_from_the_laptop_before_the_removal(&mut survivor.world());
+    assert_eq!(survivor.sync().outcome, SyncOutcome::WaitingForNewKey);
+
+    let left = survivor.leave();
+
+    assert!(left.is_ok(), "{left:?}");
+    assert!(survivor
+        .signed_posts()
+        .contains(&"/v1/sync/devices/remove".to_string()));
+}
+
+#[test]
+fn keeping_this_phone_in_a_conflict_waits_until_the_new_kit_is_confirmed() {
+    let survivor = survivor();
+    survivor.take_key().expect("took key");
+    let posts = survivor.signed_posts();
+
+    let resolved = survivor.resolve(SyncConflictChoice::ThisDevice);
+
+    assert_eq!(resolved, Err(SyncFailure::KeyChangeUnfinished));
+    assert_eq!(survivor.signed_posts(), posts);
+}
+
+#[test]
+fn an_edit_on_the_phone_that_loses_a_race_is_kept_and_shown_as_a_conflict() {
+    let survivor = survivor();
+    survivor.take_key().expect("took key");
+    confirm_kit(&survivor.prepared.service, &survivor.prepared.session);
+    rename(&survivor.prepared.session, "Fictional edit on the phone");
+    {
+        let mut world = survivor.world();
+        let winner = a_winner_under_the_new_key(&world);
+        world.winner_next_upload = Some(winner);
+    }
+
+    let lost = survivor.sync();
+    let next = survivor.sync();
+
+    assert_ne!(lost.outcome, SyncOutcome::Pulled);
+    assert_eq!(next.outcome, SyncOutcome::Conflict);
+    assert_eq!(survivor.vault_name(), "Fictional edit on the phone");
 }
