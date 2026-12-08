@@ -281,6 +281,7 @@ fn a_phone_that_holds_the_current_key_syncs_when_the_server_says_it_does_not() {
     survivor.take_key().expect("took key");
     confirm_kit(&survivor.prepared.service, &survivor.prepared.session);
     survivor.world().reported_activated = Some(1);
+    survivor.world().reported_vault_epoch = Some(1);
     let requests = survivor.server.requests().len();
 
     let status = survivor.sync();
@@ -769,9 +770,21 @@ fn an_edit_on_the_phone_that_loses_a_race_is_kept_and_shown_as_a_conflict() {
     }
 
     let lost = survivor.sync();
-    let next = survivor.sync();
 
-    assert_ne!(lost.outcome, SyncOutcome::Pulled);
-    assert_eq!(next.outcome, SyncOutcome::Conflict);
+    assert_eq!(lost.outcome, SyncOutcome::Conflict);
     assert_eq!(survivor.vault_name(), "Fictional edit on the phone");
+}
+
+#[test]
+fn a_refused_republish_with_nothing_newer_waits_for_the_next_run() {
+    let survivor = survivor();
+    survivor.take_key().expect("took key");
+    confirm_kit(&survivor.prepared.service, &survivor.prepared.session);
+    survivor.world().conflict_next_upload = true;
+
+    let refused = survivor.sync();
+    let published = survivor.sync();
+
+    assert_eq!(refused.outcome, SyncOutcome::UpToDate);
+    assert_eq!(published.outcome, SyncOutcome::Pushed);
 }

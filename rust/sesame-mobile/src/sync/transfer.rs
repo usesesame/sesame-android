@@ -445,6 +445,9 @@ fn take_the_winner(
     expected_epoch: u64,
 ) -> Result<TransferRun, RunError> {
     let refreshed = refresh(client, state)?;
+    if refreshed.server.current_revision <= state.head_revision() {
+        return Ok(TransferRun::UpToDate);
+    }
     let remote = fetch_remote(client, &refreshed)?;
     let (_bytes, payload) = decrypt_remote(session, &remote)?;
     pull_remote(
@@ -460,6 +463,35 @@ fn take_the_winner(
         expected_epoch,
     )?;
     Ok(TransferRun::Pulled)
+}
+
+fn settle_conflict(
+    inner: &Inner,
+    client: &Call,
+    session: &VaultSession,
+    state: &mut sesame_sync::state::SyncState,
+    refreshed: &Refreshed,
+    expected_epoch: u64,
+) -> Result<TransferRun, RunError> {
+    let remote = fetch_remote(client, refreshed)?;
+    let (_bytes, payload) = decrypt_remote(session, &remote)?;
+    if has_same_changes_as_local(session, &payload, expected_epoch)? {
+        pull_remote(
+            inner,
+            session,
+            state,
+            refreshed,
+            Pull {
+                remote: &remote,
+                payload,
+                replaces_changes: false,
+            },
+            expected_epoch,
+        )?;
+        return Ok(TransferRun::Pulled);
+    }
+    conflict(inner, state, refreshed)?;
+    Ok(TransferRun::Conflict)
 }
 
 pub(crate) fn require_active(
@@ -1164,6 +1196,10 @@ fn run_transfer(
                 Err(RunError::Refused(message)) if message == conflict && !local.changed => {
                     take_the_winner(inner, client, session, state, local.epoch)?
                 }
+                Err(RunError::Refused(message)) if message == conflict => {
+                    let refreshed = refresh(client, state)?;
+                    settle_conflict(inner, client, session, state, &refreshed, local.epoch)?
+                }
                 published => {
                     published?;
                     TransferRun::Pushed
@@ -1192,6 +1228,10 @@ fn run_transfer(
                         {
                             take_the_winner(inner, client, session, state, local.epoch)?
                         }
+                        Err(RunError::Refused(message)) if message == conflict => {
+                            let refreshed = refresh(client, state)?;
+                            settle_conflict(inner, client, session, state, &refreshed, local.epoch)?
+                        }
                         published => {
                             published?;
                             TransferRun::Pushed
@@ -1199,26 +1239,7 @@ fn run_transfer(
                     }
                 }
                 UploadDecision::Conflict { .. } => {
-                    let remote = fetch_remote(client, &refreshed)?;
-                    let (_bytes, payload) = decrypt_remote(session, &remote)?;
-                    if has_same_changes_as_local(session, &payload, local.epoch)? {
-                        pull_remote(
-                            inner,
-                            session,
-                            state,
-                            &refreshed,
-                            Pull {
-                                remote: &remote,
-                                payload,
-                                replaces_changes: false,
-                            },
-                            local.epoch,
-                        )?;
-                        TransferRun::Pulled
-                    } else {
-                        conflict(inner, state, &refreshed)?;
-                        TransferRun::Conflict
-                    }
+                    settle_conflict(inner, client, session, state, &refreshed, local.epoch)?
                 }
             }
         }
