@@ -219,6 +219,7 @@ pub(crate) struct Refreshed {
     pub(crate) server: StateView,
     pub(crate) update: VerifiedUpdate,
     pub(crate) peer_confirmed_at: Option<u64>,
+    pub(crate) signers_after_head: Vec<String>,
 }
 
 fn parse<T: serde::de::DeserializeOwned>(bytes: &[u8]) -> Result<T, RunError> {
@@ -335,6 +336,21 @@ pub(crate) fn refresh_history(
         },
     )
     .map_err(proof_error)?;
+    let mut in_view = headers
+        .iter()
+        .map(|served| &served.header)
+        .filter(|header| header.revision <= server.current_revision);
+    let signers_after_head: Vec<String> = match &state.head {
+        Some(head) => in_view
+            .filter(|header| header.revision > head.revision)
+            .map(|header| header.device_id.clone())
+            .collect(),
+        None => in_view
+            .next_back()
+            .map(|header| header.device_id.clone())
+            .into_iter()
+            .collect(),
+    };
     let peer_confirmed_at = match peer_checkpoints {
         Some(checkpoints) if !checkpoints.is_empty() => {
             let (history, _history_missing) =
@@ -358,6 +374,7 @@ pub(crate) fn refresh_history(
         server,
         update,
         peer_confirmed_at,
+        signers_after_head,
     })
 }
 
@@ -366,21 +383,21 @@ fn newest_is_under_an_older_key(
     update: &VerifiedUpdate,
 ) -> bool {
     update.head != state.head
-        && update.head.as_ref().is_some_and(|newest| {
-            newest.vault_epoch < state.activated_epoch && newest.device_id != state.device_id
-        })
+        && update
+            .head
+            .as_ref()
+            .is_some_and(|newest| newest.vault_epoch < state.activated_epoch)
 }
 
-fn newest_is_from_a_device_that_left(
+fn only_devices_that_left_signed_after_the_head(
     state: &sesame_sync::state::SyncState,
-    update: &VerifiedUpdate,
+    refreshed: &Refreshed,
 ) -> bool {
-    newest_is_under_an_older_key(state, update)
-        && update.head.as_ref().is_some_and(|newest| {
-            update
-                .list
-                .member_at(&newest.device_id, update.list.head())
-                .is_none()
+    let list = &refreshed.update.list;
+    newest_is_under_an_older_key(state, &refreshed.update)
+        && !refreshed.signers_after_head.is_empty()
+        && refreshed.signers_after_head.iter().all(|signer| {
+            *signer == state.device_id || list.member_at(signer, list.head()).is_none()
         })
 }
 
@@ -394,15 +411,26 @@ pub(crate) fn require_newest_under_held_key(
     Ok(())
 }
 
-fn publishes_over_a_device_that_left(
+fn publishes_over_devices_that_left(
     state: &sesame_sync::state::SyncState,
-    update: &VerifiedUpdate,
+    refreshed: &Refreshed,
 ) -> Result<bool, RunError> {
-    if state.head.is_some() && newest_is_from_a_device_that_left(state, update) {
+    if state.head.is_some() && only_devices_that_left_signed_after_the_head(state, refreshed) {
         return Ok(true);
     }
-    require_newest_under_held_key(state, update)?;
+    require_newest_under_held_key(state, &refreshed.update)?;
     Ok(false)
+}
+
+fn head_is_under_an_older_key(
+    state: &sesame_sync::state::SyncState,
+    refreshed: &Refreshed,
+) -> bool {
+    refreshed.server.current_revision == state.head_revision()
+        && state
+            .head
+            .as_ref()
+            .is_some_and(|head| head.vault_epoch < state.activated_epoch)
 }
 
 pub(crate) fn require_active(
@@ -782,6 +810,9 @@ pub(crate) fn upload(
     refreshed: &Refreshed,
     base: UploadBase<'_>,
 ) -> Result<u64, RunError> {
+    if state.activated_epoch != refreshed.update.list.epoch() {
+        return Err(not_activated());
+    }
     let joined = JoinedVault::load(inner, state);
     let (header, ciphertext, digest, _entries) =
         build_upload(session, identity, &joined, &refreshed.update.list, &base)?;
@@ -1062,8 +1093,9 @@ fn run_transfer(
             }
         }
         refreshed = refresh_history(client, state)?;
+        require_active(inner, vault_key, &refreshed, state)?;
     }
-    let publish_over = publishes_over_a_device_that_left(state, &refreshed.update)?;
+    let publish_over = publishes_over_devices_that_left(state, &refreshed)?;
     if state.entries != refreshed.update.entries {
         state.entries = refreshed.update.entries.clone();
         save_state(inner, state)?;
@@ -1071,7 +1103,7 @@ fn run_transfer(
     let local = local_changes(inner, session, state)?;
     #[cfg(test)]
     run_after_local_decision();
-    let choice = if publish_over || local.changed {
+    let choice = if publish_over || local.changed || head_is_under_an_older_key(state, &refreshed) {
         sesame_sync::flow::TransferChoice::Upload
     } else if refreshed.server.current_revision > state.head_revision() {
         sesame_sync::flow::TransferChoice::Download {
@@ -1083,7 +1115,8 @@ fn run_transfer(
     let run = match choice {
         sesame_sync::flow::TransferChoice::Upload if publish_over => {
             let previous = refreshed.update.head.clone();
-            upload(
+            let conflict = crate::sync::http::CallProblem::Conflict.message();
+            match upload(
                 inner,
                 client,
                 identity,
@@ -1094,7 +1127,12 @@ fn run_transfer(
                     previous: previous.as_ref(),
                     expected_digest: None,
                 },
-            )?;
+            ) {
+                Err(RunError::Refused(message)) if message == conflict => {
+                    return Err(RunError::WaitingForNewKey)
+                }
+                published => published?,
+            };
             TransferRun::Pushed
         }
         sesame_sync::flow::TransferChoice::Upload => {

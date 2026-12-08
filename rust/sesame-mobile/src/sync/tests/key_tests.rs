@@ -48,6 +48,8 @@ struct KeyWorld {
     later: Vec<(Header, String)>,
     reported_activated: Option<u64>,
     reported_vault_epoch: Option<u64>,
+    hide_entries_from_once: Option<u64>,
+    conflict_next_upload: bool,
 }
 
 impl KeyWorld {
@@ -123,6 +125,8 @@ impl KeyWorld {
             later: Vec::new(),
             reported_activated: None,
             reported_vault_epoch: None,
+            hide_entries_from_once: None,
+            conflict_next_upload: false,
         }))
     }
 
@@ -170,7 +174,9 @@ impl KeyWorld {
         let body: serde_json::Value = serde_json::from_slice(&request.body).expect("upload body");
         let header: Header = serde_json::from_value(body["header"].clone()).expect("header");
         let ciphertext = body["ciphertext"].as_str().expect("ciphertext").to_string();
-        if header.previous_digest != self.newest().0.digest() {
+        if std::mem::take(&mut self.conflict_next_upload)
+            || header.previous_digest != self.newest().0.digest()
+        {
             return FakeReply::json(409, json!({"error":{"code":"sync_conflict"}}));
         }
         let accepted = json!({
@@ -193,10 +199,11 @@ impl KeyWorld {
             ("GET", "/v1/sync/state") => self.state(),
             ("GET", "/v1/sync/device-list") => {
                 let after = query_number(request.endpoint(), "after");
+                let hidden = self.hide_entries_from_once.take().unwrap_or(u64::MAX);
                 let entries: Vec<&DeviceListEntry> = self
                     .entries
                     .iter()
-                    .filter(|entry| entry.index > after)
+                    .filter(|entry| entry.index > after && entry.index < hidden)
                     .collect();
                 FakeReply::json(200, json!({"entries": entries}))
             }

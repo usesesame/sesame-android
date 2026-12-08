@@ -280,11 +280,16 @@ fn a_phone_that_holds_the_current_key_syncs_when_the_server_says_it_does_not() {
     let survivor = survivor();
     survivor.take_key().expect("took key");
     survivor.world().reported_activated = Some(1);
+    let requests = survivor.server.requests().len();
 
     let status = survivor.sync();
 
-    assert_eq!(status.outcome, SyncOutcome::UpToDate);
+    assert_eq!(status.outcome, SyncOutcome::Pushed);
     assert_eq!(status.vault_epoch, 2);
+    assert_eq!(
+        snapshots_sealed_with(&survivor.server, requests, &NEW_KEY),
+        vec![true]
+    );
 }
 
 #[test]
@@ -442,7 +447,7 @@ fn a_phone_with_no_head_takes_no_newest_header_under_an_older_key() {
 }
 
 #[test]
-fn this_phones_own_upload_under_the_old_key_still_lands_after_it_took_the_new_key() {
+fn this_phones_own_upload_under_the_old_key_lands_and_is_published_again_under_the_new_key() {
     let survivor = survivor();
     survivor.take_key().expect("took key");
     confirm_kit(&survivor.prepared.service, &survivor.prepared.session);
@@ -469,8 +474,12 @@ fn this_phones_own_upload_under_the_old_key_still_lands_after_it_took_the_new_ke
 
     let status = survivor.sync();
 
-    assert_eq!(status.outcome, SyncOutcome::UpToDate);
-    assert_eq!(state_of(&survivor.prepared.service).head, Some(own));
+    assert_eq!(status.outcome, SyncOutcome::Pushed);
+    let head = state_of(&survivor.prepared.service)
+        .head
+        .expect("republished head");
+    assert_eq!(head.previous_digest, own.digest());
+    assert_eq!(head.vault_epoch, 2);
 }
 
 #[test]
@@ -490,4 +499,142 @@ fn a_phone_with_no_head_waits_instead_of_publishing_over_a_header_the_removed_de
     assert_eq!(status.outcome, SyncOutcome::WaitingForNewKey);
     assert!(state_of(&survivor.prepared.service).head.is_none());
     assert_eq!(survivor.signed_posts(), posts);
+}
+
+#[test]
+fn a_version_a_member_wrote_before_the_removal_keeps_the_phone_waiting_over_a_removed_device_header(
+) {
+    let survivor = survivor();
+    survivor.take_key().expect("took key");
+    confirm_kit(&survivor.prepared.service, &survivor.prepared.session);
+    let name = survivor.vault_name();
+    serve_from_the_laptop_before_the_removal(&mut survivor.world());
+    serve_from_the_removed_device(&mut survivor.world());
+    let posts = survivor.signed_posts();
+
+    let status = survivor.sync();
+
+    assert_eq!(status.outcome, SyncOutcome::WaitingForNewKey);
+    assert_eq!(survivor.vault_name(), name);
+    assert_eq!(survivor.signed_posts(), posts);
+}
+
+#[test]
+fn a_removal_shown_only_after_a_pending_upload_settles_still_stops_a_phone_on_the_old_key() {
+    let survivor = survivor();
+    let name = survivor.vault_name();
+    serve_from_the_removed_device(&mut survivor.world());
+    let pending = {
+        let world = survivor.world();
+        signed_after_newest(
+            &world,
+            &world.phone,
+            BEFORE_THE_REMOVAL,
+            &world.old_key,
+            "Fictional upload whose answer was lost",
+        )
+        .0
+    };
+    let mut state = state_of(&survivor.prepared.service);
+    state.entries.truncate(BEFORE_THE_REMOVAL);
+    {
+        let world = survivor.world();
+        let adapter =
+            ProtectionAdapter::new(Arc::clone(&inner(&survivor.prepared.service).protector));
+        sesame_sync::identity::pin_list(
+            &files::identity_path(&inner(&survivor.prepared.service).dir),
+            &adapter,
+            &world.old_key,
+            &DeviceList::verify(&state.entries).expect("list before the removal"),
+        )
+        .expect("pinned");
+    }
+    state.pending_upload = Some(sesame_sync::state::PendingUpload {
+        header: pending,
+        payload_digest: state.payload_digest.clone(),
+    });
+    crate::sync::transfer::save_state(inner(&survivor.prepared.service), &state)
+        .unwrap_or_else(|_| panic!("state saved"));
+    survivor.world().hide_entries_from_once = Some(REMOVAL_INDEX as u64);
+    let posts = survivor.signed_posts();
+
+    let status = survivor.sync();
+
+    assert_eq!(status.outcome, SyncOutcome::NeedsNewKey);
+    assert_eq!(survivor.vault_name(), name);
+    assert_eq!(survivor.signed_posts(), posts);
+}
+
+#[test]
+fn an_upload_from_a_phone_on_the_old_key_is_refused_before_it_is_sealed() {
+    let survivor = survivor();
+    let (client, identity) = survivor.connected();
+    let mut state = state_of(&survivor.prepared.service);
+    let refreshed = crate::sync::transfer::refresh_history(&client, &state)
+        .unwrap_or_else(|_| panic!("refreshed"));
+    let posts = survivor.signed_posts();
+    let previous = state.head.clone();
+
+    let refused = crate::sync::transfer::upload(
+        inner(&survivor.prepared.service),
+        &client,
+        &identity,
+        &survivor.prepared.session,
+        &mut state,
+        &refreshed,
+        crate::sync::transfer::UploadBase {
+            previous: previous.as_ref(),
+            expected_digest: None,
+        },
+    );
+
+    assert!(matches!(
+        refused,
+        Err(crate::sync::transfer::RunError::NotActivated(_))
+    ));
+    assert_eq!(survivor.signed_posts(), posts);
+}
+
+#[test]
+fn a_phone_that_loses_the_race_to_publish_over_waits_instead_of_showing_a_refusal() {
+    let survivor = survivor();
+    survivor.take_key().expect("took key");
+    confirm_kit(&survivor.prepared.service, &survivor.prepared.session);
+    serve_from_the_removed_device(&mut survivor.world());
+    survivor.world().conflict_next_upload = true;
+
+    let status = survivor.sync();
+
+    assert_eq!(status.outcome, SyncOutcome::WaitingForNewKey);
+}
+
+#[test]
+fn a_replayed_upload_this_phone_signed_under_the_old_key_is_written_over_without_being_opened() {
+    let survivor = survivor();
+    survivor.take_key().expect("took key");
+    confirm_kit(&survivor.prepared.service, &survivor.prepared.session);
+    let name = survivor.vault_name();
+    let replayed = {
+        let mut world = survivor.world();
+        let old_key = world.old_key;
+        let signed = signed_after_newest(
+            &world,
+            &world.phone,
+            BEFORE_THE_REMOVAL,
+            &old_key,
+            "Fictional upload the service replays",
+        );
+        world.later.push(signed.clone());
+        signed.0
+    };
+
+    let status = survivor.sync();
+
+    assert_eq!(status.outcome, SyncOutcome::Pushed);
+    assert_eq!(survivor.vault_name(), name);
+    let head = state_of(&survivor.prepared.service)
+        .head
+        .expect("published head");
+    assert_eq!(head.previous_digest, replayed.digest());
+    assert_eq!(head.vault_epoch, 2);
 }
