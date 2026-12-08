@@ -245,6 +245,17 @@ fn peer_history_outcome(
     }
 }
 
+pub(crate) fn headers_through_head(
+    served: impl IntoIterator<Item = Header>,
+    head: Option<&Header>,
+) -> Vec<Header> {
+    let head_revision = head.map_or(0, |head| head.revision);
+    served
+        .into_iter()
+        .filter(|header| header.revision <= head_revision)
+        .collect()
+}
+
 fn history_for_peers(
     client: &Call,
     update: &VerifiedUpdate,
@@ -262,7 +273,10 @@ fn history_for_peers(
         return Ok(peer_history_outcome(None, update.head.as_ref()));
     };
     let served: Headers = parse(&bytes)?;
-    let plain: Vec<Header> = served.headers.into_iter().map(|item| item.header).collect();
+    let plain = headers_through_head(
+        served.headers.into_iter().map(|item| item.header),
+        update.head.as_ref(),
+    );
     verify_header_chain(&update.list, None, &plain).map_err(proof_error)?;
     Ok(peer_history_outcome(Some(plain), update.head.as_ref()))
 }
