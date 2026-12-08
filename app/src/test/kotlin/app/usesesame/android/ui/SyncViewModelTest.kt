@@ -488,6 +488,7 @@ class SyncViewModelTest {
             SyncOutcome.OTHER_KEY to SyncProblemKind.OtherKey,
             SyncOutcome.KEYS_UNUSABLE to SyncProblemKind.KeysUnusable,
             SyncOutcome.HISTORY_NOT_KEPT to SyncProblemKind.HistoryNotKept,
+            SyncOutcome.WAITING_FOR_NEW_KEY to SyncProblemKind.WaitingForNewKey,
         )
         expected.forEach { (outcome, kind) ->
             setUp()
@@ -498,6 +499,19 @@ class SyncViewModelTest {
             assertEquals(outcome.name, kind, (model.stage as SyncStage.Problem).kind)
             model.release()
         }
+    }
+
+    @Test
+    fun waitingForTheNewKeySaysWhenSesameChecksAgain() {
+        openedJoined()
+        gateway.runStatus = status(SyncOutcome.WAITING_FOR_NEW_KEY, retryAfterSecs = 300UL)
+        model.syncNow()
+        settle()
+        val stage = model.stage as SyncStage.Problem
+        assertEquals(SyncProblemKind.WaitingForNewKey, stage.kind)
+        assertEquals("Sesame will check again in 5 minutes.", stage.detail)
+        assertEquals(SyncCopy.WAITING_FOR_NEW_KEY_TITLE, SyncCopy.problemTitle(stage.kind))
+        assertEquals(SyncCopy.TRY_AGAIN, SyncCopy.problemAction(stage.kind))
     }
 
     @Test

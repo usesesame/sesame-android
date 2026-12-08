@@ -32,10 +32,11 @@ use crate::sync::protector::{require_key, KeyUse, ProtectionAdapter};
 use crate::sync::{
     Inner, SyncFailure, SyncOutcome, SyncRunStatus, SYNC_HISTORY_NOT_KEPT_MESSAGE,
     SYNC_KEYS_UNUSABLE_MESSAGE, SYNC_LINK_ENDED_MESSAGE, SYNC_OTHER_KEY_MESSAGE,
-    SYNC_OTHER_VAULT_MESSAGE, SYNC_TOO_LARGE_MESSAGE,
+    SYNC_OTHER_VAULT_MESSAGE, SYNC_TOO_LARGE_MESSAGE, SYNC_WAITING_FOR_NEW_KEY_MESSAGE,
 };
 
 const SEAL_OVERHEAD_BYTES: usize = 16;
+pub(crate) const WAITING_FOR_NEW_KEY_RECHECK_SECS: u64 = 300;
 
 #[cfg(test)]
 thread_local! {
@@ -62,6 +63,7 @@ pub(crate) enum RunError {
     Fork(String),
     HistoryNotKept,
     NotActivated(String),
+    WaitingForNewKey,
     IdentityLost,
     Locked,
     Storage(String),
@@ -88,6 +90,7 @@ impl RunError {
             Self::OtherVault => SYNC_OTHER_VAULT_MESSAGE.to_string(),
             Self::OtherKey => SYNC_OTHER_KEY_MESSAGE.to_string(),
             Self::HistoryNotKept => SYNC_HISTORY_NOT_KEPT_MESSAGE.to_string(),
+            Self::WaitingForNewKey => SYNC_WAITING_FOR_NEW_KEY_MESSAGE.to_string(),
             Self::Refused(message)
             | Self::Incompatible(message)
             | Self::Removed(message)
@@ -119,7 +122,7 @@ pub(crate) fn run_failure(error: RunError) -> SyncFailure {
         RunError::Removed(_) => SyncFailure::IdentityLost,
         RunError::Fork(_) => SyncFailure::Fork,
         RunError::HistoryNotKept => SyncFailure::HistoryNotKept,
-        RunError::NotActivated(_) => SyncFailure::ServerRefused,
+        RunError::NotActivated(_) | RunError::WaitingForNewKey => SyncFailure::ServerRefused,
         RunError::IdentityLost => SyncFailure::IdentityLost,
         RunError::Locked => SyncFailure::Locked,
         RunError::Storage(_) => SyncFailure::StorageFailed,
@@ -216,6 +219,7 @@ pub(crate) struct Refreshed {
     pub(crate) server: StateView,
     pub(crate) update: VerifiedUpdate,
     pub(crate) peer_confirmed_at: Option<u64>,
+    pub(crate) signers_after_head: Vec<String>,
 }
 
 fn parse<T: serde::de::DeserializeOwned>(bytes: &[u8]) -> Result<T, RunError> {
@@ -241,6 +245,17 @@ fn peer_history_outcome(
     }
 }
 
+pub(crate) fn headers_through_head(
+    served: impl IntoIterator<Item = Header>,
+    head: Option<&Header>,
+) -> Vec<Header> {
+    let head_revision = head.map_or(0, |head| head.revision);
+    served
+        .into_iter()
+        .filter(|header| header.revision <= head_revision)
+        .collect()
+}
+
 fn history_for_peers(
     client: &Call,
     update: &VerifiedUpdate,
@@ -258,12 +273,24 @@ fn history_for_peers(
         return Ok(peer_history_outcome(None, update.head.as_ref()));
     };
     let served: Headers = parse(&bytes)?;
-    let plain: Vec<Header> = served.headers.into_iter().map(|item| item.header).collect();
+    let plain = headers_through_head(
+        served.headers.into_iter().map(|item| item.header),
+        update.head.as_ref(),
+    );
     verify_header_chain(&update.list, None, &plain).map_err(proof_error)?;
     Ok(peer_history_outcome(Some(plain), update.head.as_ref()))
 }
 
 pub(crate) fn refresh(
+    client: &Call,
+    state: &sesame_sync::state::SyncState,
+) -> Result<Refreshed, RunError> {
+    let refreshed = refresh_history(client, state)?;
+    require_newest_under_held_key(state, &refreshed.update)?;
+    Ok(refreshed)
+}
+
+pub(crate) fn refresh_history(
     client: &Call,
     state: &sesame_sync::state::SyncState,
 ) -> Result<Refreshed, RunError> {
@@ -323,6 +350,21 @@ pub(crate) fn refresh(
         },
     )
     .map_err(proof_error)?;
+    let mut in_view = headers
+        .iter()
+        .map(|served| &served.header)
+        .filter(|header| header.revision <= server.current_revision);
+    let signers_after_head: Vec<String> = match &state.head {
+        Some(head) => in_view
+            .filter(|header| header.revision > head.revision)
+            .map(|header| header.device_id.clone())
+            .collect(),
+        None => in_view
+            .next_back()
+            .map(|header| header.device_id.clone())
+            .into_iter()
+            .collect(),
+    };
     let peer_confirmed_at = match peer_checkpoints {
         Some(checkpoints) if !checkpoints.is_empty() => {
             let (history, _history_missing) =
@@ -346,7 +388,124 @@ pub(crate) fn refresh(
         server,
         update,
         peer_confirmed_at,
+        signers_after_head,
     })
+}
+
+fn newest_is_under_an_older_key(
+    state: &sesame_sync::state::SyncState,
+    update: &VerifiedUpdate,
+) -> bool {
+    update.head != state.head
+        && update
+            .head
+            .as_ref()
+            .is_some_and(|newest| newest.vault_epoch < state.activated_epoch)
+}
+
+fn only_devices_that_left_signed_after_the_head(
+    state: &sesame_sync::state::SyncState,
+    refreshed: &Refreshed,
+) -> bool {
+    let list = &refreshed.update.list;
+    newest_is_under_an_older_key(state, &refreshed.update)
+        && !refreshed.signers_after_head.is_empty()
+        && refreshed.signers_after_head.iter().all(|signer| {
+            *signer == state.device_id || list.member_at(signer, list.head()).is_none()
+        })
+}
+
+pub(crate) fn require_newest_under_held_key(
+    state: &sesame_sync::state::SyncState,
+    update: &VerifiedUpdate,
+) -> Result<(), RunError> {
+    if newest_is_under_an_older_key(state, update) {
+        return Err(RunError::WaitingForNewKey);
+    }
+    Ok(())
+}
+
+fn publishes_over_devices_that_left(
+    state: &sesame_sync::state::SyncState,
+    refreshed: &Refreshed,
+) -> Result<bool, RunError> {
+    if state.head.is_some() && only_devices_that_left_signed_after_the_head(state, refreshed) {
+        return Ok(true);
+    }
+    require_newest_under_held_key(state, &refreshed.update)?;
+    Ok(false)
+}
+
+fn head_is_under_an_older_key(
+    state: &sesame_sync::state::SyncState,
+    refreshed: &Refreshed,
+) -> bool {
+    refreshed.server.current_revision == state.head_revision()
+        && state
+            .head
+            .as_ref()
+            .is_some_and(|head| head.vault_epoch < state.activated_epoch)
+}
+
+pub(crate) fn new_kit_unconfirmed(inner: &Inner) -> bool {
+    sesame_sync::rekey_journal::is_pending(&crate::sync::files::journal_path(&inner.dir))
+}
+
+fn take_the_winner(
+    inner: &Inner,
+    client: &Call,
+    session: &VaultSession,
+    state: &mut sesame_sync::state::SyncState,
+    expected_epoch: u64,
+) -> Result<TransferRun, RunError> {
+    let refreshed = refresh(client, state)?;
+    if refreshed.server.current_revision <= state.head_revision() {
+        return Ok(TransferRun::UpToDate);
+    }
+    let remote = fetch_remote(client, &refreshed)?;
+    let (_bytes, payload) = decrypt_remote(session, &remote)?;
+    pull_remote(
+        inner,
+        session,
+        state,
+        &refreshed,
+        Pull {
+            remote: &remote,
+            payload,
+            replaces_changes: true,
+        },
+        expected_epoch,
+    )?;
+    Ok(TransferRun::Pulled)
+}
+
+fn settle_conflict(
+    inner: &Inner,
+    client: &Call,
+    session: &VaultSession,
+    state: &mut sesame_sync::state::SyncState,
+    refreshed: &Refreshed,
+    expected_epoch: u64,
+) -> Result<TransferRun, RunError> {
+    let remote = fetch_remote(client, refreshed)?;
+    let (_bytes, payload) = decrypt_remote(session, &remote)?;
+    if has_same_changes_as_local(session, &payload, expected_epoch)? {
+        pull_remote(
+            inner,
+            session,
+            state,
+            refreshed,
+            Pull {
+                remote: &remote,
+                payload,
+                replaces_changes: false,
+            },
+            expected_epoch,
+        )?;
+        return Ok(TransferRun::Pulled);
+    }
+    conflict(inner, state, refreshed)?;
+    Ok(TransferRun::Conflict)
 }
 
 pub(crate) fn require_active(
@@ -370,9 +529,7 @@ pub(crate) fn require_active(
             ))
         }
     }
-    if refreshed.server.activated_epoch != refreshed.server.vault_epoch
-        || state.activated_epoch < refreshed.update.list.epoch()
-    {
+    if state.activated_epoch != refreshed.update.list.epoch() {
         return Err(not_activated());
     }
     require_no_key_change(inner, vault_key, state.activated_epoch)
@@ -728,6 +885,9 @@ pub(crate) fn upload(
     refreshed: &Refreshed,
     base: UploadBase<'_>,
 ) -> Result<u64, RunError> {
+    if state.activated_epoch != refreshed.update.list.epoch() {
+        return Err(not_activated());
+    }
     let joined = JoinedVault::load(inner, state);
     let (header, ciphertext, digest, _entries) =
         build_upload(session, identity, &joined, &refreshed.update.list, &base)?;
@@ -833,7 +993,7 @@ fn pull_remote(
     save_state(inner, state)
 }
 
-fn post_checkpoint(
+pub(crate) fn post_checkpoint(
     inner: &Inner,
     client: &Call,
     identity: &DeviceIdentity,
@@ -842,6 +1002,9 @@ fn post_checkpoint(
     let Ok(list) = state.list() else {
         return false;
     };
+    if state.activated_epoch != list.epoch() {
+        return false;
+    }
     let head = state.head.as_ref();
     let now = unix_timestamp();
     let revision = head.map_or(0, |header| header.revision);
@@ -941,6 +1104,16 @@ fn status_for_error(
         RunError::Fork(message) => (SyncOutcome::ForkAlarm, Some(message.clone())),
         RunError::HistoryNotKept => (SyncOutcome::HistoryNotKept, Some(error.message())),
         RunError::NotActivated(message) => (SyncOutcome::NeedsNewKey, Some(message.clone())),
+        RunError::WaitingForNewKey => {
+            return Ok(status_waiting(
+                inner,
+                state,
+                SyncOutcome::WaitingForNewKey,
+                Some(error.message()),
+                peer_confirmed_at,
+                Some(WAITING_FOR_NEW_KEY_RECHECK_SECS),
+            ))
+        }
         RunError::IdentityLost => (SyncOutcome::IdentityLost, Some(error.message())),
         RunError::OtherVault => (SyncOutcome::OtherVault, Some(error.message())),
         RunError::OtherKey => (SyncOutcome::OtherKey, Some(error.message())),
@@ -970,7 +1143,7 @@ fn run_transfer(
 ) -> Result<(TransferRun, Option<u64>), RunError> {
     require_no_key_change(inner, vault_key, state.activated_epoch)?;
     require_joined_vault(session, &JoinedVault::load(inner, state))?;
-    let mut refreshed = refresh(client, state)?;
+    let mut refreshed = refresh_history(client, state)?;
     require_active(inner, vault_key, &refreshed, state)?;
     if let Some(pending) = state.pending_upload.clone() {
         let head_digest = refreshed.update.head.as_ref().map(Header::digest);
@@ -994,8 +1167,10 @@ fn run_transfer(
                 save_state(inner, state)?;
             }
         }
-        refreshed = refresh(client, state)?;
+        refreshed = refresh_history(client, state)?;
+        require_active(inner, vault_key, &refreshed, state)?;
     }
+    let publish_over = publishes_over_devices_that_left(state, &refreshed)?;
     if state.entries != refreshed.update.entries {
         state.entries = refreshed.update.entries.clone();
         save_state(inner, state)?;
@@ -1003,7 +1178,11 @@ fn run_transfer(
     let local = local_changes(inner, session, state)?;
     #[cfg(test)]
     run_after_local_decision();
-    let choice = if local.changed {
+    let wants_upload =
+        publish_over || local.changed || head_is_under_an_older_key(state, &refreshed);
+    let choice = if wants_upload && new_kit_unconfirmed(inner) {
+        sesame_sync::flow::TransferChoice::AlreadyCurrent
+    } else if wants_upload {
         sesame_sync::flow::TransferChoice::Upload
     } else if refreshed.server.current_revision > state.head_revision() {
         sesame_sync::flow::TransferChoice::Download {
@@ -1013,11 +1192,40 @@ fn run_transfer(
         sesame_sync::flow::TransferChoice::AlreadyCurrent
     };
     let run = match choice {
+        sesame_sync::flow::TransferChoice::Upload if publish_over => {
+            let previous = refreshed.update.head.clone();
+            let conflict = crate::sync::http::CallProblem::Conflict.message();
+            match upload(
+                inner,
+                client,
+                identity,
+                session,
+                state,
+                &refreshed,
+                UploadBase {
+                    previous: previous.as_ref(),
+                    expected_digest: None,
+                },
+            ) {
+                Err(RunError::Refused(message)) if message == conflict && !local.changed => {
+                    take_the_winner(inner, client, session, state, local.epoch)?
+                }
+                Err(RunError::Refused(message)) if message == conflict => {
+                    let refreshed = refresh(client, state)?;
+                    settle_conflict(inner, client, session, state, &refreshed, local.epoch)?
+                }
+                published => {
+                    published?;
+                    TransferRun::Pushed
+                }
+            }
+        }
         sesame_sync::flow::TransferChoice::Upload => {
             match decide_upload(state.head_revision(), refreshed.server.current_revision) {
                 UploadDecision::Offer { .. } => {
                     let previous = state.head.clone();
-                    upload(
+                    let conflict = crate::sync::http::CallProblem::Conflict.message();
+                    match upload(
                         inner,
                         client,
                         identity,
@@ -1028,30 +1236,24 @@ fn run_transfer(
                             previous: previous.as_ref(),
                             expected_digest: None,
                         },
-                    )?;
-                    TransferRun::Pushed
+                    ) {
+                        Err(RunError::Refused(message))
+                            if message == conflict && !local.changed =>
+                        {
+                            take_the_winner(inner, client, session, state, local.epoch)?
+                        }
+                        Err(RunError::Refused(message)) if message == conflict => {
+                            let refreshed = refresh(client, state)?;
+                            settle_conflict(inner, client, session, state, &refreshed, local.epoch)?
+                        }
+                        published => {
+                            published?;
+                            TransferRun::Pushed
+                        }
+                    }
                 }
                 UploadDecision::Conflict { .. } => {
-                    let remote = fetch_remote(client, &refreshed)?;
-                    let (_bytes, payload) = decrypt_remote(session, &remote)?;
-                    if has_same_changes_as_local(session, &payload, local.epoch)? {
-                        pull_remote(
-                            inner,
-                            session,
-                            state,
-                            &refreshed,
-                            Pull {
-                                remote: &remote,
-                                payload,
-                                replaces_changes: false,
-                            },
-                            local.epoch,
-                        )?;
-                        TransferRun::Pulled
-                    } else {
-                        conflict(inner, state, &refreshed)?;
-                        TransferRun::Conflict
-                    }
+                    settle_conflict(inner, client, session, state, &refreshed, local.epoch)?
                 }
             }
         }
@@ -1215,7 +1417,7 @@ pub(crate) fn sync_now(
     }
 }
 
-fn leave_evidence(inner: &Inner, client: &Call, identity: &DeviceIdentity) {
+pub(crate) fn leave_evidence(inner: &Inner, client: &Call, identity: &DeviceIdentity) {
     let Ok(raw) = client.get(PATH_STATE, MAX_RESPONSE_BYTES as i64) else {
         return;
     };
@@ -1234,6 +1436,9 @@ fn leave_evidence(inner: &Inner, client: &Call, identity: &DeviceIdentity) {
     let Ok(list) = saved.list() else {
         return;
     };
+    if saved.activated_epoch != list.epoch() || server.vault_epoch != list.epoch() {
+        return;
+    }
     let now = unix_timestamp();
     let checkpoint = identity.sign_checkpoint(Checkpoint::observe(
         &list,

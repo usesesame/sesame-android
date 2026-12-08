@@ -3219,3 +3219,26 @@ fn a_failed_keep_this_device_is_asked_again_and_a_retry_of_the_choice_still_uplo
         .expect("retry of keep this device");
     assert_eq!(retried.revision, 3);
 }
+
+#[test]
+fn peer_history_stops_at_the_verified_head_so_a_later_honest_version_is_not_a_fork() {
+    let at = |revision: u64| Header {
+        version: 3,
+        vault_id: "fictional-vault".into(),
+        device_id: "fictional-device".into(),
+        revision,
+        vault_epoch: 1,
+        device_list_index: 1,
+        device_list_digest: String::new(),
+        previous_digest: String::new(),
+        ciphertext_digest: String::new(),
+        ciphertext_length: 0,
+        nonce: String::new(),
+        signature: String::new(),
+    };
+
+    let kept = crate::sync::transfer::headers_through_head([at(1), at(2), at(3)], Some(&at(2)));
+
+    assert_eq!(kept, vec![at(1), at(2)]);
+    assert!(crate::sync::transfer::headers_through_head([at(1)], None).is_empty());
+}

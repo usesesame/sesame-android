@@ -1524,3 +1524,67 @@ fn a_join_journal_left_after_a_finished_join_is_forgotten_at_the_next_unlock() {
 
     assert!(!journal_pending(&run));
 }
+
+fn raise_the_epoch_in_the_list_only(world: &mut JoinWorld) {
+    let third = DeviceIdentity::generate().expect("third");
+    let add = add_entry(
+        &world.approver,
+        &world.list,
+        &NewDevice {
+            device_id: &third.device_id,
+            signing_key: &URL_SAFE_NO_PAD.encode(third.signing_public_key()),
+            package_key: &URL_SAFE_NO_PAD.encode(third.package_public_key()),
+        },
+        &seal_label(
+            &world.vault_key,
+            VAULT_ID,
+            &third.device_id,
+            "Fictional tablet",
+        )
+        .expect("label"),
+        1,
+    )
+    .expect("add");
+    world.list.extend(&add).expect("extend");
+    world.entries.push(add);
+    let removal = sesame_sync::engine::remove_entry(&world.approver, &world.list, &third.device_id)
+        .expect("removal");
+    world.list.extend(&removal).expect("extend");
+    world.entries.push(removal);
+    assert_eq!(world.list.epoch(), 2);
+    assert_eq!(world.vault_epoch, 1);
+}
+
+#[test]
+fn a_join_whose_key_is_older_than_the_verified_list_adopts_nothing_while_the_server_says_otherwise()
+{
+    let run = join_run();
+    {
+        let world = Arc::clone(&run.world);
+        hook("package opened", move || {
+            raise_the_epoch_in_the_list_only(&mut world.lock().expect("world"));
+        });
+    }
+    let before = phone_key(&run.session);
+
+    assert_eq!(join(&run).err(), Some(SyncFailure::JoinOvertaken));
+    assert_eq!(phone_key(&run.session), before);
+    assert!(!journal_pending(&run));
+    assert!(run.world.lock().expect("world").activations.is_empty());
+    assert_eq!(join_state(&run).activated_epoch, 0);
+}
+
+#[test]
+fn a_retried_join_whose_key_is_older_than_the_verified_list_adopts_nothing() {
+    let run = join_run();
+    run.world.lock().expect("world").activation_mode = ActivationMode::Refuse;
+    assert!(join(&run).is_err(), "setup: the activation is refused");
+    assert!(journal_pending(&run));
+    let before = phone_key(&run.session);
+    raise_the_epoch_in_the_list_only(&mut run.world.lock().expect("world"));
+
+    assert_eq!(join(&run).err(), Some(SyncFailure::JoinOvertaken));
+    assert_eq!(phone_key(&run.session), before);
+    assert_eq!(run.world.lock().expect("world").activations.len(), 0);
+    assert_eq!(join_state(&run).activated_epoch, 0);
+}

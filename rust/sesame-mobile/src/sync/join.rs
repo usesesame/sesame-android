@@ -522,6 +522,9 @@ fn fetch_synced_vault(
         },
     )
     .map_err(|_| SyncFailure::Fork)?;
+    if update.list.epoch() > joined_epoch {
+        return Err(SyncFailure::JoinOvertaken);
+    }
     let head = update.head.clone().ok_or(SyncFailure::ServerRefused)?;
     let snapshot: sesame_sync::wire::ServedSnapshot = parse(
         &client

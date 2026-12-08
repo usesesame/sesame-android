@@ -43,6 +43,14 @@ struct KeyWorld {
     ciphertext: String,
     activated: bool,
     activation_digests: Vec<String>,
+    creator: DeviceIdentity,
+    removed: DeviceIdentity,
+    later: Vec<(Header, String)>,
+    reported_activated: Option<u64>,
+    reported_vault_epoch: Option<u64>,
+    hide_entries_from_once: Option<u64>,
+    conflict_next_upload: bool,
+    winner_next_upload: Option<(Header, String)>,
 }
 
 impl KeyWorld {
@@ -113,7 +121,23 @@ impl KeyWorld {
             ciphertext: blob.ciphertext.clone(),
             activated: false,
             activation_digests: Vec::new(),
+            creator,
+            removed,
+            later: Vec::new(),
+            reported_activated: None,
+            reported_vault_epoch: None,
+            hide_entries_from_once: None,
+            conflict_next_upload: false,
+            winner_next_upload: None,
         }))
+    }
+
+    fn newest(&self) -> (&Header, &String) {
+        self.later
+            .last()
+            .map_or((&self.header, &self.ciphertext), |(header, ciphertext)| {
+                (header, ciphertext)
+            })
     }
 
     fn state(&self) -> FakeReply {
@@ -121,19 +145,21 @@ impl KeyWorld {
             200,
             json!({
                 "vaultId": self.vault_id,
-                "vaultEpoch": self.package.vault_epoch,
-                "currentRevision": 1,
+                "vaultEpoch": self.reported_vault_epoch.unwrap_or(self.package.vault_epoch),
+                "currentRevision": self.newest().0.revision,
                 "deviceState": "approved",
-                "activatedEpoch": if self.activated { self.package.vault_epoch } else { 1 },
+                "activatedEpoch": self.reported_activated.unwrap_or(
+                    if self.activated { self.package.vault_epoch } else { 1 }
+                ),
                 "deviceId": self.phone.device_id,
             }),
         )
     }
 
-    fn served(&self) -> serde_json::Value {
-        let mut value = serde_json::to_value(&self.header).expect("header");
-        value["digest"] = json!(self.header.digest());
-        value["receipt"] = json!(self.keys.receipt(&self.header, ACCEPTED_UNIX));
+    fn served(&self, header: &Header) -> serde_json::Value {
+        let mut value = serde_json::to_value(header).expect("header");
+        value["digest"] = json!(header.digest());
+        value["receipt"] = json!(self.keys.receipt(header, ACCEPTED_UNIX));
         value["acceptedAt"] = json!(ACCEPTED_AT);
         value
     }
@@ -146,6 +172,29 @@ impl KeyWorld {
         FakeReply::empty(204)
     }
 
+    fn accept_upload(&mut self, request: &super::fake::Recorded) -> FakeReply {
+        let body: serde_json::Value = serde_json::from_slice(&request.body).expect("upload body");
+        let header: Header = serde_json::from_value(body["header"].clone()).expect("header");
+        let ciphertext = body["ciphertext"].as_str().expect("ciphertext").to_string();
+        if let Some(winner) = self.winner_next_upload.take() {
+            self.later.push(winner);
+            return FakeReply::json(409, json!({"error":{"code":"sync_conflict"}}));
+        }
+        if std::mem::take(&mut self.conflict_next_upload)
+            || header.previous_digest != self.newest().0.digest()
+        {
+            return FakeReply::json(409, json!({"error":{"code":"sync_conflict"}}));
+        }
+        let accepted = json!({
+            "revision": header.revision,
+            "digest": header.digest(),
+            "receipt": self.keys.receipt(&header, ACCEPTED_UNIX),
+            "acceptedAt": ACCEPTED_AT,
+        });
+        self.later.push((header, ciphertext));
+        FakeReply::json(201, accepted)
+    }
+
     fn handle(&mut self, request: &super::fake::Recorded) -> FakeReply {
         let endpoint = request.endpoint().split('?').next().unwrap_or_default();
         match (request.method.as_str(), endpoint) {
@@ -153,37 +202,51 @@ impl KeyWorld {
             ("POST", "/v1/desktop/link") => super::fake::link_response("Android phone"),
             ("GET", "/v1/sync/checkpoints") => FakeReply::json(200, json!({"checkpoints": []})),
             ("POST", "/v1/sync/checkpoints") => FakeReply::empty(204),
+            ("POST", "/v1/sync/devices/remove") => {
+                let body: serde_json::Value =
+                    serde_json::from_slice(&request.body).expect("remove");
+                let entry: DeviceListEntry =
+                    serde_json::from_value(body["entry"].clone()).expect("entry");
+                assert_eq!(entry.kind, sesame_sync::devicelist::ENTRY_REMOVE);
+                assert_eq!(entry.subject_device_id, self.phone.device_id);
+                FakeReply::empty(204)
+            }
             ("GET", "/v1/sync/state") => self.state(),
             ("GET", "/v1/sync/device-list") => {
                 let after = query_number(request.endpoint(), "after");
+                let hidden = self.hide_entries_from_once.take().unwrap_or(u64::MAX);
                 let entries: Vec<&DeviceListEntry> = self
                     .entries
                     .iter()
-                    .filter(|entry| entry.index > after)
+                    .filter(|entry| entry.index > after && entry.index < hidden)
                     .collect();
                 FakeReply::json(200, json!({"entries": entries}))
             }
             ("GET", "/v1/sync/headers") => {
                 let after = query_number(request.endpoint(), "after");
-                let headers = if self.header.revision > after {
-                    vec![self.served()]
-                } else {
-                    Vec::new()
-                };
+                let headers: Vec<serde_json::Value> = std::iter::once(&self.header)
+                    .chain(self.later.iter().map(|(header, _)| header))
+                    .filter(|header| header.revision > after)
+                    .map(|header| self.served(header))
+                    .collect();
                 FakeReply::json(200, json!({ "headers": headers }))
             }
-            ("GET", "/v1/sync/snapshot") => FakeReply::json(
-                200,
-                json!({
-                    "header": self.header,
-                    "acceptedAt": ACCEPTED_AT,
-                    "ciphertext": self.ciphertext,
-                }),
-            ),
+            ("GET", "/v1/sync/snapshot") => {
+                let (header, ciphertext) = self.newest();
+                FakeReply::json(
+                    200,
+                    json!({
+                        "header": header,
+                        "acceptedAt": ACCEPTED_AT,
+                        "ciphertext": ciphertext,
+                    }),
+                )
+            }
             ("GET", "/v1/sync/key-package") => {
                 FakeReply::json(200, json!({"package": self.package}))
             }
             ("POST", "/v1/sync/activate") => self.activate(request),
+            ("POST", "/v1/sync/snapshots") => self.accept_upload(request),
             _ => FakeReply::json(404, json!({"error":{"code":"sync_not_found"}})),
         }
     }
@@ -697,14 +760,15 @@ fn a_retry_after_a_failed_activation_takes_the_key_without_an_upload() {
     );
     assert_eq!(session_key(&run.prepared.session), NEW_KEY);
     assert!(journal_pending(&run.prepared.service));
+    assert_eq!(uploads(&run.server), 0);
     confirm_kit(&run.prepared.service, &run.prepared.session);
     let status = run
         .prepared
         .service
         .sync_now(Arc::clone(&run.prepared.session))
         .expect("sync");
-    assert_eq!(status.outcome, SyncOutcome::UpToDate);
-    assert_eq!(uploads(&run.server), 0);
+    assert_eq!(status.outcome, SyncOutcome::Pushed);
+    assert_eq!(uploads(&run.server), 1);
 }
 
 #[test]
@@ -795,14 +859,15 @@ fn a_key_change_cut_off_after_the_vault_was_rewritten_returns_the_same_kit_on_re
     );
     assert_eq!(state_of(&run.prepared.service).activated_epoch, 2);
     assert!(journal_pending(&run.prepared.service));
+    assert_eq!(uploads(&run.server), 0);
     confirm_kit(&run.prepared.service, &run.prepared.session);
     let status = run
         .prepared
         .service
         .sync_now(Arc::clone(&run.prepared.session))
         .expect("sync");
-    assert_eq!(status.outcome, SyncOutcome::UpToDate);
-    assert_eq!(uploads(&run.server), 0);
+    assert_eq!(status.outcome, SyncOutcome::Pushed);
+    assert_eq!(uploads(&run.server), 1);
 }
 
 fn cut_off_after_the_vault_was_rewritten() -> Interrupted {
@@ -1146,6 +1211,7 @@ fn a_resealed_copy_is_uploaded_under_the_new_key_after_a_restart() {
     let service = restarted(&run.service, &run.server, &run.protector, &run.world);
     let session = reopen(&run.directory, &service);
     rename(&session, "Fictional edit after restoring");
+    confirm_kit(&service, &session);
     let before = run.server.requests().len();
 
     let _ = service.sync_now(Arc::clone(&session));
@@ -1224,6 +1290,7 @@ fn a_conflict_copy_restored_after_the_key_change_is_uploaded_under_the_new_key()
     service
         .sync_take_new_key(Arc::clone(&session), PASSWORD.as_bytes().to_vec())
         .expect("key taken");
+    confirm_kit(&service, &session);
     let listed = service
         .sync_list_conflict_backups(Arc::clone(&session))
         .expect("backups");
@@ -2288,3 +2355,6 @@ fn a_key_change_whose_vault_write_fails_leaves_the_device_keys_on_the_old_key() 
     assert!(keys_open_with(&run.prepared.service, &old_key));
     assert!(!keys_open_with(&run.prepared.service, &NEW_KEY));
 }
+
+#[path = "epoch_tests.rs"]
+mod epoch_tests;

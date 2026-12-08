@@ -126,9 +126,11 @@ pub(crate) fn conflict_details(
     session: &VaultSession,
 ) -> Result<SyncConflictDetails, SyncFailure> {
     require_unlocked(session)?;
+    let vault_key = crate::sync::sealing::session_key(session)?;
     let state = load_joined_state(inner)?;
     let client = connect(inner)?;
     let refreshed = refresh(&client, &state).map_err(run_failure)?;
+    require_active(inner, &vault_key, &refreshed, &state).map_err(run_failure)?;
     let remote = fetch_remote(&client, &refreshed).map_err(run_failure)?;
     session
         .with_core(|core| {
@@ -195,6 +197,11 @@ pub(crate) fn resolve_conflict(
     let client = connect(inner)?;
     let refreshed = refresh(&client, &state).map_err(run_failure)?;
     require_active(inner, &vault_key, &refreshed, &state).map_err(run_failure)?;
+    if matches!(keep, SyncConflictChoice::ThisDevice)
+        && crate::sync::transfer::new_kit_unconfirmed(inner)
+    {
+        return Err(SyncFailure::KeyChangeUnfinished);
+    }
     let joined = JoinedVault::load(inner, &state);
     require_joined_vault(session, &joined).map_err(run_failure)?;
     let remote = fetch_remote(&client, &refreshed).map_err(run_failure)?;

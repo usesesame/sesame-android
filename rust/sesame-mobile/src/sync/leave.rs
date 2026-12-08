@@ -13,7 +13,7 @@ use crate::session::VaultSession;
 use crate::sync::files::{remove_identity, remove_state};
 use crate::sync::http::CallProblem;
 use crate::sync::link::connect;
-use crate::sync::transfer::refresh;
+use crate::sync::transfer::refresh_history;
 use crate::sync::{files, Inner, SyncFailure};
 
 fn failure(inner: &Inner, problem: CallProblem) -> SyncFailure {
@@ -123,7 +123,7 @@ pub(crate) fn depart(
         return Err(SyncFailure::InvalidInput);
     }
     let client = connect(inner)?;
-    let refreshed = match refresh(&client, &state) {
+    let refreshed = match refresh_history(&client, &state) {
         Ok(refreshed) => refreshed,
         Err(crate::sync::transfer::RunError::Removed(_)) => {
             let _ = forget_local(inner);
@@ -144,10 +144,10 @@ pub(crate) fn depart(
         let _ = forget_local(inner);
         return Ok((Departure::ServerKnows, true));
     }
-    if refreshed.server.activated_epoch != refreshed.server.vault_epoch {
+    let list = &refreshed.update.list;
+    if state.activated_epoch != list.epoch() {
         return Err(SyncFailure::ServerRefused);
     }
-    let list = &refreshed.update.list;
     let entry = remove_entry(&identity, list, &identity.device_id)
         .map_err(|_| SyncFailure::ServerRefused)?;
     let mut new_key = [0u8; 32];
