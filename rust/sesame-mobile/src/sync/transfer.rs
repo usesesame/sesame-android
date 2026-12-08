@@ -357,10 +357,9 @@ pub(crate) fn require_newest_under_held_key(
     state: &sesame_sync::state::SyncState,
     update: &VerifiedUpdate,
 ) -> Result<(), RunError> {
-    let newest_is_older = update
-        .head
-        .as_ref()
-        .is_some_and(|newest| newest.vault_epoch < state.activated_epoch);
+    let newest_is_older = update.head.as_ref().is_some_and(|newest| {
+        newest.vault_epoch < state.activated_epoch && newest.device_id != state.device_id
+    });
     if update.head != state.head && newest_is_older {
         return Err(RunError::WaitingForNewKey);
     }

@@ -126,9 +126,11 @@ pub(crate) fn conflict_details(
     session: &VaultSession,
 ) -> Result<SyncConflictDetails, SyncFailure> {
     require_unlocked(session)?;
+    let vault_key = crate::sync::sealing::session_key(session)?;
     let state = load_joined_state(inner)?;
     let client = connect(inner)?;
     let refreshed = refresh(&client, &state).map_err(run_failure)?;
+    require_active(inner, &vault_key, &refreshed, &state).map_err(run_failure)?;
     let remote = fetch_remote(&client, &refreshed).map_err(run_failure)?;
     session
         .with_core(|core| {

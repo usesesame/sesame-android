@@ -187,12 +187,17 @@ fn a_survivor_on_the_old_key_sends_and_applies_nothing_when_the_server_says_it_t
     let download = survivor.sync();
     let kept_mine = survivor.resolve(SyncConflictChoice::ThisDevice);
     let kept_theirs = survivor.resolve(SyncConflictChoice::OtherDevice);
+    let details = survivor
+        .prepared
+        .service
+        .sync_conflict_details(Arc::clone(&survivor.prepared.session));
 
     assert_eq!(upload.outcome, SyncOutcome::NeedsNewKey);
     assert_eq!(download.outcome, SyncOutcome::NeedsNewKey);
     assert_eq!(download.revision, 1);
     assert!(kept_mine.is_err());
     assert!(kept_theirs.is_err());
+    assert!(details.is_err());
     assert_eq!(survivor.signed_posts(), Vec::<String>::new());
     assert!(survivor.local_files() == before);
     assert_eq!(survivor.vault_name(), "Fictional edit on the phone");
@@ -398,4 +403,36 @@ fn a_phone_with_no_head_takes_no_newest_header_under_an_older_key() {
     assert!(state_of(&survivor.prepared.service).head.is_none());
     assert_eq!(survivor.vault_name(), name);
     assert_eq!(survivor.signed_posts(), posts);
+}
+
+#[test]
+fn this_phones_own_upload_under_the_old_key_still_lands_after_it_took_the_new_key() {
+    let survivor = survivor();
+    survivor.take_key().expect("took key");
+    confirm_kit(&survivor.prepared.service, &survivor.prepared.session);
+    let own = {
+        let mut world = survivor.world();
+        let old_key = world.old_key;
+        let signed = signed_after_newest(
+            &world,
+            &world.phone,
+            BEFORE_THE_REMOVAL,
+            &old_key,
+            "Fictional upload that landed before the key change",
+        );
+        world.later.push(signed.clone());
+        signed.0
+    };
+    let mut state = state_of(&survivor.prepared.service);
+    state.pending_upload = Some(sesame_sync::state::PendingUpload {
+        header: own.clone(),
+        payload_digest: state.payload_digest.clone(),
+    });
+    crate::sync::transfer::save_state(inner(&survivor.prepared.service), &state)
+        .unwrap_or_else(|_| panic!("state saved"));
+
+    let status = survivor.sync();
+
+    assert_eq!(status.outcome, SyncOutcome::UpToDate);
+    assert_eq!(state_of(&survivor.prepared.service).head, Some(own));
 }
