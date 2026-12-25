@@ -102,8 +102,7 @@ class VaultJourneyTest {
     }
 
     private fun click(text: String) {
-        device.wait(Until.findObject(By.text(text)), TIMEOUT)?.click()
-            ?: throw AssertionError("Did not see $text")
+        assertTrue("Did not see $text standing still", device.tapWhenStill(TIMEOUT) { findObject(By.text(text)) })
     }
 
     private fun clickScrolling(text: String) {
