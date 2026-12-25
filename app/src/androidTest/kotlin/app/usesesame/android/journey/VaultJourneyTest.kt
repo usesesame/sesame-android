@@ -57,12 +57,13 @@ class VaultJourneyTest {
     @Test
     fun itemManagementAndTagEditorAreReachable() {
         vault.replaceWithFictionalVault()
-        ActivityScenario.launch(MainActivity::class.java).use {
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            assertTrue("The unlock screen did not open the keyboard", scenario.awaitKeyboard(TIMEOUT))
             field(Copy.MASTER_PASSWORD, MASTER_PASSWORD)
             click(Copy.UNLOCK)
+            await(Copy.SETTINGS)
             clickScrolling("Example Login")
-            device.wait(Until.findObject(By.desc(Copy.MORE)), TIMEOUT)?.click()
-                ?: throw AssertionError("Did not see ${Copy.MORE}")
+            assertTrue("Did not see ${Copy.MORE} standing still", device.tapWhenStill(TIMEOUT) { findObject(By.desc(Copy.MORE)) })
             await(Copy.FAVOURITE_ADD)
             await(Copy.MOVE_TO_FOLDER)
             await(Copy.HISTORY)
@@ -76,7 +77,8 @@ class VaultJourneyTest {
     @Test
     fun settingsRoutesReturnAndLockTheVault() {
         vault.replaceWithFictionalVault()
-        ActivityScenario.launch(MainActivity::class.java).use {
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            assertTrue("The unlock screen did not open the keyboard", scenario.awaitKeyboard(TIMEOUT))
             field(Copy.MASTER_PASSWORD, MASTER_PASSWORD)
             click(Copy.UNLOCK)
             click(Copy.SETTINGS)
@@ -106,7 +108,8 @@ class VaultJourneyTest {
     }
 
     private fun clickScrolling(text: String) {
-        scrollTo(By.text(text)).click()
+        scrollTo(By.text(text))
+        click(text)
     }
 
     private fun scrollTo(selector: BySelector): UiObject2 {

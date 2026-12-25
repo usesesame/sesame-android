@@ -209,8 +209,10 @@ class ProviderJourneyTest {
     }
 
     private fun clickText(text: String) {
-        device.wait(Until.findObject(By.text(text)), UI_TIMEOUT_MS)?.click()
-            ?: throw AssertionError("No element with the text \"$text\" on screen.")
+        assertTrue(
+            "No element with the text \"$text\" stands still on screen.",
+            device.tapWhenStill(UI_TIMEOUT_MS) { findObject(By.text(text)) },
+        )
     }
 
     private fun restoreService() {

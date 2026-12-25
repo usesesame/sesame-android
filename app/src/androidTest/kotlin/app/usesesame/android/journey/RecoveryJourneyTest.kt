@@ -89,7 +89,8 @@ class RecoveryJourneyTest {
 
     @Test
     fun replacementRequestRejectsWrongPasswordAndCanBeCancelled() {
-        ActivityScenario.launch(MainActivity::class.java).use {
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            assertTrue("The unlock screen did not open the keyboard", scenario.awaitKeyboard(TIMEOUT_MS))
             field(Copy.MASTER_PASSWORD, MASTER_PASSWORD)
             click(Copy.UNLOCK)
             click(Copy.SETTINGS)
