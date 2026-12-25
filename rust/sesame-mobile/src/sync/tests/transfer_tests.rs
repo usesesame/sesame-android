@@ -24,6 +24,7 @@ use crate::sync::protector::ProtectionAdapter;
 use crate::sync::{
     RemovalOutcome, SyncConflictChoice, SyncFailure, SyncLeaveResult, SyncOutcome, VaultRemoval,
 };
+use crate::test_support::{fixture_key, fixture_payload};
 
 const ACCEPTED_AT: &str = "2026-01-01T00:00:00Z";
 const ACCEPTED_UNIX: u64 = 1_767_225_600;
@@ -236,26 +237,6 @@ fn query_number(endpoint: &str, name: &str) -> u64 {
             })
         })
         .unwrap_or(0)
-}
-
-fn fixture_key() -> [u8; 32] {
-    let opened = VaultLoader::load(
-        crate::test_support::fixture_bytes(),
-        Credential::MasterPassword(PASSWORD),
-    )
-    .expect("fixture opens");
-    let mut key = [0u8; 32];
-    key.copy_from_slice(&*opened.key);
-    key
-}
-
-pub(super) fn fixture_payload() -> VaultPayload {
-    let opened = VaultLoader::load(
-        crate::test_support::fixture_bytes(),
-        Credential::MasterPassword(PASSWORD),
-    )
-    .expect("fixture opens");
-    opened.payload.clone()
 }
 
 pub(super) fn local_digest(session: &Arc<VaultSession>) -> String {

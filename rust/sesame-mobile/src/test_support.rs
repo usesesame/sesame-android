@@ -2,7 +2,9 @@ use std::path::PathBuf;
 use std::sync::OnceLock;
 use std::time::Instant;
 
+use sesame_core::loader::{Credential, VaultLoader};
 use sesame_core::random_id;
+use sesame_core::types::VaultPayload;
 
 use crate::fixtures::{
     build_all_kinds_vault, build_details_vault, build_fixture_vault, FIXTURE_PASSWORD,
@@ -50,6 +52,28 @@ pub(crate) fn fixture_bytes() -> &'static [u8] {
         build_fixture_vault(&path, FIXTURE_LOGINS).expect("fixture vault");
         std::fs::read(path).expect("fixture bytes")
     })
+}
+
+fn opened_fixture() -> &'static ([u8; 32], VaultPayload) {
+    static OPENED: OnceLock<([u8; 32], VaultPayload)> = OnceLock::new();
+    OPENED.get_or_init(|| {
+        let opened = VaultLoader::load(
+            fixture_bytes(),
+            Credential::MasterPassword(FIXTURE_PASSWORD),
+        )
+        .expect("fixture opens");
+        let mut key = [0u8; 32];
+        key.copy_from_slice(&*opened.key);
+        (key, opened.payload.clone())
+    })
+}
+
+pub(crate) fn fixture_key() -> [u8; 32] {
+    opened_fixture().0
+}
+
+pub(crate) fn fixture_payload() -> VaultPayload {
+    opened_fixture().1.clone()
 }
 
 pub(crate) fn all_kinds_bytes() -> &'static [u8] {

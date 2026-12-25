@@ -196,8 +196,10 @@ class MasterPasswordExposureTest {
     }
 
     private fun clickUnlock() {
-        device.wait(Until.findObject(By.text(Copy.UNLOCK)), UI_TIMEOUT_MS)?.click()
-            ?: throw AssertionError("Sesame shows no \"${Copy.UNLOCK}\" button.")
+        assertTrue(
+            "Sesame shows no \"${Copy.UNLOCK}\" button standing still.",
+            device.tapWhenStill(UI_TIMEOUT_MS) { findObject(By.text(Copy.UNLOCK)) },
+        )
     }
 
     private fun awaitText(text: String, timeoutMs: Long) {

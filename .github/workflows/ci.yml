@@ -21,10 +21,22 @@ jobs:
   scripts:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
+    outputs:
+      rust: ${{ steps.changed.outputs.rust }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 2
+
+      - name: Check whether anything the Rust jobs read has changed
+        id: changed
+        run: |
+          rust=true
+          if [ "$GITHUB_EVENT_NAME" = pull_request ] && git diff --quiet HEAD^1 HEAD -- rust rust-toolchain.toml scripts .github; then
+            rust=false
+          fi
+          echo "rust=$rust" >> "$GITHUB_OUTPUT"
 
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
@@ -37,10 +49,13 @@ jobs:
         run: node scripts/check-test-results.mjs --node "$RUNNER_TEMP/node-test.log"
 
   rust:
+    needs: scripts
+    if: needs.scripts.outputs.rust == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     env:
       CARGO_PROFILE_DEV_OPT_LEVEL: 2
+      CARGO_PROFILE_DEV_DEBUG: line-tables-only
       CARGO_PROFILE_DEV_DEBUG_ASSERTIONS: true
       CARGO_PROFILE_DEV_OVERFLOW_CHECKS: true
     steps:
@@ -54,6 +69,15 @@ jobs:
 
       - name: Install the pinned toolchains
         run: scripts/ci-setup.sh
+
+      - name: Restore the compiled Rust dependencies
+        id: target
+        if: ${{ !startsWith(github.ref, 'refs/tags/') }}
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: rust/target
+          key: rust-tests-${{ hashFiles('rust/Cargo.lock', 'rust/Cargo.toml', 'rust/*/Cargo.toml', 'rust-toolchain.toml') }}
+          restore-keys: rust-tests-
 
       - name: Check formatting and lints
         run: |
@@ -72,7 +96,16 @@ jobs:
       - name: Fail on any failed, ignored or filtered test
         run: node scripts/check-test-results.mjs --cargo "$RUNNER_TEMP/cargo-test.log"
 
+      - name: Save the compiled Rust dependencies
+        if: github.ref == 'refs/heads/main' && steps.target.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: rust/target
+          key: ${{ steps.target.outputs.cache-primary-key }}
+
   sync-e2e:
+    needs: scripts
+    if: needs.scripts.outputs.rust == 'true' && github.ref != 'refs/heads/main'
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
@@ -127,7 +160,11 @@ jobs:
       - name: Install the pinned Rust audit tool
         run: |
           . scripts/env.sh
-          cargo install cargo-audit --version 0.22.2 --locked
+          archive="$RUNNER_TEMP/cargo-audit.tgz"
+          curl -fsSL --retry 3 -o "$archive" https://github.com/rustsec/rustsec/releases/download/cargo-audit/v0.22.2/cargo-audit-x86_64-unknown-linux-musl-v0.22.2.tgz
+          echo "7fb9497f8594b389e5fce5ef9b92db08432996895b2e0c5a0167a69ed445c428  $archive" | sha256sum -c -
+          mkdir -p "$CARGO_HOME/bin"
+          tar -xzf "$archive" -C "$CARGO_HOME/bin" --strip-components=1 --wildcards '*/cargo-audit'
 
       - name: Audit the Rust lock file
         run: |
@@ -142,7 +179,7 @@ jobs:
 
   android:
     runs-on: ubuntu-24.04
-    timeout-minutes: 90
+    timeout-minutes: 120
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -155,11 +192,35 @@ jobs:
       - name: Install the pinned toolchains
         run: scripts/ci-setup.sh
 
+      - name: Restore the compiled Rust dependencies
+        id: target
+        if: ${{ !startsWith(github.ref, 'refs/tags/') }}
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: rust/target
+          key: rust-android-${{ hashFiles('rust/Cargo.lock', 'rust/Cargo.toml', 'rust/*/Cargo.toml', 'rust-toolchain.toml', 'scripts/build-rust.sh', 'scripts/env.sh') }}
+          restore-keys: rust-android-
+
+      - name: Free disk space for the emulator
+        if: github.ref != 'refs/heads/main'
+        run: |
+          df -h /
+          sudo rm -rf /usr/share/dotnet /usr/local/.ghcup /opt/ghc /opt/hostedtoolcache/CodeQL /usr/share/swift /usr/local/share/powershell /usr/local/share/chromium
+          sudo docker image prune --all --force > /dev/null
+          df -h /
+
       - name: Build, lint and run the JVM tests from an empty Gradle cache
         run: |
           . scripts/env.sh
           test ! -e "$GRADLE_USER_HOME/caches"
           ./gradlew --no-daemon --dependency-verification strict clean assembleDebug assembleRelease bundleRelease :filltarget:assembleDebug lintDebug testDebugUnitTest :app:assembleDebugAndroidTest
+
+      - name: Save the compiled Rust dependencies
+        if: github.ref == 'refs/heads/main' && steps.target.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: rust/target
+          key: ${{ steps.target.outputs.cache-primary-key }}
 
       - name: Fail on any failed or skipped JVM test
         run: node scripts/check-test-results.mjs --junit app/build/test-results/testDebugUnitTest
@@ -180,38 +241,8 @@ jobs:
           . scripts/env.sh
           ./gradlew --no-daemon --dependency-verification strict -PsesameIsolatedTest=true :app:assembleDebug :app:assembleDebugAndroidTest :filltarget:assembleDebug
 
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: failure()
-        with:
-          name: android-reports
-          path: |
-            app/build/reports/
-            app/build/test-results/
-          retention-days: 7
-
-  instrumented:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 90
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version: 24
-
-      - name: Install the pinned toolchains
-        run: scripts/ci-setup.sh
-
-      - name: Free disk space for the emulator
-        run: |
-          df -h /
-          sudo rm -rf /usr/share/dotnet /usr/local/.ghcup /opt/ghc /opt/hostedtoolcache/CodeQL /usr/share/swift /usr/local/share/powershell /usr/local/share/chromium
-          sudo docker image prune --all --force > /dev/null
-          df -h /
-
       - name: Run the instrumented tests on an emulator
+        if: github.ref != 'refs/heads/main'
         run: |
           serial="$(scripts/start-test-emulator.sh 5554 "$RUNNER_TEMP/emulator.log" | tail -n 1)"
           scripts/run-instrumented-tests.sh "$serial"
@@ -219,9 +250,10 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: failure()
         with:
-          name: instrumented-reports
+          name: android-reports
           path: |
+            app/build/reports/
+            app/build/test-results/
             app/build/outputs/instrumented/
-            app/build/reports/androidTests/
             ${{ runner.temp }}/emulator.log
-          retention-days: 7
+          retention-days: 30

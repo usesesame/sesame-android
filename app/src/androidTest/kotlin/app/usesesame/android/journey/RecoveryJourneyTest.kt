@@ -52,7 +52,8 @@ class RecoveryJourneyTest {
 
     @Test
     fun recoveryKitUnlockChangesThePassword() {
-        ActivityScenario.launch(MainActivity::class.java).use {
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            assertTrue("The unlock screen did not open the keyboard", scenario.awaitKeyboard(TIMEOUT_MS))
             click("Use recovery kit")
             field("Recovery kit", String(kit, Charsets.US_ASCII))
             click(Copy.UNLOCK)
@@ -88,7 +89,8 @@ class RecoveryJourneyTest {
 
     @Test
     fun replacementRequestRejectsWrongPasswordAndCanBeCancelled() {
-        ActivityScenario.launch(MainActivity::class.java).use {
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            assertTrue("The unlock screen did not open the keyboard", scenario.awaitKeyboard(TIMEOUT_MS))
             field(Copy.MASTER_PASSWORD, MASTER_PASSWORD)
             click(Copy.UNLOCK)
             click(Copy.SETTINGS)
@@ -125,12 +127,12 @@ class RecoveryJourneyTest {
 
     private fun click(text: String) {
         assertTrue("Did not see $text", find(text))
-        device.findObject(By.text(text)).click()
+        assertTrue("$text kept moving", device.tapWhenStill(TIMEOUT_MS) { findObject(By.text(text)) })
     }
 
     private fun clickLast(text: String) {
         assertTrue("Did not see $text", find(text))
-        device.findObjects(By.text(text)).last().click()
+        assertTrue("$text kept moving", device.tapWhenStill(TIMEOUT_MS) { findObjects(By.text(text)).lastOrNull() })
     }
 
     private fun field(label: String, value: String) {
