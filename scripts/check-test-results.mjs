@@ -40,6 +40,13 @@ export function junitTotals(documents) {
   return totals
 }
 
+export function junitFailures(document) {
+  return [...document.matchAll(/<testcase\s([^>]*[^/>])>\s*<(?:failure|error)\b[^>]*>([^<\n]*)/g)].map(([, tag, message]) => {
+    const value = (name) => tag.match(new RegExp(`(?:^|\\s)${name}="([^"]*)"`))?.[1] ?? 'unknown'
+    return `${value('classname')}.${value('name')}: ${message.trim()}`
+  })
+}
+
 export function cargoProblems(totals) {
   const problems = []
   if (totals.suites === 0) problems.push('The cargo log has no test result lines.')
@@ -112,9 +119,10 @@ function main(argv) {
     problems.push(...cargoProblems(totals).map((problem) => `${log}: ${problem}`))
   }
   for (const directory of junitDirectories) {
-    const totals = junitTotals(reportFiles(directory).map((file) => readFileSync(file, 'utf8')))
+    const documents = reportFiles(directory).map((file) => readFileSync(file, 'utf8'))
+    const totals = junitTotals(documents)
     console.log(`${directory}: ${totals.tests} tests, ${totals.failures} failures, ${totals.errors} errors, ${totals.skipped} skipped in ${totals.files} reports`)
-    problems.push(...junitProblems(totals).map((problem) => `${directory}: ${problem}`))
+    problems.push(...junitProblems(totals).map((problem) => `${directory}: ${problem}`), ...documents.flatMap(junitFailures))
   }
   for (const log of nodeLogs) {
     const totals = nodeTotals(readFileSync(log, 'utf8'))

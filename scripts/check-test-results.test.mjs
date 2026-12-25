@@ -60,6 +60,22 @@ test('JUnit reports add up and a skipped test is a problem', () => {
   assert.match(junitProblems(junitTotals([suite(4, 0, 1, 2)])).join(), /1 failures and 2 errors/)
 })
 
+test('the command names each failed device test', () => {
+  const report = `<testsuite name="Fictional" tests="3" skipped="0" failures="1" errors="1">
+<testcase name="opens" classname="app.example.PageTest" time="0.1"/>
+<testcase name="scrolls" classname="app.example.PageTest" time="0.1">
+<failure>java.lang.AssertionError: no scroll region
+\tat app.example.PageTest.scrolls(PageTest.kt:12)</failure>
+</testcase>
+<testcase name="closes" classname="app.example.PageTest" time="0.1"><error type="x">Process crashed.</error></testcase>
+</testsuite>`
+  const result = run(['--junit', folder({ 'TEST-One.xml': report })])
+  assert.equal(result.status, 1)
+  assert.match(result.output, /^app\.example\.PageTest\.scrolls: java\.lang\.AssertionError: no scroll region$/m)
+  assert.match(result.output, /^app\.example\.PageTest\.closes: Process crashed\.$/m)
+  assert.doesNotMatch(result.output, /PageTest\.opens/)
+})
+
 test('no JUnit reports, no tests or a report without a suite is a problem', () => {
   assert.match(junitProblems(junitTotals([])).join(), /No JUnit reports/)
   assert.match(junitProblems(junitTotals([suite(0)])).join(), /hold no tests/)

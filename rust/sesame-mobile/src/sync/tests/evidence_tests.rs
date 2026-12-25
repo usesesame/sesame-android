@@ -19,7 +19,7 @@ fn pulled_then_rolled_back() -> Joined {
     let joined = joined_world();
     {
         let mut world = joined.world.lock().expect("world");
-        let mut payload = super::transfer_tests::fixture_payload();
+        let mut payload = crate::test_support::fixture_payload();
         payload.vault_name = "Fictional newer vault".to_string();
         payload.revision += 1;
         world.add_payload(&payload);
@@ -152,7 +152,7 @@ fn history_the_service_no_longer_keeps_has_its_own_state_applies_nothing_and_lea
     let joined = joined_world();
     {
         let mut world = joined.world.lock().expect("world");
-        let mut payload = super::transfer_tests::fixture_payload();
+        let mut payload = crate::test_support::fixture_payload();
         for name in ["Fictional missed vault", "Fictional newest vault"] {
             payload.vault_name = name.to_string();
             payload.revision += 1;

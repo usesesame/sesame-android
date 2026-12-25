@@ -6,7 +6,6 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.By
 import androidx.test.uiautomator.BySelector
-import androidx.test.uiautomator.Direction
 import androidx.test.uiautomator.StaleObjectException
 import androidx.test.uiautomator.UiDevice
 import androidx.test.uiautomator.UiObject2
@@ -20,13 +19,13 @@ import org.junit.Test
 import org.junit.runner.RunWith
 
 private const val UI_TIMEOUT_MS = 15_000L
-private const val SCROLL_TIMEOUT_MS = 1_000L
+private const val SCROLL_TIMEOUT_MS = 400L
 private const val LOGIN_NAME_LABEL = "Login name"
 private const val NOTE_LABEL = "Note"
 private const val FICTIONAL_LOGIN_NAME = "fictional-login-name"
 private const val FICTIONAL_SECRET = "fictional-secret-value-42"
 private const val PENDING_SECRET = "Secret pending"
-private const val SCROLL_ATTEMPTS = 12
+private const val SCROLL_ATTEMPTS = 24
 
 @RunWith(AndroidJUnit4::class)
 class PageScreenLayoutTest {
@@ -111,7 +110,13 @@ class PageScreenLayoutTest {
     private fun swipe(up: Boolean) {
         val scroller = device.wait(Until.findObject(By.scrollable(true)), UI_TIMEOUT_MS)
             ?: throw AssertionError("The constrained page has no scroll region.")
-        scroller.scroll(if (up) Direction.DOWN else Direction.UP, 0.8f)
+        val area = scroller.visibleBounds
+        val distance = minOf(area.height() * 4 / 5, area.width() / 5)
+        val top = area.centerY() - distance / 2
+        val bottom = top + distance
+        val start = if (up) bottom else top
+        val end = if (up) top else bottom
+        device.swipe(area.centerX(), start, area.centerX(), end, maxOf(35, distance / 3))
         device.waitForIdle()
     }
 }
