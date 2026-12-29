@@ -2,7 +2,6 @@ package app.usesesame.android.ui
 
 import androidx.annotation.DrawableRes
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -159,11 +158,10 @@ internal fun ChoiceChip(label: String, selected: Boolean, onClick: () -> Unit) {
         Text(
             text = label,
             style = MaterialTheme.typography.labelMedium,
-            color = if (selected) colors.textHeading else colors.textMuted,
+            color = if (selected) colors.accentLink else colors.textMuted,
             maxLines = 1,
             modifier = Modifier
-                .background(if (selected) colors.chipBg else colors.bg, shape)
-                .border(1.dp, if (selected) colors.accentLink else colors.border, shape)
+                .background(if (selected) colors.accentSoft else colors.fieldBg, shape)
                 .padding(horizontal = Spacing.s3, vertical = Spacing.s2),
         )
     }
@@ -172,53 +170,29 @@ internal fun ChoiceChip(label: String, selected: Boolean, onClick: () -> Unit) {
 @Composable
 fun ItemRow(
     item: ItemSummary,
-    showKind: Boolean,
     showFavourite: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val colors = SesameTheme.colors
-    Column(modifier = modifier.fillMaxWidth()) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier
-                .fillMaxWidth()
-                .heightIn(min = 56.dp)
-                .clickable(onClick = onClick)
-                .padding(vertical = Spacing.s3),
-        ) {
-            if (showKind) {
-                Icon(
-                    painter = painterResource(kindIcon(item.kind)),
-                    contentDescription = Copy.kindLabel(item.kind),
-                    tint = colors.textMuted,
-                    modifier = Modifier.size(20.dp),
-                )
-                Spacer(Modifier.width(Spacing.s3))
-            }
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = item.title,
-                    style = MaterialTheme.typography.titleSmall,
-                    color = colors.text,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                if (item.subtitle.isNotEmpty()) {
-                    MetaText(item.subtitle, Modifier.padding(top = 2.dp))
-                }
-            }
-            if (showFavourite && item.favourite) {
-                Spacer(Modifier.width(Spacing.s3))
-                Icon(
-                    painter = painterResource(R.drawable.ic_star_filled),
-                    contentDescription = Copy.FAVOURITE,
-                    tint = colors.textMuted,
-                    modifier = Modifier.size(16.dp),
-                )
-            }
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(Spacing.s3),
+        modifier = modifier
+            .fillMaxWidth()
+            .heightIn(min = 56.dp)
+            .clickable(onClick = onClick)
+            .padding(vertical = Spacing.s2),
+    ) {
+        ItemAvatar(item.title, item.kind)
+        ItemTitle(item.title, item.subtitle, Modifier.weight(1f))
+        if (showFavourite && item.favourite) {
+            Icon(
+                painter = painterResource(R.drawable.ic_star_filled),
+                contentDescription = Copy.FAVOURITE,
+                tint = SesameTheme.colors.star,
+                modifier = Modifier.size(16.dp),
+            )
         }
-        HorizontalDivider(color = colors.borderSoft)
     }
 }
 

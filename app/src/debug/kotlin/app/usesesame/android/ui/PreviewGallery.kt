@@ -604,14 +604,13 @@ fun PreviewGallery(screen: PreviewScreen, dark: Boolean = false, fontScale: Floa
                     onRefresh = {},
                     onClose = {},
                 )
-                PreviewScreen.RecoveryUnlock -> PasswordScreen(
+                PreviewScreen.RecoveryUnlock -> UnlockScreen(
                     title = "Use recovery kit",
                     body = "Enter your recovery kit to open the vault and choose a new master password.",
-                    actionLabel = Copy.UNLOCK,
                     password = password,
                     error = null,
                     busy = false,
-                    onAction = {},
+                    onUnlock = {},
                     secondaryLabel = "Use master password",
                     onSecondary = {},
                     fieldLabel = "Recovery kit",
@@ -627,15 +626,14 @@ fun PreviewGallery(screen: PreviewScreen, dark: Boolean = false, fontScale: Floa
                     secondaryLabel = Copy.IMPORT_CHOOSE_ANOTHER,
                     onSecondary = {},
                 )
-                PreviewScreen.Unlock -> PasswordScreen(
+                PreviewScreen.Unlock -> UnlockScreen(
                     title = Copy.UNLOCK_TITLE,
                     body = null,
-                    actionLabel = Copy.UNLOCK,
                     password = password,
                     error = null,
                     busy = false,
-                    onAction = {},
-                    secondaryLabel = null,
+                    onUnlock = {},
+                    secondaryLabel = "Use recovery kit",
                     onSecondary = {},
                 )
                 PreviewScreen.Vault -> PreviewFrame(Destination.Vault) {

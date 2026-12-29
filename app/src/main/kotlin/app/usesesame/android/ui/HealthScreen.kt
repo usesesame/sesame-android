@@ -4,6 +4,7 @@ import androidx.annotation.DrawableRes
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -80,7 +81,7 @@ fun HealthScreen(
 private fun HealthList(content: HealthContent.Loaded, onOpenItem: (HealthItem) -> Unit) {
     val layout = content.layout
     var clearOpen by rememberSaveable { mutableStateOf(false) }
-    LazyColumn(modifier = Modifier.fillMaxWidth()) {
+    LazyColumn(modifier = Modifier.fillMaxWidth(), contentPadding = PaddingValues(bottom = Spacing.s4)) {
         item(key = "summary") {
             MetaText(
                 HealthCopy.summary(content.report.cleanCount, content.report.loginCount),
@@ -140,7 +141,7 @@ private fun SectionHeader(section: HealthSection) {
             Text(
                 text = HealthCopy.categoryTitle(section.kind),
                 style = MaterialTheme.typography.titleMedium,
-                color = colors.textHeading,
+                color = colors.text,
             )
             MetaText(HealthCopy.activeText(section.kind), Modifier.padding(top = Spacing.s1))
         }

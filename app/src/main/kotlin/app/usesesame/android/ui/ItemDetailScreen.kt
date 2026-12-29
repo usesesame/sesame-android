@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.DropdownMenu
@@ -42,6 +43,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.dp
 import app.usesesame.android.R
 import app.usesesame.android.theme.ControlSize
+import app.usesesame.android.theme.Radii
 import app.usesesame.android.theme.SesameFonts
 import app.usesesame.android.theme.SesameTheme
 import app.usesesame.android.theme.Spacing
@@ -174,7 +176,7 @@ private fun LoadedDetail(
             Icon(
                 painter = painterResource(R.drawable.ic_star_filled),
                 contentDescription = Copy.FAVOURITE,
-                tint = SesameTheme.colors.textMuted,
+                tint = SesameTheme.colors.star,
                 modifier = Modifier.size(16.dp),
             )
         }
@@ -251,7 +253,8 @@ private fun DetailMenu(
         DropdownMenu(
             expanded = expanded,
             onDismissRequest = { expanded = false },
-            modifier = Modifier.background(colors.surface),
+            shape = RoundedCornerShape(Radii.menu),
+            containerColor = colors.surfaceRaised,
         ) {
             detailCommands(detail.kind).forEach { command ->
                 val label = when (command) {
@@ -499,7 +502,7 @@ fun CodeValue(code: CurrentCode, modifier: Modifier = Modifier) {
             Text(
                 text = formatCode(code.code),
                 style = MaterialTheme.typography.titleLarge.copy(fontFamily = SesameFonts.code),
-                color = colors.textHeading,
+                color = colors.text,
                 modifier = Modifier.weight(1f),
             )
             Text(

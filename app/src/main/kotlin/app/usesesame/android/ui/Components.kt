@@ -10,7 +10,6 @@ import android.view.View
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
 import android.widget.EditText
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -45,6 +44,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.material3.ButtonColors
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -57,12 +57,14 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalDensity
@@ -75,7 +77,7 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
-import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.unit.dp
 import androidx.core.content.res.ResourcesCompat
@@ -85,6 +87,7 @@ import app.usesesame.android.theme.Radii
 import app.usesesame.android.theme.SesameTheme
 import app.usesesame.android.theme.Spacing
 import app.usesesame.android.theme.Weights
+import app.usesesame.android.vault.ItemKind
 import app.usesesame.android.vault.LoginSummary
 
 object ContentWidth {
@@ -117,9 +120,9 @@ fun PageHeader(
                     style = if (display) {
                         MaterialTheme.typography.headlineSmall
                     } else {
-                        MaterialTheme.typography.titleMedium
+                        MaterialTheme.typography.titleLarge
                     },
-                    color = SesameTheme.colors.textHeading,
+                    color = SesameTheme.colors.text,
                     modifier = Modifier
                         .weight(1f)
                         .padding(start = if (onBack != null) Spacing.s2 else 0.dp)
@@ -172,19 +175,20 @@ fun HeaderButton(
     Button(
         onClick = onClick,
         enabled = enabled,
-        shape = RoundedCornerShape(Radii.md),
-        colors = ButtonDefaults.buttonColors(
-            containerColor = SesameTheme.colors.accent,
-            contentColor = SesameTheme.colors.onAccent,
-            disabledContainerColor = SesameTheme.colors.accent.copy(alpha = 0.5f),
-            disabledContentColor = SesameTheme.colors.onAccent,
-        ),
+        shape = RoundedCornerShape(Radii.key),
+        colors = primaryColors(),
         contentPadding = PaddingValues(horizontal = Spacing.s3),
         modifier = Modifier.heightIn(min = ControlSize.lg),
     ) {
-        Text(text, style = MaterialTheme.typography.labelLarge)
+        Text(text, style = MaterialTheme.typography.labelLarge, textAlign = TextAlign.Center)
     }
 }
+
+internal val SheetMargin = 6.dp
+
+@Composable
+internal fun Modifier.sheet(): Modifier =
+    clip(RoundedCornerShape(Radii.sheet)).background(SesameTheme.colors.sheet)
 
 @Composable
 fun PageScreen(
@@ -198,8 +202,10 @@ fun PageScreen(
     Box(
         modifier = modifier
             .fillMaxSize()
-            .background(SesameTheme.colors.bg)
-            .windowInsetsPadding(WindowInsets.safeDrawing.union(WindowInsets.ime)),
+            .background(SesameTheme.colors.frame)
+            .windowInsetsPadding(WindowInsets.safeDrawing.union(WindowInsets.ime))
+            .padding(start = SheetMargin, end = SheetMargin, bottom = SheetMargin)
+            .sheet(),
         contentAlignment = Alignment.TopCenter,
     ) {
         Column(
@@ -241,7 +247,8 @@ fun TabScreen(
             modifier = Modifier
                 .widthIn(max = maxWidth)
                 .fillMaxSize()
-                .padding(horizontal = Spacing.s4, vertical = Spacing.s3),
+                .padding(horizontal = Spacing.s4)
+                .padding(top = Spacing.s3),
         ) {
             header()
             Box(modifier = Modifier.weight(1f).fillMaxWidth(), content = content)
@@ -255,9 +262,10 @@ fun ScreenFrame(content: @Composable ColumnScope.() -> Unit) {
 }
 
 @Composable
-fun BodyText(text: String, modifier: Modifier = Modifier) {
+fun BodyText(text: String, modifier: Modifier = Modifier, textAlign: TextAlign? = null) {
     Text(
         text = text,
+        textAlign = textAlign,
         style = MaterialTheme.typography.bodyMedium,
         color = SesameTheme.colors.text,
         modifier = modifier,
@@ -278,8 +286,8 @@ fun MetaText(text: String, modifier: Modifier = Modifier) {
 fun SectionLabel(text: String, modifier: Modifier = Modifier) {
     Text(
         text = text,
-        style = MaterialTheme.typography.titleSmall,
-        color = SesameTheme.colors.textHeading,
+        style = MaterialTheme.typography.titleMedium,
+        color = SesameTheme.colors.text,
         modifier = modifier.semantics { heading() },
     )
 }
@@ -296,6 +304,14 @@ fun ErrorText(text: String?, modifier: Modifier = Modifier) {
 }
 
 @Composable
+private fun primaryColors(): ButtonColors = ButtonDefaults.buttonColors(
+    containerColor = SesameTheme.colors.gold,
+    contentColor = SesameTheme.colors.goldInk,
+    disabledContainerColor = SesameTheme.colors.off,
+    disabledContentColor = SesameTheme.colors.offInk,
+)
+
+@Composable
 fun PrimaryButton(
     text: String,
     onClick: () -> Unit,
@@ -305,19 +321,14 @@ fun PrimaryButton(
     Button(
         onClick = onClick,
         enabled = enabled,
-        shape = RoundedCornerShape(Radii.md),
-        colors = ButtonDefaults.buttonColors(
-            containerColor = SesameTheme.colors.accent,
-            contentColor = SesameTheme.colors.onAccent,
-            disabledContainerColor = SesameTheme.colors.accent.copy(alpha = 0.5f),
-            disabledContentColor = SesameTheme.colors.onAccent,
-        ),
+        shape = RoundedCornerShape(Radii.key),
+        colors = primaryColors(),
         contentPadding = PaddingValues(horizontal = Spacing.s5),
         modifier = modifier
             .fillMaxWidth()
             .heightIn(min = ControlSize.lg),
     ) {
-        Text(text, style = MaterialTheme.typography.labelLarge)
+        Text(text, style = MaterialTheme.typography.labelLarge, textAlign = TextAlign.Center)
     }
 }
 
@@ -331,20 +342,19 @@ fun SecondaryButton(
     Button(
         onClick = onClick,
         enabled = enabled,
-        shape = RoundedCornerShape(Radii.md),
+        shape = RoundedCornerShape(Radii.key),
         colors = ButtonDefaults.buttonColors(
-            containerColor = SesameTheme.colors.secondaryButton,
+            containerColor = SesameTheme.colors.soft,
             contentColor = SesameTheme.colors.text,
-            disabledContainerColor = SesameTheme.colors.secondaryButton,
-            disabledContentColor = SesameTheme.colors.textMuted,
+            disabledContainerColor = SesameTheme.colors.off,
+            disabledContentColor = SesameTheme.colors.offInk,
         ),
-        border = BorderStroke(1.dp, SesameTheme.colors.border),
         contentPadding = PaddingValues(horizontal = Spacing.s5),
         modifier = modifier
             .fillMaxWidth()
             .heightIn(min = ControlSize.lg),
     ) {
-        Text(text, style = MaterialTheme.typography.labelLarge)
+        Text(text, style = MaterialTheme.typography.labelLarge, textAlign = TextAlign.Center)
     }
 }
 
@@ -366,7 +376,7 @@ fun TextAction(
         ),
         modifier = modifier.heightIn(min = ControlSize.lg),
     ) {
-        Text(text, style = MaterialTheme.typography.labelLarge)
+        Text(text, style = MaterialTheme.typography.labelLarge, textAlign = TextAlign.Center)
     }
 }
 
@@ -394,19 +404,20 @@ internal fun FieldBox(
     inner: @Composable () -> Unit,
 ) {
     val colors = SesameTheme.colors
+    val shape = RoundedCornerShape(Radii.key)
     Box(
         modifier = Modifier
             .fillMaxWidth()
             .heightIn(min = ControlSize.lg)
-            .background(colors.fieldBg, RoundedCornerShape(Radii.md))
+            .background(if (focused) colors.fieldFocus else colors.fieldBg, shape)
             .border(
-                width = if (focused || invalid) 2.dp else 1.dp,
+                width = 1.5.dp,
                 color = when {
                     invalid -> colors.danger
-                    focused -> colors.focusRing
-                    else -> colors.borderInput
+                    focused -> colors.fieldRing
+                    else -> Color.Transparent
                 },
-                shape = RoundedCornerShape(Radii.md),
+                shape = shape,
             )
             .padding(contentPadding),
         contentAlignment = Alignment.CenterStart,
@@ -500,7 +511,7 @@ fun PasswordField(
                     view.isEnabled = enabled
                     view.contentDescription = label
                     view.setTextColor(colors.text.toArgb())
-                    view.setHintTextColor(colors.textFaint.toArgb())
+                    view.setHintTextColor(colors.textMuted.toArgb())
                     view.highlightColor = colors.accent.copy(alpha = 0.4f).toArgb()
                 },
                 onRelease = { view ->
@@ -551,26 +562,18 @@ fun FilterField(
 @Composable
 fun LoginRow(login: LoginSummary, onClick: (() -> Unit)?, modifier: Modifier = Modifier) {
     Column(modifier = modifier.fillMaxWidth()) {
-        Column(
-            verticalArrangement = Arrangement.Center,
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(Spacing.s3),
             modifier = Modifier
                 .fillMaxWidth()
                 .heightIn(min = 56.dp)
                 .let { if (onClick != null) it.clickable(onClick = onClick) else it }
-                .padding(vertical = Spacing.s3),
+                .padding(vertical = Spacing.s2),
         ) {
-            Text(
-                text = login.title,
-                style = MaterialTheme.typography.titleSmall,
-                color = SesameTheme.colors.text,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            if (login.username.isNotEmpty()) {
-                MetaText(login.username, Modifier.padding(top = 2.dp))
-            }
+            ItemAvatar(login.title, ItemKind.Login)
+            ItemTitle(login.title, login.username, Modifier.weight(1f))
         }
-        HorizontalDivider(color = SesameTheme.colors.borderSoft)
     }
 }
 

@@ -170,7 +170,7 @@ private fun SafetyCopyRow(
         Text(
             text = title,
             style = MaterialTheme.typography.titleSmall,
-            color = SesameTheme.colors.textHeading,
+            color = SesameTheme.colors.text,
             modifier = Modifier.padding(top = Spacing.s3),
         )
         MetaText(whenText, Modifier.padding(top = 2.dp))

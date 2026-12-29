@@ -123,7 +123,7 @@ private fun FormatRow(name: String, selected: Boolean, enabled: Boolean, onClick
                 onClick = null,
                 enabled = enabled,
                 colors = RadioButtonDefaults.colors(
-                    selectedColor = colors.accent,
+                    selectedColor = colors.accentLink,
                     unselectedColor = colors.borderInput,
                     disabledSelectedColor = colors.textMuted,
                     disabledUnselectedColor = colors.border,
@@ -169,7 +169,7 @@ private fun ReviewStage(ui: ImportUi, review: ImportStage.Review, actions: Impor
             Text(
                 text = note.title,
                 style = MaterialTheme.typography.titleSmall,
-                color = SesameTheme.colors.textHeading,
+                color = SesameTheme.colors.text,
             )
             MetaText(note.body, Modifier.padding(top = 2.dp))
         }
@@ -232,7 +232,7 @@ private fun CountRow(label: String, count: Int) {
             Text(
                 text = count.toString(),
                 style = MaterialTheme.typography.titleSmall,
-                color = SesameTheme.colors.textHeading,
+                color = SesameTheme.colors.text,
             )
         }
         HorizontalDivider(color = SesameTheme.colors.borderSoft)

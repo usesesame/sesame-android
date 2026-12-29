@@ -275,7 +275,7 @@ private fun SyncWaiting(actions: SyncActions) {
         Spacer(Modifier.height(Spacing.s5))
         LinearProgressIndicator(
             modifier = Modifier.fillMaxWidth().height(2.dp),
-            color = SesameTheme.colors.accent,
+            color = SesameTheme.colors.accentLink,
             trackColor = SesameTheme.colors.borderSoft,
         )
         Spacer(Modifier.height(Spacing.s2))

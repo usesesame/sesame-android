@@ -3,11 +3,8 @@ package app.usesesame.android.ui
 import androidx.annotation.DrawableRes
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -42,34 +39,12 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import app.usesesame.android.R
 import app.usesesame.android.theme.Radii
 import app.usesesame.android.theme.SesameTheme
 import app.usesesame.android.theme.Spacing
 
 private val LineIconSize = 22.dp
 private const val SETUP_STEPS = 3
-
-@Composable
-fun SesameMark(modifier: Modifier = Modifier, size: Dp = 88.dp) {
-    val rise = remember { Animatable(0f) }
-    LaunchedEffect(Unit) {
-        rise.animateTo(1f, spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessLow))
-    }
-    Image(
-        painter = painterResource(R.drawable.ic_sesame_mark),
-        contentDescription = null,
-        modifier = modifier
-            .size(size)
-            .graphicsLayer {
-                val value = rise.value
-                alpha = value.coerceIn(0f, 1f)
-                scaleX = 0.8f + 0.2f * value
-                scaleY = 0.8f + 0.2f * value
-                translationY = (1f - value) * 24.dp.toPx()
-            },
-    )
-}
 
 @Composable
 fun IconLine(
@@ -117,7 +92,7 @@ fun StepProgress(step: Int, modifier: Modifier = Modifier) {
                         .weight(1f)
                         .height(4.dp)
                         .background(
-                            if (reached) colors.accent else colors.borderSoft,
+                            if (reached) colors.accentLink else colors.borderSoft,
                             RoundedCornerShape(Radii.pill),
                         ),
                 )
@@ -141,7 +116,7 @@ fun ReadyCheck(modifier: Modifier = Modifier, diameter: Dp = 96.dp) {
         val stroke = diameter.toPx() * 0.06f
         val inset = stroke / 2f
         drawArc(
-            color = colors.accent,
+            color = colors.accentLink,
             startAngle = -90f,
             sweepAngle = 360f * ring.value,
             useCenter = false,
@@ -161,7 +136,7 @@ fun ReadyCheck(modifier: Modifier = Modifier, diameter: Dp = 96.dp) {
         measure.getSegment(0f, measure.length * tick.value, partial, true)
         drawPath(
             path = partial,
-            color = colors.accent,
+            color = colors.accentLink,
             style = Stroke(width = stroke, cap = StrokeCap.Round, join = StrokeJoin.Round),
         )
     }

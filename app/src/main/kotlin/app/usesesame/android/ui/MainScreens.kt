@@ -1,11 +1,15 @@
 package app.usesesame.android.ui
 
+import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
@@ -27,22 +31,23 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
-import androidx.compose.material3.NavigationBarItemDefaults
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -50,12 +55,17 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import app.usesesame.android.R
 import app.usesesame.android.theme.ControlSize
 import app.usesesame.android.theme.Radii
 import app.usesesame.android.theme.SesameTheme
 import app.usesesame.android.theme.Spacing
+import app.usesesame.android.theme.Weights
 import app.usesesame.android.vault.ItemKind
 import app.usesesame.android.vault.ItemSummary
 
@@ -88,23 +98,18 @@ fun MainFrame(
     onSelect: (Destination) -> Unit,
     content: @Composable () -> Unit,
 ) {
-    val colors = SesameTheme.colors
     val keyboardOpen = WindowInsets.ime.getBottom(LocalDensity.current) > 0
-    BoxWithConstraints(Modifier.fillMaxSize().background(colors.bg)) {
+    BoxWithConstraints(Modifier.fillMaxSize().background(SesameTheme.colors.frame)) {
         val rail = maxWidth >= RAIL_WIDE_WIDTH || (maxWidth >= RAIL_MIN_WIDTH && maxWidth > maxHeight)
         if (rail) {
             Row(
                 modifier = Modifier
                     .fillMaxSize()
-                    .windowInsetsPadding(
-                        WindowInsets.safeDrawing
-                            .only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom)
-                            .union(WindowInsets.ime),
-                    ),
+                    .windowInsetsPadding(WindowInsets.safeDrawing.union(WindowInsets.ime))
+                    .padding(end = SheetMargin, bottom = SheetMargin),
             ) {
                 RootRail(destination, onSelect)
-                VerticalDivider(color = colors.borderSoft)
-                Box(Modifier.weight(1f).fillMaxHeight()) { content() }
+                Box(Modifier.weight(1f).fillMaxHeight().sheet()) { content() }
             }
         } else {
             Column(
@@ -116,35 +121,82 @@ fun MainFrame(
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxWidth()
-                        .windowInsetsPadding(WindowInsets.ime.only(WindowInsetsSides.Bottom)),
+                        .windowInsetsPadding(WindowInsets.ime.only(WindowInsetsSides.Bottom))
+                        .padding(horizontal = SheetMargin)
+                        .padding(bottom = if (keyboardOpen) SheetMargin else 0.dp)
+                        .sheet(),
                 ) {
                     content()
                 }
-                if (!keyboardOpen) {
-                    HorizontalDivider(color = colors.borderSoft)
-                    NavigationBar(containerColor = colors.bg, tonalElevation = 0.dp) {
-                        Destination.entries.forEach { entry ->
-                            NavigationBarItem(
-                                selected = entry == destination,
-                                onClick = { onSelect(entry) },
-                                icon = {
-                                    Icon(painter = painterResource(entry.icon), contentDescription = null)
-                                },
-                                label = { Text(entry.label, style = MaterialTheme.typography.labelMedium) },
-                                colors = NavigationBarItemDefaults.colors(
-                                    selectedIconColor = colors.textHeading,
-                                    selectedTextColor = colors.textHeading,
-                                    unselectedIconColor = colors.textMuted,
-                                    unselectedTextColor = colors.textMuted,
-                                    indicatorColor = colors.chipBg,
-                                ),
-                            )
-                        }
-                    }
-                }
+                if (!keyboardOpen) RootBar(destination, onSelect)
             }
         }
     }
+}
+
+@Composable
+private fun RootBar(destination: Destination, onSelect: (Destination) -> Unit) {
+    val key = SesameTheme.colors.frameKey
+    val place by animateFloatAsState(
+        targetValue = destination.ordinal.toFloat(),
+        animationSpec = tween(durationMillis = 340, easing = Glide),
+        label = "place",
+    )
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom))
+            .padding(SheetMargin)
+            .drawBehind {
+                val width = size.width / Destination.entries.size
+                val start = width * place
+                val left = if (layoutDirection == LayoutDirection.Ltr) start else size.width - start - width
+                drawRoundRect(key, Offset(left, 0f), Size(width, size.height), CornerRadius(Radii.key.toPx()))
+            }
+            .selectableGroup(),
+    ) {
+        Destination.entries.forEach { entry ->
+            val selected = entry == destination
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(Spacing.s1, Alignment.CenterVertically),
+                modifier = Modifier
+                    .weight(1f)
+                    .heightIn(min = 56.dp)
+                    .clip(RoundedCornerShape(Radii.key))
+                    .selectable(selected = selected, role = Role.Tab, onClick = { onSelect(entry) })
+                    .padding(vertical = Spacing.s1),
+            ) {
+                RootIcon(entry, selected)
+                RootLabel(entry, selected, MaterialTheme.typography.labelSmall)
+            }
+        }
+    }
+}
+
+private val Glide = CubicBezierEasing(0.22f, 1f, 0.36f, 1f)
+
+@Composable
+private fun RootIcon(entry: Destination, selected: Boolean) {
+    val colors = SesameTheme.colors
+    Icon(
+        painter = painterResource(entry.icon),
+        contentDescription = null,
+        tint = if (selected) colors.frameMark else colors.frameInkMuted,
+        modifier = Modifier.size(20.dp),
+    )
+}
+
+@Composable
+private fun RootLabel(entry: Destination, selected: Boolean, style: TextStyle) {
+    val colors = SesameTheme.colors
+    Text(
+        text = entry.label,
+        style = style.copy(fontWeight = FontWeight(if (selected) Weights.BOLD else Weights.MEDIUM)),
+        color = if (selected) colors.frameInk else colors.frameInkMuted,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+    )
 }
 
 @Composable
@@ -155,49 +207,35 @@ private fun RootRail(destination: Destination, onSelect: (Destination) -> Unit) 
         fontScale >= 1.5f -> 176.dp
         else -> 136.dp
     }
-    val colors = SesameTheme.colors
-    Surface(color = colors.bg) {
-        Column(
-            verticalArrangement = Arrangement.spacedBy(Spacing.s1),
-            modifier = Modifier
-                .width(width)
-                .fillMaxHeight()
-                .padding(horizontal = Spacing.s2, vertical = Spacing.s3),
-        ) {
-            Destination.entries.forEach { entry ->
-                RootRailItem(entry, entry == destination, onSelect)
-            }
+    Column(
+        verticalArrangement = Arrangement.spacedBy(Spacing.s1),
+        modifier = Modifier
+            .width(width)
+            .fillMaxHeight()
+            .padding(horizontal = Spacing.s2, vertical = Spacing.s2)
+            .selectableGroup(),
+    ) {
+        Destination.entries.forEach { entry ->
+            RootRailItem(entry, entry == destination, onSelect)
         }
     }
 }
 
 @Composable
 private fun RootRailItem(entry: Destination, selected: Boolean, onSelect: (Destination) -> Unit) {
-    val colors = SesameTheme.colors
     Row(
         verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(Spacing.s3),
         modifier = Modifier
             .fillMaxWidth()
             .heightIn(min = ControlSize.lg)
-            .clip(RoundedCornerShape(Radii.md))
-            .then(if (selected) Modifier.background(colors.chipBg) else Modifier)
+            .clip(RoundedCornerShape(Radii.key))
+            .then(if (selected) Modifier.background(SesameTheme.colors.frameKey) else Modifier)
             .selectable(selected = selected, role = Role.Tab, onClick = { onSelect(entry) })
-            .semantics(mergeDescendants = true) { contentDescription = entry.label }
             .padding(horizontal = Spacing.s3, vertical = Spacing.s2),
     ) {
-        Icon(
-            painter = painterResource(entry.icon),
-            contentDescription = null,
-            tint = if (selected) colors.textHeading else colors.textMuted,
-            modifier = Modifier.size(20.dp),
-        )
-        Spacer(Modifier.width(Spacing.s3))
-        Text(
-            text = entry.label,
-            style = MaterialTheme.typography.labelLarge,
-            color = if (selected) colors.textHeading else colors.textMuted,
-            maxLines = 2,
-        )
+        RootIcon(entry, selected)
+        RootLabel(entry, selected, MaterialTheme.typography.labelLarge)
     }
 }
 
@@ -232,7 +270,6 @@ fun VaultScreen(
             SearchField(query, Copy.SEARCH, MAX_QUERY_LENGTH)
             Spacer(Modifier.height(Spacing.s1))
             KindFilterRow(kind, onSelectKind)
-            HorizontalDivider(color = SesameTheme.colors.borderSoft)
             when (content) {
                 VaultContent.Loading -> MetaText(Copy.LOADING, Modifier.padding(vertical = Spacing.s4))
                 is VaultContent.Failed -> ErrorText(
@@ -266,17 +303,17 @@ private fun HomeList(
     onOpenSync: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    LazyColumn(modifier = modifier.fillMaxWidth()) {
+    LazyColumn(modifier = modifier.fillMaxWidth(), contentPadding = PaddingValues(bottom = Spacing.s4)) {
         if (home.favourites.isNotEmpty()) {
             item(key = "favourites-heading") { ListHeading(Copy.FAVOURITES) }
             items(items = home.favourites, key = { "favourite-${it.id}" }) { item ->
-                ItemRow(item, showKind = true, showFavourite = false, onClick = { onOpenItem(item) })
+                ItemRow(item, showFavourite = false, onClick = { onOpenItem(item) })
             }
         }
         if (home.recent.isNotEmpty()) {
             item(key = "recent-heading") { ListHeading(Copy.RECENT) }
             items(items = home.recent, key = { "recent-${it.id}" }) { item ->
-                ItemRow(item, showKind = true, showFavourite = true, onClick = { onOpenItem(item) })
+                ItemRow(item, showFavourite = true, onClick = { onOpenItem(item) })
             }
         }
         if (home.allItems.isEmpty()) {
@@ -296,7 +333,7 @@ private fun HomeList(
         } else {
             item(key = "all-items-heading") { ListHeading(Copy.ALL_ITEMS) }
             items(items = home.allItems, key = { "all-${it.id}" }) { item ->
-                ItemRow(item, showKind = true, showFavourite = true, onClick = { onOpenItem(item) })
+                ItemRow(item, showFavourite = true, onClick = { onOpenItem(item) })
             }
         }
     }
@@ -310,7 +347,7 @@ private fun ItemList(
     onOpenItem: (ItemSummary) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    LazyColumn(modifier = modifier.fillMaxWidth()) {
+    LazyColumn(modifier = modifier.fillMaxWidth(), contentPadding = PaddingValues(bottom = Spacing.s4)) {
         if (browsing && kind == null) {
             item(key = "all-items-heading") { ListHeading(Copy.ALL_ITEMS) }
         }
@@ -327,7 +364,7 @@ private fun ItemList(
             }
         }
         items(items = list.items, key = { it.id }) { item ->
-            ItemRow(item, showKind = kind == null, showFavourite = true, onClick = { onOpenItem(item) })
+            ItemRow(item, showFavourite = true, onClick = { onOpenItem(item) })
         }
     }
 }

@@ -41,6 +41,7 @@ import app.usesesame.android.ui.Copy
 import app.usesesame.android.ui.Destination
 import app.usesesame.android.ui.GeneratorScreen
 import app.usesesame.android.ui.GeneratorViewModel
+import app.usesesame.android.ui.UnlockScreen
 import app.usesesame.android.ui.WelcomeScreen
 import app.usesesame.android.ui.HealthRoute
 import app.usesesame.android.ui.ImportRoute
@@ -412,14 +413,13 @@ private fun MainRoot() {
             onSecondary = { picker.launch(arrayOf("*/*")) },
         )
 
-        else -> PasswordScreen(
+        else -> UnlockScreen(
             title = if (recoveryUnlock) "Use recovery kit" else Copy.UNLOCK_TITLE,
             body = if (recoveryUnlock) "Enter your recovery kit to open the vault and choose a new master password." else null,
-            actionLabel = Copy.UNLOCK,
             password = password,
             error = error,
             busy = busy,
-            onAction = {
+            onUnlock = {
                 if (!password.isEmpty && !busy) {
                     busy = true
                     error = null

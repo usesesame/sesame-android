@@ -15,11 +15,7 @@ import app.usesesame.android.theme.SesameTheme
 fun SesameAppTheme(activity: ComponentActivity, content: @Composable () -> Unit) {
     val dark = LocalContext.current.sesame.theme.choice.isDark(isSystemInDarkTheme())
     SideEffect {
-        val style = if (dark) {
-            SystemBarStyle.dark(Color.TRANSPARENT)
-        } else {
-            SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT)
-        }
+        val style = SystemBarStyle.dark(Color.TRANSPARENT)
         activity.enableEdgeToEdge(statusBarStyle = style, navigationBarStyle = style)
     }
     SesameTheme(dark = dark, content = content)

@@ -24,6 +24,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -210,11 +211,11 @@ private fun SliderRow(
             valueRange = min.toFloat()..max.toFloat(),
             steps = max - min - 1,
             colors = SliderDefaults.colors(
-                thumbColor = colors.accent,
-                activeTrackColor = colors.accent,
+                thumbColor = colors.accentLink,
+                activeTrackColor = colors.accentLink,
                 inactiveTrackColor = colors.border,
-                activeTickColor = colors.onAccent,
-                inactiveTickColor = colors.borderStrong,
+                activeTickColor = colors.sheet,
+                inactiveTickColor = colors.borderInput,
             ),
             modifier = Modifier.semantics { contentDescription = label },
         )
@@ -253,15 +254,15 @@ internal fun ToggleRow(
                 onCheckedChange = null,
                 enabled = enabled,
                 colors = SwitchDefaults.colors(
-                    checkedThumbColor = colors.onAccent,
-                    checkedTrackColor = colors.accent,
-                    checkedBorderColor = colors.accent,
-                    uncheckedThumbColor = colors.textMuted,
-                    uncheckedTrackColor = colors.fieldBg,
-                    uncheckedBorderColor = colors.borderInput,
-                    disabledCheckedThumbColor = colors.onAccent,
-                    disabledCheckedTrackColor = colors.accent.copy(alpha = 0.5f),
-                    disabledCheckedBorderColor = colors.accent.copy(alpha = 0.5f),
+                    checkedThumbColor = Color.White,
+                    checkedTrackColor = colors.switchOn,
+                    checkedBorderColor = colors.switchOn,
+                    uncheckedThumbColor = Color.White,
+                    uncheckedTrackColor = colors.switchOff,
+                    uncheckedBorderColor = colors.switchOff,
+                    disabledCheckedThumbColor = Color.White,
+                    disabledCheckedTrackColor = colors.switchOn.copy(alpha = 0.5f),
+                    disabledCheckedBorderColor = Color.Transparent,
                 ),
             )
         }

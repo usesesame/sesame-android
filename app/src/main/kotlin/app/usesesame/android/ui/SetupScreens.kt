@@ -45,13 +45,13 @@ fun KitDisplay(kit: ByteArray, readable: Boolean, modifier: Modifier = Modifier)
     val colors = SesameTheme.colors
     val typeface = remember(context) { ResourcesCompat.getFont(context, R.font.spline_sans_mono) }
     val textSize = with(density) { TypeSize.heading.toPx() }
-    val paint = remember(typeface, textSize, colors.textHeading) {
+    val paint = remember(typeface, textSize, colors.text) {
         Paint(Paint.ANTI_ALIAS_FLAG).apply {
             this.typeface = typeface
             this.textSize = textSize
             letterSpacing = KIT_LETTER_SPACING
             fontVariationSettings = "'wght' ${Weights.BOLD}"
-            color = colors.textHeading.toArgb()
+            color = colors.text.toArgb()
         }
     }
     val description = if (readable) Copy.kitSpelled(kit) else Copy.KIT_DESCRIPTION

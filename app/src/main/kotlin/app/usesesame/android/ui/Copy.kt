@@ -88,7 +88,7 @@ object Copy {
         "Sesame could not save the recovery kit to a file. Try again, or write it down instead."
     const val SETUP_NAME_INVALID = "Choose a vault name of 1 to 64 characters without line breaks."
     const val SETUP_CHECKING = "Checking your vault"
-    const val UNLOCK_TITLE = "Unlock your vault"
+    const val UNLOCK_TITLE = "Open Sesame"
     const val VAULT_DAMAGED =
         "Sesame could not open the vault file on this phone because it is damaged or in a form Sesame cannot use. Sesame did not change the file, so do not clear Sesame's storage, which would delete the file and any safety copies kept with it. To use your items now, open the vault on another device that syncs it or from an encrypted backup you saved elsewhere."
     const val VAULT_UNREADABLE =

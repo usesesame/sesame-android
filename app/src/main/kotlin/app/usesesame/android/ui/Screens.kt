@@ -12,6 +12,7 @@ import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.style.TextAlign
 import app.usesesame.android.R
 import app.usesesame.android.theme.SesameTheme
 import app.usesesame.android.theme.Spacing
@@ -29,28 +30,44 @@ fun WelcomeScreen(
     onCreate: () -> Unit,
     onBringVault: () -> Unit,
 ) {
-    PageScreen(
-        header = {},
-        bottom = {
-            ErrorText(error)
-            Spacer(Modifier.height(Spacing.s2))
-            ButtonStack {
-                PrimaryButton(Copy.WELCOME_CREATE, onCreate)
-                SecondaryButton(Copy.WELCOME_HAVE_VAULT, onBringVault)
+    DoorScreen(Copy.WELCOME_TITLE) {
+        BodyText(Copy.WELCOME_BODY, textAlign = TextAlign.Center)
+        Column(Modifier.padding(vertical = Spacing.s3)) {
+            Copy.WELCOME_STEPS.forEachIndexed { index, step ->
+                IconLine(WelcomeStepIcons[index], step, order = index + 1)
             }
-        },
-    ) {
-        Spacer(Modifier.height(Spacing.s6))
-        SesameMark()
-        Spacer(Modifier.height(Spacing.s5))
-        PageHeader(Copy.WELCOME_TITLE, display = true)
-        Spacer(Modifier.height(Spacing.s1))
-        BodyText(Copy.WELCOME_BODY)
-        Spacer(Modifier.height(Spacing.s5))
-        Copy.WELCOME_STEPS.forEachIndexed { index, step ->
-            IconLine(WelcomeStepIcons[index], step, order = index + 1)
         }
-        Spacer(Modifier.height(Spacing.s4))
+        ErrorText(error, Modifier.padding(bottom = Spacing.s2))
+        ButtonStack {
+            PrimaryButton(Copy.WELCOME_CREATE, onCreate)
+            SecondaryButton(Copy.WELCOME_HAVE_VAULT, onBringVault)
+        }
+    }
+}
+
+@Composable
+fun UnlockScreen(
+    title: String,
+    body: String?,
+    password: PasswordInput,
+    error: String?,
+    busy: Boolean,
+    onUnlock: () -> Unit,
+    secondaryLabel: String,
+    onSecondary: () -> Unit,
+    fieldLabel: String = Copy.MASTER_PASSWORD,
+) {
+    DoorScreen(title) {
+        if (body != null) BodyText(body, Modifier.padding(bottom = Spacing.s2), textAlign = TextAlign.Center)
+        PasswordField(
+            input = password,
+            label = fieldLabel,
+            enabled = !busy,
+            onSubmit = { if (!busy) onUnlock() },
+        )
+        ErrorText(error, Modifier.fillMaxWidth().padding(top = Spacing.s2))
+        PrimaryButton(Copy.UNLOCK, onUnlock, Modifier.padding(top = Spacing.s3), enabled = !busy)
+        TextAction(secondaryLabel, onSecondary, Modifier.padding(top = Spacing.s1), enabled = !busy)
     }
 }
 
