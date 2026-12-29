@@ -44,7 +44,7 @@ object ImportCopy {
     const val DELETE_EXPORT =
         "Exports are usually readable plaintext. After checking the import and making a Sesame backup, securely remove the export file if you no longer need it."
     const val SAFETY_COPY_KEPT =
-        "Sesame kept a copy of your vault from before this import. You can find it under Settings, Backups."
+        "Sesame kept a copy of your vault from before this import. You can find it in Backups."
     const val OPEN_ACTION = "Import from another manager"
     const val EMPTY_VAULT_ACTION = "Import from another password manager"
     const val BITWARDEN_CSV_NOTE =

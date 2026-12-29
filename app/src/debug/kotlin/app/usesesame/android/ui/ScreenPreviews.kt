@@ -185,20 +185,20 @@ fun VaultLarge() {
 
 @Preview
 @Composable
-fun VaultAllLight() {
-    PreviewGallery(PreviewScreen.VaultAll, dark = false, fontScale = 1f)
+fun VaultFavouritesLight() {
+    PreviewGallery(PreviewScreen.VaultFavourites, dark = false, fontScale = 1f)
 }
 
 @Preview
 @Composable
-fun VaultAllDark() {
-    PreviewGallery(PreviewScreen.VaultAll, dark = true, fontScale = 1f)
+fun VaultFavouritesDark() {
+    PreviewGallery(PreviewScreen.VaultFavourites, dark = true, fontScale = 1f)
 }
 
 @Preview
 @Composable
-fun VaultAllLarge() {
-    PreviewGallery(PreviewScreen.VaultAll, dark = false, fontScale = 2f)
+fun VaultFavouritesLarge() {
+    PreviewGallery(PreviewScreen.VaultFavourites, dark = false, fontScale = 2f)
 }
 
 @Preview
@@ -1447,4 +1447,40 @@ fun CreateVaultSyncLight() {
 @Composable
 fun CreateVaultSyncDark() {
     PreviewGallery(PreviewScreen.CreateVaultSync, dark = true, fontScale = 1f)
+}
+
+@Preview
+@Composable
+fun VaultFilterLight() {
+    PreviewGallery(PreviewScreen.VaultFilter, dark = false, fontScale = 1f)
+}
+
+@Preview
+@Composable
+fun VaultFilterDark() {
+    PreviewGallery(PreviewScreen.VaultFilter, dark = true, fontScale = 1f)
+}
+
+@Preview
+@Composable
+fun VaultFilterLarge() {
+    PreviewGallery(PreviewScreen.VaultFilter, dark = false, fontScale = 2f)
+}
+
+@Preview
+@Composable
+fun MoreMenuLight() {
+    PreviewGallery(PreviewScreen.MoreMenu, dark = false, fontScale = 1f)
+}
+
+@Preview
+@Composable
+fun MoreMenuDark() {
+    PreviewGallery(PreviewScreen.MoreMenu, dark = true, fontScale = 1f)
+}
+
+@Preview
+@Composable
+fun MoreMenuLarge() {
+    PreviewGallery(PreviewScreen.MoreMenu, dark = false, fontScale = 2f)
 }

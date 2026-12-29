@@ -103,7 +103,6 @@ object Copy {
     const val APP_SETTINGS = "App settings"
     const val SECTION_VAULT = "Vault"
     const val SECTION_SECURITY = "Security"
-    const val SECTION_ORGANIZATION = "Organization"
     const val SECTION_APP = "App"
     const val MORE = "More"
     const val DONE = "Done"
@@ -141,16 +140,15 @@ object Copy {
     const val NOT_APPLICABLE = "Not applicable"
     const val ITEM_GONE = "That item is no longer in the vault."
     const val CODE_UNAVAILABLE = "Sesame cannot make a code from the saved seed."
-    const val SEARCH = "Search this vault"
+    const val SEARCH = "Search"
     const val FAVOURITES = "Favourites"
-    const val RECENT = "Recent"
+    const val RECENT = "Recently used"
+    const val SHOW = "Choose what to show"
+    const val ITEMS = "Items"
     const val ALL_ITEMS = "All items"
     const val FAVOURITE = "Favourite"
-    const val KIND_FILTER = "Filter by kind"
-    const val KIND_ALL = "All"
     const val NO_RESULTS = "No items match that search."
-    const val NO_ITEMS = "This vault has no items."
-    const val NO_ITEMS_OF_KIND = "This vault has no items of this kind."
+    const val NOTHING_HERE = "Nothing here yet."
     const val NO_MATCHES = "No logins match."
     const val FILTER = "Filter logins"
     const val AUTOFILL = "Autofill"
@@ -170,6 +168,7 @@ object Copy {
     const val GENERATOR_PASSPHRASE = "Passphrase"
     const val GENERATOR_COPY = "Copy"
     const val GENERATOR_AGAIN = "Generate again"
+    const val GENERATOR_NEW = "New"
     const val GENERATOR_LENGTH = "Length"
     const val GENERATOR_CHARACTERS = "Characters"
     const val GENERATOR_LOWERCASE = "Lowercase"
@@ -182,7 +181,6 @@ object Copy {
     const val GENERATOR_SEPARATOR = "Separator"
     const val GENERATOR_CAPITALISE = "Capitalise each word"
     const val GENERATOR_NUMBER = "Add a number"
-    const val GENERATOR_NUMBER_HINT = "Adds one digit to a random word."
     const val GENERATOR_FAILED = "Sesame could not generate a value. Try again."
     const val GENERATOR_VALUE = "Generated value"
     const val ADD = "Add"
@@ -298,7 +296,6 @@ object Copy {
     const val ADD_TAG = "Add a tag"
     const val REMOVE = "Remove"
     const val MOVE_TO_FOLDER = "Move to folder"
-    const val CURRENT = "Current"
     const val NO_FOLDERS = "You have no folders yet. Create one in Settings."
     const val HISTORY = "History"
     const val HISTORY_EMPTY = "No saved versions yet. Editing an item keeps its earlier version here for 30 days."
@@ -308,7 +305,7 @@ object Copy {
     const val RESTORE_VERSION_BODY = "Your current version is kept in History, so you can undo this."
     const val RESTORE_VERSION = "Restore this version"
     const val DELETE = "Delete"
-    const val DELETE_BODY = "It moves to Trash and stays there for 30 days. You can restore it from Settings."
+    const val DELETE_BODY = "It stays in Trash for 30 days, where you can restore it."
     const val TRASH = "Trash"
     const val TRASH_BODY = "Deleted items stay here for 30 days, then Sesame removes them for good."
     const val TRASH_EMPTY = "Trash is empty."
@@ -316,7 +313,6 @@ object Copy {
     const val FOLDERS_EMPTY = "No folders yet."
     const val FOLDER_NAME = "Folder name"
     const val FOLDER_CREATE = "Create"
-    const val FOLDER_RENAME = "Rename"
     const val FOLDER_DELETE_BODY = "Items in this folder move out of it. The items stay in your vault."
 
     fun setupProblem(problem: SetupProblem): String = when (problem) {
@@ -357,12 +353,9 @@ object Copy {
         Strength.VeryStrong -> "Very strong"
     }
 
-    fun generatorEntropy(bits: Int, strength: Strength) =
-        "About $bits bits. ${generatorStrength(strength)}."
+    fun fewer(what: String) = "$what, less"
 
-    fun generatorLength(length: Int) = "$length characters"
-
-    fun generatorWordCount(count: Int) = "$count words"
+    fun more(what: String) = "$what, more"
 
     fun separatorLabel(separator: Separator): String = when (separator) {
         Separator.Hyphen -> "Hyphen"
@@ -383,6 +376,8 @@ object Copy {
     fun hideAction(label: String) = "$HIDE $label"
 
     fun copyAction(label: String) = "$COPY $label"
+
+    fun chooseAction(label: String) = "Choose $label"
 
     fun openAction(label: String) = "$OPEN $label"
 
@@ -465,8 +460,16 @@ object Copy {
         ItemKind.CustomRecord -> "Custom record"
     }
 
-    fun kindFilterLabel(kind: ItemKind?): String = when (kind) {
-        null -> KIND_ALL
+    fun itemCount(count: Int) = "$count ${if (count == 1) "item" else "items"}"
+
+    fun shelfLabel(kind: ItemKind?, shelf: VaultShelf?): String = when {
+        shelf == VaultShelf.Favourites -> FAVOURITES
+        shelf == VaultShelf.Recent -> RECENT
+        kind != null -> kindFilterLabel(kind)
+        else -> ALL_ITEMS
+    }
+
+    fun kindFilterLabel(kind: ItemKind): String = when (kind) {
         ItemKind.Login -> "Logins"
         ItemKind.Card -> "Cards"
         ItemKind.SecureNote -> "Notes"

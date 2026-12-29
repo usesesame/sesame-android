@@ -3,6 +3,7 @@ package app.usesesame.android.ui
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -42,29 +43,31 @@ fun AppSettingsRoute(onBack: () -> Unit) {
         return
     }
     PageScreen(header = { PageHeader(Copy.APP_SETTINGS, onBack = back) }) {
-        SectionLabel("Theme")
-        ThemeChoice.entries.forEach { choice ->
-            ChoiceListRow(choice.label, choice == app.theme.choice) {
-                error = if (app.theme.select(choice)) null else "Sesame could not save this setting."
+        SettingTitle("Theme")
+        Segments(ThemeChoice.entries, app.theme.choice, { it.label }, "Theme", onSelect = { choice ->
+            error = if (app.theme.select(choice)) null else "Sesame could not save this setting."
+        })
+        SettingTitle("Auto-lock")
+        Segments(AutoLockChoice.entries, app.settings.choice, { it.label }, "Auto-lock", onSelect = { choice ->
+            if (app.settings.select(choice)) {
+                app.sessions.setIdleTimeoutMs(choice.milliseconds)
+                error = null
+            } else {
+                error = "Sesame could not save this setting."
             }
-        }
-        Spacer(Modifier.height(Spacing.s5))
-        SectionLabel("Auto-lock")
-        MetaText("Lock after this time without activity. Turning the screen off always locks the vault.")
-        AutoLockChoice.entries.forEach { choice ->
-            ChoiceListRow(choice.label, choice == app.settings.choice) {
-                if (app.settings.select(choice)) {
-                    app.sessions.setIdleTimeoutMs(choice.milliseconds)
-                    error = null
-                } else {
-                    error = "Sesame could not save this setting."
-                }
-            }
-        }
+        })
+        MetaText(
+            "Lock after this time without activity. Turning the screen off always locks the vault.",
+            Modifier.padding(top = Spacing.s2),
+        )
         ErrorText(error)
-        Spacer(Modifier.height(Spacing.s5))
-        SectionLabel("Licences")
-        bundledLicences.forEach { entry -> NavigationRow(entry.first, { licence = entry }) }
+        SettingTitle("Licences")
+        CardList(bundledLicences) { entry -> NavigationRow(entry.first, { licence = entry }) }
         Spacer(Modifier.height(Spacing.s5))
     }
+}
+
+@Composable
+private fun SettingTitle(text: String) {
+    SectionLabel(text, Modifier.padding(top = Spacing.s5, bottom = Spacing.s3))
 }

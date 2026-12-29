@@ -16,14 +16,14 @@ import app.usesesame.android.vault.VaultException
 const val SEARCH_DEBOUNCE_MS: Long = 150
 const val SEARCH_LIMIT: Int = 200
 const val MAX_QUERY_LENGTH: Int = 256
-const val HOME_RECENT_LIMIT: Int = 5
+
+enum class VaultShelf { Favourites, Recent }
 
 sealed interface VaultContent {
     data object Loading : VaultContent
 
     class Home(
         val favourites: List<ItemSummary>,
-        val recent: List<ItemSummary>,
         val allItems: List<ItemSummary>,
     ) : VaultContent
 
@@ -38,9 +38,9 @@ class VaultViewModel(
 ) : ViewModel() {
     val query = TextFieldState()
 
-    var vaultName by mutableStateOf("")
-        private set
     var kind by mutableStateOf<ItemKind?>(null)
+        private set
+    var shelf by mutableStateOf<VaultShelf?>(null)
         private set
     var content by mutableStateOf<VaultContent>(VaultContent.Loading)
         private set
@@ -73,8 +73,16 @@ class VaultViewModel(
     }
 
     fun selectKind(selected: ItemKind?) {
-        if (kind == selected) return
+        if (kind == selected && shelf == null) return
         kind = selected
+        shelf = null
+        request()
+    }
+
+    fun selectShelf(selected: VaultShelf) {
+        if (shelf == selected) return
+        shelf = selected
+        kind = null
         request()
     }
 
@@ -84,8 +92,9 @@ class VaultViewModel(
             request()
             return true
         }
-        if (kind != null) {
+        if (kind != null || shelf != null) {
             kind = null
+            shelf = null
             request()
             return true
         }
@@ -98,40 +107,38 @@ class VaultViewModel(
         val id = ++generation
         val text = query.text.toString().trim()
         val selected = kind
-        scheduler.runInBackground { load(id, text, selected) }
+        val from = shelf
+        scheduler.runInBackground { load(id, text, selected, from) }
     }
 
-    private fun load(id: Int, text: String, selected: ItemKind?) {
+    private fun load(id: Int, text: String, selected: ItemKind?, from: VaultShelf?) {
         if (id != generation) return
         val loaded = try {
             sessions.withSession { session ->
-                val name = session.vaultName()
-                val result = when {
+                when {
+                    from != null -> {
+                        val shelved = session.home().let { if (from == VaultShelf.Favourites) it.favourites else it.recent }
+                        if (text.isEmpty()) {
+                            VaultContent.Items(shelved, false)
+                        } else {
+                            val found = session.search(text, null, SEARCH_LIMIT).mapTo(mutableSetOf()) { it.id }
+                            VaultContent.Items(shelved.filter { it.id in found }, true)
+                        }
+                    }
                     text.isNotEmpty() -> VaultContent.Items(session.search(text, selected, SEARCH_LIMIT), true)
                     selected != null -> VaultContent.Items(session.items(selected), false)
-                    else -> {
-                        val home = session.home()
-                        val favouriteIds = home.favourites.mapTo(mutableSetOf()) { it.id }
-                        val recent = home.recent
-                            .filterNot { it.id in favouriteIds }
-                            .take(HOME_RECENT_LIMIT)
-                        VaultContent.Home(home.favourites, recent, session.items(null))
-                    }
+                    else -> VaultContent.Home(session.home().favourites, session.items(null))
                 }
-                name to result
             }
         } catch (failure: VaultException) {
             when (failure.kind) {
                 VaultErrorKind.Locked -> return
-                VaultErrorKind.InvalidInput -> null to VaultContent.Items(emptyList(), true)
-                else -> null to VaultContent.Failed(failure.kind)
+                VaultErrorKind.InvalidInput -> VaultContent.Items(emptyList(), true)
+                else -> VaultContent.Failed(failure.kind)
             }
         }
         scheduler.runOnMain {
-            if (id == generation && !closed) {
-                loaded.first?.let { vaultName = it }
-                content = loaded.second
-            }
+            if (id == generation && !closed) content = loaded
         }
     }
 
@@ -145,7 +152,7 @@ class VaultViewModel(
         generation += 1
         query.clearText()
         kind = null
-        vaultName = ""
+        shelf = null
         content = VaultContent.Loading
     }
 

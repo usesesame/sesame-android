@@ -12,12 +12,14 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import app.usesesame.android.theme.AvatarInk
 import app.usesesame.android.theme.AvatarTones
@@ -43,19 +45,19 @@ internal fun initials(title: String): String =
         .uppercase(Locale.ROOT)
 
 @Composable
-fun ItemAvatar(title: String, kind: ItemKind, modifier: Modifier = Modifier) {
+fun ItemAvatar(title: String, kind: ItemKind, modifier: Modifier = Modifier, size: Dp = 38.dp, back: Color? = null) {
     Box(
         contentAlignment = Alignment.Center,
         modifier = modifier
-            .size(38.dp)
-            .background(AvatarTones[avatarTone(title)], RoundedCornerShape(Radii.avatar))
+            .size(size)
+            .background(back ?: AvatarTones[avatarTone(title)], RoundedCornerShape(Radii.avatar))
             .semantics { contentDescription = Copy.kindLabel(kind) },
     ) {
         if (kind == ItemKind.Login) {
-            val size = with(LocalDensity.current) { 13.dp.toSp() }
+            val letters = with(LocalDensity.current) { (size * 0.34f).toSp() }
             Text(
                 text = initials(title),
-                style = MaterialTheme.typography.labelLarge.copy(fontSize = size, lineHeight = size),
+                style = MaterialTheme.typography.labelLarge.copy(fontSize = letters, lineHeight = letters),
                 color = AvatarInk,
                 maxLines = 1,
                 modifier = Modifier.clearAndSetSemantics {},
@@ -65,7 +67,7 @@ fun ItemAvatar(title: String, kind: ItemKind, modifier: Modifier = Modifier) {
                 painter = painterResource(kindIcon(kind)),
                 contentDescription = null,
                 tint = AvatarInk,
-                modifier = Modifier.size(18.dp),
+                modifier = Modifier.size(size * 0.47f),
             )
         }
     }
@@ -78,7 +80,7 @@ internal fun ItemTitle(title: String, subtitle: String, modifier: Modifier = Mod
             text = title,
             style = MaterialTheme.typography.labelLarge,
             color = SesameTheme.colors.text,
-            maxLines = 1,
+            maxLines = 2,
             overflow = TextOverflow.Ellipsis,
         )
         if (subtitle.isNotEmpty()) MetaText(subtitle, Modifier.padding(top = 1.dp))

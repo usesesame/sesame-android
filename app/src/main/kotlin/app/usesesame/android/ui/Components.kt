@@ -22,16 +22,15 @@ import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
@@ -44,21 +43,14 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.material3.ButtonColors
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
-import androidx.compose.material3.Button
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -68,7 +60,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -83,6 +75,7 @@ import androidx.compose.ui.unit.dp
 import androidx.core.content.res.ResourcesCompat
 import app.usesesame.android.R
 import app.usesesame.android.theme.ControlSize
+import app.usesesame.android.theme.PressFeel
 import app.usesesame.android.theme.Radii
 import app.usesesame.android.theme.SesameTheme
 import app.usesesame.android.theme.Spacing
@@ -125,7 +118,7 @@ fun PageHeader(
                     color = SesameTheme.colors.text,
                     modifier = Modifier
                         .weight(1f)
-                        .padding(start = if (onBack != null) Spacing.s2 else 0.dp)
+                        .offset(x = if (onBack != null) -Spacing.s2 else 0.dp)
                         .semantics { heading() },
                 )
                 if (!stack && headerActions != null) {
@@ -151,14 +144,7 @@ fun PageHeader(
 
 @Composable
 private fun BackButton(onClick: () -> Unit) {
-    IconButton(onClick = onClick, modifier = Modifier.size(ControlSize.lg)) {
-        Icon(
-            painter = painterResource(R.drawable.ic_chevron_right),
-            contentDescription = Copy.BACK,
-            tint = SesameTheme.colors.textMuted,
-            modifier = Modifier.size(20.dp).rotate(180f),
-        )
-    }
+    IconKey(R.drawable.ic_chevron_right, Copy.BACK, onClick, Modifier.offset(x = -Spacing.s3), turn = 180f)
 }
 
 @Composable
@@ -172,15 +158,8 @@ fun HeaderButton(
         TextAction(text, onClick, enabled = enabled)
         return
     }
-    Button(
-        onClick = onClick,
-        enabled = enabled,
-        shape = RoundedCornerShape(Radii.key),
-        colors = primaryColors(),
-        contentPadding = PaddingValues(horizontal = Spacing.s3),
-        modifier = Modifier.heightIn(min = ControlSize.lg),
-    ) {
-        Text(text, style = MaterialTheme.typography.labelLarge, textAlign = TextAlign.Center)
+    Key(onClick, goldKey(), enabled = enabled, contentPadding = PaddingValues(horizontal = Spacing.s4)) { ink ->
+        KeyLabel(text, ink)
     }
 }
 
@@ -221,12 +200,12 @@ fun PageScreen(
                         .fillMaxWidth()
                         .verticalScroll(rememberScrollState()),
                 ) {
-                    header()
-                    content()
+                    Box(Modifier.glideIn(1).padding(bottom = Spacing.s2)) { header() }
+                    Column(Modifier.fillMaxWidth().glideIn(2), content = content)
                 }
             } else {
-                header()
-                Column(modifier = Modifier.weight(1f).fillMaxWidth(), content = content)
+                Box(Modifier.glideIn(1).padding(bottom = Spacing.s2)) { header() }
+                Column(modifier = Modifier.weight(1f).fillMaxWidth().glideIn(2), content = content)
             }
             if (bottom != null) {
                 HorizontalDivider(Modifier.padding(top = Spacing.s2), color = SesameTheme.colors.borderSoft)
@@ -240,6 +219,7 @@ fun PageScreen(
 fun TabScreen(
     header: @Composable () -> Unit,
     maxWidth: Dp = ContentWidth.browsing,
+    toast: (@Composable () -> Unit)? = null,
     content: @Composable BoxScope.() -> Unit,
 ) {
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
@@ -250,9 +230,10 @@ fun TabScreen(
                 .padding(horizontal = Spacing.s4)
                 .padding(top = Spacing.s3),
         ) {
-            header()
-            Box(modifier = Modifier.weight(1f).fillMaxWidth(), content = content)
+            Box(Modifier.glideIn(1).padding(bottom = Spacing.s2)) { header() }
+            Box(modifier = Modifier.weight(1f).fillMaxWidth().glideIn(2), content = content)
         }
+        if (toast != null) Box(Modifier.align(Alignment.BottomCenter)) { toast() }
     }
 }
 
@@ -304,32 +285,23 @@ fun ErrorText(text: String?, modifier: Modifier = Modifier) {
 }
 
 @Composable
-private fun primaryColors(): ButtonColors = ButtonDefaults.buttonColors(
-    containerColor = SesameTheme.colors.gold,
-    contentColor = SesameTheme.colors.goldInk,
-    disabledContainerColor = SesameTheme.colors.off,
-    disabledContentColor = SesameTheme.colors.offInk,
-)
-
-@Composable
 fun PrimaryButton(
     text: String,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
 ) {
-    Button(
-        onClick = onClick,
-        enabled = enabled,
-        shape = RoundedCornerShape(Radii.key),
-        colors = primaryColors(),
-        contentPadding = PaddingValues(horizontal = Spacing.s5),
-        modifier = modifier
-            .fillMaxWidth()
-            .heightIn(min = ControlSize.lg),
-    ) {
-        Text(text, style = MaterialTheme.typography.labelLarge, textAlign = TextAlign.Center)
-    }
+    Key(onClick, goldKey(), modifier.fillMaxWidth(), enabled) { ink -> KeyLabel(text, ink) }
+}
+
+@Composable
+fun DangerButton(
+    text: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+) {
+    Key(onClick, dangerKey(), modifier.fillMaxWidth(), enabled) { ink -> KeyLabel(text, ink) }
 }
 
 @Composable
@@ -339,23 +311,7 @@ fun SecondaryButton(
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
 ) {
-    Button(
-        onClick = onClick,
-        enabled = enabled,
-        shape = RoundedCornerShape(Radii.key),
-        colors = ButtonDefaults.buttonColors(
-            containerColor = SesameTheme.colors.soft,
-            contentColor = SesameTheme.colors.text,
-            disabledContainerColor = SesameTheme.colors.off,
-            disabledContentColor = SesameTheme.colors.offInk,
-        ),
-        contentPadding = PaddingValues(horizontal = Spacing.s5),
-        modifier = modifier
-            .fillMaxWidth()
-            .heightIn(min = ControlSize.lg),
-    ) {
-        Text(text, style = MaterialTheme.typography.labelLarge, textAlign = TextAlign.Center)
-    }
+    Key(onClick, softKey(), modifier.fillMaxWidth(), enabled) { ink -> KeyLabel(text, ink) }
 }
 
 @Composable
@@ -366,17 +322,26 @@ fun TextAction(
     enabled: Boolean = true,
     destructive: Boolean = false,
 ) {
-    TextButton(
-        onClick = onClick,
-        enabled = enabled,
-        shape = RoundedCornerShape(Radii.md),
-        colors = ButtonDefaults.textButtonColors(
-            contentColor = if (destructive) SesameTheme.colors.danger else SesameTheme.colors.accentLink,
-            disabledContentColor = SesameTheme.colors.textMuted,
-        ),
-        modifier = modifier.heightIn(min = ControlSize.lg),
+    val colors = SesameTheme.colors
+    val ink = when {
+        !enabled -> colors.offInk
+        destructive -> colors.danger
+        else -> colors.accentLink
+    }
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = modifier
+            .clickable(
+                interactionSource = null,
+                indication = PressFeel(0.97f, colors.fieldRing, colors.wash, Radii.md),
+                enabled = enabled,
+                role = Role.Button,
+                onClick = onClick,
+            )
+            .defaultMinSize(minWidth = ControlSize.lg, minHeight = ControlSize.lg)
+            .padding(horizontal = Spacing.s3),
     ) {
-        Text(text, style = MaterialTheme.typography.labelLarge, textAlign = TextAlign.Center)
+        KeyLabel(text, ink)
     }
 }
 
@@ -401,6 +366,7 @@ internal fun FieldBox(
     focused: Boolean,
     contentPadding: PaddingValues = PaddingValues(horizontal = Spacing.s3),
     invalid: Boolean = false,
+    rest: Color = SesameTheme.colors.fieldBg,
     inner: @Composable () -> Unit,
 ) {
     val colors = SesameTheme.colors
@@ -409,7 +375,7 @@ internal fun FieldBox(
         modifier = Modifier
             .fillMaxWidth()
             .heightIn(min = ControlSize.lg)
-            .background(if (focused) colors.fieldFocus else colors.fieldBg, shape)
+            .background(if (focused) colors.fieldFocus else rest, shape)
             .border(
                 width = 1.5.dp,
                 color = when {

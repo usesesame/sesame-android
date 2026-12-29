@@ -15,7 +15,6 @@ import java.util.Locale
 
 object BackupCopy {
     const val TITLE = "Backups"
-    const val OPEN_ACTION = "Backups"
     const val STORED_HEADING = "Stored on this phone"
     const val NO_RECORD =
         "Sesame has no record of when this copy was imported, created or last replaced."
@@ -27,7 +26,7 @@ object BackupCopy {
     const val CREATE_HEADING = "Create encrypted backup"
     const val CREATE_BODY =
         "The file is encrypted with your master password and holds the whole vault. Keep it somewhere you control."
-    const val CREATE_ACTION = "Create encrypted backup"
+    const val CREATE_ACTION = "Create backup"
     const val CREATING = "Creating backup"
     const val SAVED = "Backup saved."
     const val SAVE_FAILED =
@@ -35,7 +34,7 @@ object BackupCopy {
     const val REPLACE_HEADING = "Replace from backup"
     const val REPLACE_BODY =
         "Choose a Sesame backup to replace the vault on this phone. Sesame reads the file in memory and checks it before anything changes."
-    const val REPLACE_ACTION = "Replace from backup"
+    const val CHOOSE_ACTION = "Choose a backup"
     const val OPENING = "Opening backup"
     const val PASSWORD_TITLE = "Open this backup"
     const val PASSWORD_BODY =

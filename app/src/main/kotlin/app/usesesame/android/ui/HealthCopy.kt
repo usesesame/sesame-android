@@ -3,12 +3,23 @@ package app.usesesame.android.ui
 import app.usesesame.android.vault.FindingKind
 
 object HealthCopy {
-    const val TITLE = "Checkup"
+    const val TITLE = "Security"
+    const val START = "Start fixing"
     const val NO_ISSUES = "No issues"
     const val NO_LOGINS = "This vault has no logins."
 
     fun summary(clean: Int, total: Int): String =
         if (total == 0) NO_LOGINS else "$clean of $total ${if (total == 1) "login" else "logins"} in good shape"
+
+    fun verdict(clean: Int, total: Int): String {
+        val affected = total - clean
+        return when {
+            total == 0 -> NO_LOGINS
+            affected == 0 -> "All logins look good"
+            affected == 1 -> "1 login needs a look"
+            else -> "$affected logins need a look"
+        }
+    }
 
     fun clearCount(count: Int) = "$count ${if (count == 1) "category" else "categories"} clear"
 

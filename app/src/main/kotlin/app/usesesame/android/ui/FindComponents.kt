@@ -1,9 +1,7 @@
 package app.usesesame.android.ui
 
 import androidx.annotation.DrawableRes
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -14,17 +12,12 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.selection.selectable
-import androidx.compose.foundation.selection.selectableGroup
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.InputTransformation
 import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.maxLength
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -40,12 +33,10 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.usesesame.android.R
-import app.usesesame.android.theme.Radii
 import app.usesesame.android.theme.SesameTheme
 import app.usesesame.android.theme.Spacing
 import app.usesesame.android.vault.ItemKind
@@ -82,7 +73,9 @@ fun SearchField(
     label: String,
     maxLength: Int,
     modifier: Modifier = Modifier,
+    onPane: Boolean = false,
 ) {
+    val rest = if (onPane) SesameTheme.colors.paneField else SesameTheme.colors.fieldBg
     var focused by remember { mutableStateOf(false) }
     BasicTextField(
         state = state,
@@ -92,7 +85,7 @@ fun SearchField(
         cursorBrush = SolidColor(SesameTheme.colors.text),
         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search, autoCorrectEnabled = false),
         decorator = { inner ->
-            FieldBox(focused) {
+            FieldBox(focused, rest = rest) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Icon(
                         painter = painterResource(R.drawable.ic_search),
@@ -122,49 +115,6 @@ fun SearchField(
             .semantics { contentDescription = label }
             .onFocusChanged { focused = it.isFocused },
     )
-}
-
-@Composable
-fun KindFilterRow(
-    selected: ItemKind?,
-    onSelect: (ItemKind?) -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    Row(
-        horizontalArrangement = Arrangement.spacedBy(Spacing.s2),
-        modifier = modifier
-            .fillMaxWidth()
-            .horizontalScroll(rememberScrollState())
-            .selectableGroup()
-            .semantics { contentDescription = Copy.KIND_FILTER },
-    ) {
-        ChoiceChip(Copy.kindFilterLabel(null), selected == null) { onSelect(null) }
-        kindFilterOrder.forEach { kind ->
-            ChoiceChip(Copy.kindFilterLabel(kind), selected == kind) { onSelect(kind) }
-        }
-    }
-}
-
-@Composable
-internal fun ChoiceChip(label: String, selected: Boolean, onClick: () -> Unit) {
-    val colors = SesameTheme.colors
-    val shape = RoundedCornerShape(Radii.pill)
-    Box(
-        contentAlignment = Alignment.Center,
-        modifier = Modifier
-            .heightIn(min = 48.dp)
-            .selectable(selected = selected, onClick = onClick, role = Role.RadioButton),
-    ) {
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelMedium,
-            color = if (selected) colors.accentLink else colors.textMuted,
-            maxLines = 1,
-            modifier = Modifier
-                .background(if (selected) colors.accentSoft else colors.fieldBg, shape)
-                .padding(horizontal = Spacing.s3, vertical = Spacing.s2),
-        )
-    }
 }
 
 @Composable
@@ -205,39 +155,36 @@ fun NavigationRow(
     @DrawableRes icon: Int? = null,
 ) {
     val colors = SesameTheme.colors
-    Column(modifier = modifier.fillMaxWidth()) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier
-                .fillMaxWidth()
-                .heightIn(min = 56.dp)
-                .clickable(onClick = onClick)
-                .padding(vertical = Spacing.s3),
-        ) {
-            if (icon != null) {
-                Icon(
-                    painter = painterResource(icon),
-                    contentDescription = null,
-                    tint = colors.accentLink,
-                    modifier = Modifier.size(22.dp),
-                )
-                Spacer(Modifier.width(Spacing.s4))
-            }
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = label,
-                    style = MaterialTheme.typography.titleSmall,
-                    color = colors.text,
-                )
-                if (detail != null) MetaText(detail, Modifier.padding(top = 2.dp))
-            }
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .heightIn(min = 56.dp)
+            .padding(vertical = Spacing.s3),
+    ) {
+        if (icon != null) {
             Icon(
-                painter = painterResource(R.drawable.ic_chevron_right),
+                painter = painterResource(icon),
                 contentDescription = null,
-                tint = colors.textMuted,
-                modifier = Modifier.size(20.dp),
+                tint = colors.accentLink,
+                modifier = Modifier.size(22.dp),
             )
+            Spacer(Modifier.width(Spacing.s4))
         }
-        HorizontalDivider(color = colors.borderSoft)
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.titleSmall,
+                color = colors.text,
+            )
+            if (detail != null) MetaText(detail, Modifier.padding(top = 2.dp))
+        }
+        Icon(
+            painter = painterResource(R.drawable.ic_chevron_right),
+            contentDescription = null,
+            tint = colors.textMuted,
+            modifier = Modifier.padding(start = Spacing.s2).size(18.dp),
+        )
     }
 }

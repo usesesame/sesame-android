@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.input.TextFieldState
@@ -186,6 +187,7 @@ internal fun KitPage(
         TextAction(
             text = if (readable) Copy.KIT_READABLE_OFF else Copy.KIT_READABLE,
             onClick = onToggleReadable,
+            modifier = Modifier.offset(x = -Spacing.s3),
             enabled = kit != null,
         )
         MetaText(Copy.KIT_READABLE_NOTE)
@@ -290,44 +292,45 @@ fun SetupDoneScreen(
         BodyText(Copy.DONE_BODY)
         Spacer(Modifier.height(Spacing.s5))
         SectionLabel(Copy.DONE_NEXT_LABEL)
-        Spacer(Modifier.height(Spacing.s1))
-        NextStepRow(
-            icon = R.drawable.ic_onboard_import,
-            title = Copy.DONE_IMPORT_TITLE,
-            detail = Copy.DONE_IMPORT_DETAIL,
-            onClick = { onAction(SetupDoneAction.Import) },
-            order = 1,
+        val steps = listOf<@Composable () -> Unit>(
+            {
+                NextStepRow(
+                    icon = R.drawable.ic_onboard_import,
+                    title = Copy.DONE_IMPORT_TITLE,
+                    detail = Copy.DONE_IMPORT_DETAIL,
+                    onClick = { onAction(SetupDoneAction.Import) },
+                    order = 1,
+                )
+            },
+            {
+                NextStepRow(
+                    icon = if (autofillSelected) R.drawable.ic_onboard_check else R.drawable.ic_onboard_autofill,
+                    title = if (autofillSelected) Copy.DONE_AUTOFILL_ON else Copy.DONE_AUTOFILL_TITLE,
+                    detail = if (autofillSelected) null else Copy.DONE_AUTOFILL_DETAIL,
+                    onClick = if (autofillSelected) null else ({ onAction(SetupDoneAction.Autofill) }),
+                    order = 2,
+                )
+            },
+            {
+                NextStepRow(
+                    icon = R.drawable.ic_backups,
+                    title = Copy.DONE_BACKUP_TITLE,
+                    detail = Copy.DONE_BACKUP_DETAIL,
+                    onClick = { onAction(SetupDoneAction.Backups) },
+                    order = 3,
+                )
+            },
+            {
+                NextStepRow(
+                    icon = R.drawable.ic_onboard_sync,
+                    title = Copy.DONE_SYNC_TITLE,
+                    detail = Copy.DONE_SYNC_DETAIL,
+                    onClick = { onAction(SetupDoneAction.Sync) },
+                    order = 4,
+                )
+            },
         )
-        if (autofillSelected) {
-            NextStepRow(
-                icon = R.drawable.ic_onboard_check,
-                title = Copy.DONE_AUTOFILL_ON,
-                onClick = null,
-                order = 2,
-            )
-        } else {
-            NextStepRow(
-                icon = R.drawable.ic_onboard_autofill,
-                title = Copy.DONE_AUTOFILL_TITLE,
-                detail = Copy.DONE_AUTOFILL_DETAIL,
-                onClick = { onAction(SetupDoneAction.Autofill) },
-                order = 2,
-            )
-        }
-        NextStepRow(
-            icon = R.drawable.ic_backup_create,
-            title = Copy.DONE_BACKUP_TITLE,
-            detail = Copy.DONE_BACKUP_DETAIL,
-            onClick = { onAction(SetupDoneAction.Backups) },
-            order = 3,
-        )
-        NextStepRow(
-            icon = R.drawable.ic_onboard_sync,
-            title = Copy.DONE_SYNC_TITLE,
-            detail = Copy.DONE_SYNC_DETAIL,
-            onClick = { onAction(SetupDoneAction.Sync) },
-            order = 4,
-        )
+        CardList(steps, Modifier.padding(top = Spacing.s3)) { step -> step() }
         Spacer(Modifier.height(Spacing.s4))
     }
 }

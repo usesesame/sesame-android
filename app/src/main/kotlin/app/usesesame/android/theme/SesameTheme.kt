@@ -1,5 +1,6 @@
 package app.usesesame.android.theme
 
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Typography
@@ -89,6 +90,9 @@ val SesameTypography = Typography(
     labelSmall = style(TypeSize.label, 16.sp, Weights.MEDIUM),
 )
 
+private fun rowFeel(colors: SesameColors) =
+    PressFeel(0.985f, colors.fieldRing, colors.wash, Radii.key, Spacing.s2)
+
 @Composable
 fun SesameTheme(
     dark: Boolean = isSystemInDarkTheme(),
@@ -131,6 +135,8 @@ fun SesameTheme(
         )
     }
     CompositionLocalProvider(LocalSesameColors provides colors) {
-        MaterialTheme(colorScheme = scheme, typography = SesameTypography, content = content)
+        MaterialTheme(colorScheme = scheme, typography = SesameTypography) {
+            CompositionLocalProvider(LocalIndication provides rowFeel(colors), content = content)
+        }
     }
 }

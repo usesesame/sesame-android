@@ -87,15 +87,13 @@ class VaultViewModelTest {
     private fun titles(): List<String> = (model.content as VaultContent.Items).items.map { it.title }
 
     @Test
-    fun openLoadsTheNameAndHomeOffTheCallingThread() {
+    fun openLoadsHomeOffTheCallingThread() {
         model.open()
         assertTrue(model.content is VaultContent.Loading)
         assertEquals(0, session().homeCalls)
         scheduler.runAllBackground()
         val home = model.content as VaultContent.Home
-        assertEquals("Example vault", model.vaultName)
         assertEquals(listOf("Example card", "Example mail"), home.favourites.map { it.title })
-        assertEquals(listOf("Example note", "Example shop"), home.recent.map { it.title })
         assertEquals(
             listOf(
                 "Example card",
@@ -114,37 +112,48 @@ class VaultViewModelTest {
     }
 
     @Test
-    fun recentLeavesOutFavouritesAndStopsAtFiveRows() {
-        val separateEngine = FakeVaultEngine()
-        separateEngine.items = (1..6).map { index ->
-            ItemSummary(
-                id = "recent-$index",
-                kind = ItemKind.Login,
-                title = "Recent $index",
-                subtitle = "",
-                favourite = index == 2,
-                lastUsedAt = (1_000 - index).toULong(),
-            )
-        } + ItemSummary(
-            id = "unused",
-            kind = ItemKind.Login,
-            title = "Unused",
-            subtitle = "",
-            favourite = false,
-            lastUsedAt = null,
-        )
-        val separateSessions = SessionHolder(separateEngine, { 1_000L }, NoIdleScheduler())
-        separateSessions.unlock("/vault/vault.sesame", separateEngine.correctPassword.copyOf())
-        val separateModel = VaultViewModel(separateSessions, scheduler)
-        separateModel.open()
+    fun favouritesShowsOnlyStarredItems() {
+        model.open()
         scheduler.runAllBackground()
-        val home = separateModel.content as VaultContent.Home
-        assertEquals(listOf("Recent 2"), home.favourites.map { it.title })
-        assertEquals(
-            listOf("Recent 1", "Recent 3", "Recent 4", "Recent 5", "Recent 6"),
-            home.recent.map { it.title },
-        )
-        assertEquals(7, home.allItems.size)
+        model.selectShelf(VaultShelf.Favourites)
+        scheduler.runAllBackground()
+        assertEquals(listOf("Example card", "Example mail"), titles())
+    }
+
+    @Test
+    fun recentlyUsedPutsTheLastUsedItemFirst() {
+        engine.items = listOf("Older" to 10, "Newest" to 30, "Middle" to 20).map { (title, usedAt) ->
+            ItemSummary(title, ItemKind.Login, title, "", false, usedAt.toULong())
+        } + ItemSummary("Unused", ItemKind.Login, "Unused", "", true, null)
+        sessions.lock()
+        sessions.unlock("/vault/vault.sesame", engine.correctPassword.copyOf())
+        model.selectShelf(VaultShelf.Recent)
+        scheduler.runAllBackground()
+        assertEquals(listOf("Newest", "Middle", "Older"), titles())
+    }
+
+    @Test
+    fun searchStaysInsideTheChosenShelf() {
+        model.selectShelf(VaultShelf.Favourites)
+        type("example")
+        scheduler.advance(SEARCH_DEBOUNCE_MS)
+        scheduler.runAllBackground()
+        assertEquals(listOf("Example card", "Example mail"), titles())
+    }
+
+    @Test
+    fun choosingAKindOrGoingBackLeavesTheShelf() {
+        model.selectShelf(VaultShelf.Favourites)
+        model.selectKind(ItemKind.Login)
+        assertNull(model.shelf)
+        scheduler.runAllBackground()
+        assertEquals(listOf("Example mail", "Example shop"), titles())
+        model.selectShelf(VaultShelf.Recent)
+        assertNull(model.kind)
+        assertTrue(model.back())
+        assertNull(model.shelf)
+        scheduler.runAllBackground()
+        assertTrue(model.content is VaultContent.Home)
     }
 
     @Test
@@ -277,7 +286,7 @@ class VaultViewModelTest {
     }
 
     @Test
-    fun lockingClearsTheQueryTheKindTheResultsAndTheName() {
+    fun lockingClearsTheQueryTheKindAndTheResults() {
         model.open()
         scheduler.runAllBackground()
         type("shop")
@@ -288,7 +297,6 @@ class VaultViewModelTest {
         sessions.lock()
         assertEquals("", model.query.text.toString())
         assertNull(model.kind)
-        assertEquals("", model.vaultName)
         assertTrue(model.content is VaultContent.Loading)
         assertEquals(0, scheduler.pendingDelayed())
     }
@@ -300,7 +308,6 @@ class VaultViewModelTest {
         sessions.lock()
         scheduler.runAllBackground()
         assertTrue(model.content is VaultContent.Loading)
-        assertEquals("", model.vaultName)
     }
 
     @Test
@@ -322,7 +329,6 @@ class VaultViewModelTest {
         model.open()
         scheduler.runAllBackground()
         assertTrue(model.content is VaultContent.Home)
-        assertEquals("Example vault", model.vaultName)
     }
 
     @Test

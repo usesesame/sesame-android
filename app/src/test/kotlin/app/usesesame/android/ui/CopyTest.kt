@@ -84,14 +84,14 @@ class CopyTest {
             assertTrue(Copy.kindLabel(it).isNotEmpty())
             assertTrue(Copy.kindFilterLabel(it).isNotEmpty())
         }
-        assertEquals("All", Copy.kindFilterLabel(null))
+        assertEquals("All items", Copy.shelfLabel(null, null))
         assertEquals(ItemKind.entries.toSet(), kindFilterOrder.toSet())
         assertEquals(ItemKind.entries.size, kindFilterOrder.size)
     }
 
     @Test
     fun emptyStateSentencesEndInAFullStopAndHaveNoDashes() {
-        listOf(Copy.NO_CODES, Copy.NO_CODE_MATCHES, Copy.NO_RESULTS, Copy.NO_ITEMS, Copy.NO_ITEMS_OF_KIND).forEach {
+        listOf(Copy.NO_CODES, Copy.NO_CODE_MATCHES, Copy.NO_RESULTS, Copy.NOTHING_HERE).forEach {
             assertTrue(it.endsWith("."))
             assertFalse(it.contains("\u2014") || it.contains("\u2013"))
         }

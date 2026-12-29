@@ -12,6 +12,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.compose.BackHandler
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -26,9 +27,14 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.LifecycleStartEffect
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import app.usesesame.android.ui.DoorFrame
+import app.usesesame.android.ui.LocalDoor
+import app.usesesame.android.ui.LocalRootNav
+import app.usesesame.android.ui.RootNav
 import app.usesesame.android.ui.SesameAppTheme
 import app.usesesame.android.session.HandlerSearchScheduler
 import app.usesesame.android.ui.BackupsRoute
@@ -95,7 +101,7 @@ class MainActivity : ComponentActivity() {
         applySecureWindow(hideOverlays = false)
         setContent {
             SesameAppTheme(this) {
-                MainRoot()
+                DoorFrame { MainRoot() }
             }
         }
     }
@@ -134,14 +140,14 @@ private fun MainRoot() {
     val context = LocalContext.current
     val app = context.sesame
     val scope = rememberCoroutineScope()
+    val door = LocalDoor.current
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
     var hasVault by remember { mutableStateOf(app.repository.hasVault()) }
     var unlocked by remember { mutableStateOf(app.sessions.isUnlocked()) }
     var autofillSelected by remember { mutableStateOf(false) }
     var pickedFile by remember { mutableStateOf<Uri?>(null) }
     var destination by rememberSaveable(stateSaver = destinationSaver) { mutableStateOf(Destination.Vault) }
-    var generatorOpen by rememberSaveable { mutableStateOf(false) }
     var importOpen by rememberSaveable { mutableStateOf(false) }
-    var backupsOpen by rememberSaveable { mutableStateOf(false) }
     var syncOpen by rememberSaveable { mutableStateOf(false) }
     var pcLinkOpen by rememberSaveable { mutableStateOf(false) }
     var bringVaultOpen by rememberSaveable { mutableStateOf(false) }
@@ -202,12 +208,11 @@ private fun MainRoot() {
             hasVault = app.repository.hasVault()
             recoveryUnlock = false
             destination = Destination.Vault
-            generatorOpen = false
             importOpen = false
-            backupsOpen = false
             syncOpen = false
             pcLinkOpen = false
             bringVaultOpen = false
+            if (hasVault && lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) door?.close()
         }
         onDispose { remove() }
     }
@@ -250,12 +255,16 @@ private fun MainRoot() {
         }
     }
     BackHandler(enabled = setup.step != null) { setup.back() }
+    val rootNav = remember {
+        RootNav(destination, onOpenSync = { syncOpen = true }, onLock = { app.sessions.lock() })
+    }
 
     fun unlock(bytes: ByteArray) {
         scope.launch {
             try {
                 withContext(Dispatchers.Default) { app.sessions.unlock(app.repository.vaultPath, bytes) }
                 unlocked = true
+                door?.open()
                 error = null
             } catch (failure: Exception) {
                 error = Copy.errorMessage(errorKind(failure))
@@ -274,6 +283,7 @@ private fun MainRoot() {
                     passwordChange.beginRecovery(held.copyOf())
                         recoveryUnlock = false
                     unlocked = true
+                    door?.open()
                     error = null
                 }
             } catch (failure: Exception) {
@@ -320,7 +330,7 @@ private fun MainRoot() {
                 when (action) {
                     SetupDoneAction.Import -> importOpen = true
                     SetupDoneAction.Autofill -> openAutofillSettings()
-                    SetupDoneAction.Backups -> backupsOpen = true
+                    SetupDoneAction.Backups -> destination = Destination.Backups
                     SetupDoneAction.Sync -> syncOpen = true
                 }
             },
@@ -328,31 +338,25 @@ private fun MainRoot() {
 
         unlocked && !setup.inspected -> SetupCheckingScreen()
 
-        unlocked -> UnlockedRoot(
-            destination = destination,
-            passwordChange = passwordChange,
-            recoveryReset = passwordChange.recoveryUnlockFlow,
-            onSelect = {
-                generatorOpen = false
-                destination = it
-            },
-            generatorOpen = generatorOpen,
-            onSetGeneratorOpen = { generatorOpen = it },
-            importOpen = importOpen,
-            onSetImportOpen = { importOpen = it },
-            backupsOpen = backupsOpen,
-            onSetBackupsOpen = { backupsOpen = it },
-            syncOpen = syncOpen,
-            onSetSyncOpen = { syncOpen = it },
-            takeSyncKit = setup::takeSyncKit,
-            pcLink = pcLink,
-            autofillSelected = autofillSelected,
-            settingsError = settingsError,
-            removeVault = removeVault,
-            onVaultRemoved = { refreshStatus() },
-            onLock = { app.sessions.lock() },
-            onOpenAutofillSettings = { openAutofillSettings() },
-        )
+        unlocked -> CompositionLocalProvider(LocalRootNav provides rootNav) {
+            UnlockedRoot(
+                destination = destination,
+                passwordChange = passwordChange,
+                recoveryReset = passwordChange.recoveryUnlockFlow,
+                onSelect = { destination = it },
+                importOpen = importOpen,
+                onSetImportOpen = { importOpen = it },
+                syncOpen = syncOpen,
+                onSetSyncOpen = { syncOpen = it },
+                takeSyncKit = setup::takeSyncKit,
+                pcLink = pcLink,
+                autofillSelected = autofillSelected,
+                settingsError = settingsError,
+                removeVault = removeVault,
+                onVaultRemoved = { refreshStatus() },
+                onOpenAutofillSettings = { openAutofillSettings() },
+            )
+        }
 
         !hasVault && pickedFile == null && bringVaultOpen -> BringVaultScreen(
             onBack = { bringVaultOpen = false },
@@ -439,12 +443,8 @@ private fun UnlockedRoot(
     passwordChange: PasswordChangeViewModel,
     recoveryReset: Boolean,
     onSelect: (Destination) -> Unit,
-    generatorOpen: Boolean,
-    onSetGeneratorOpen: (Boolean) -> Unit,
     importOpen: Boolean,
     onSetImportOpen: (Boolean) -> Unit,
-    backupsOpen: Boolean,
-    onSetBackupsOpen: (Boolean) -> Unit,
     syncOpen: Boolean,
     onSetSyncOpen: (Boolean) -> Unit,
     takeSyncKit: () -> ByteArray?,
@@ -453,7 +453,6 @@ private fun UnlockedRoot(
     settingsError: String?,
     removeVault: RemoveVaultViewModel,
     onVaultRemoved: () -> Unit,
-    onLock: () -> Unit,
     onOpenAutofillSettings: () -> Unit,
 ) {
     val app = LocalContext.current.sesame
@@ -531,10 +530,6 @@ private fun UnlockedRoot(
         }, onClose = {})
         return
     }
-    if (backupsOpen) {
-        BackupsRoute(backups) { onSetBackupsOpen(false) }
-        return
-    }
     if (pcLinkOpen) {
         PcLinkRoute(pcLink, { pcLinkOpen = false }, firstImport = false)
         return
@@ -555,12 +550,10 @@ private fun UnlockedRoot(
         )
         return
     }
-    var healthOpen by rememberSaveable { mutableStateOf(false) }
     val screen = navigation.current
     LaunchedEffect(screen == null) { if (screen == null) vault.refresh() }
     val leave: (Destination) -> Unit = {
         navigation.reset()
-        healthOpen = false
         pcLinkOpen = false
         onSetSyncOpen(false)
         onSelect(it)
@@ -583,58 +576,51 @@ private fun UnlockedRoot(
         is Screen.Editor -> ItemEditorRoute(screen.model, onDone = navigation::back)
         is Screen.History -> HistoryRoute(screen.item, navigation::back, leave)
         is Screen.FolderPicker -> FolderPickerRoute(screen.item, navigation::back)
-        Screen.Trash -> TrashRoute(navigation::back, leave)
         Screen.Folders -> FoldersRoute(navigation::back, leave)
-        null -> MainFrame(destination = destination, onSelect = leave) {
+        null -> {
+            BackHandler(enabled = destination != Destination.Vault) { leave(Destination.Vault) }
             when (destination) {
-                Destination.Vault -> if (generatorOpen) {
-                    GeneratorTab(generator) { onSetGeneratorOpen(false) }
-                } else {
-                    VaultTab(
-                        vault,
-                        onOpenItem = navigation::openItem,
-                        onOpenGenerator = { onSetGeneratorOpen(true) },
-                        onAdd = navigation::chooseKind,
-                        onOpenImport = { onSetImportOpen(true) },
-                        autofillSelected = autofillSelected,
-                        onOpenAutofillSettings = onOpenAutofillSettings,
-                        onOpenSync = { onSetSyncOpen(true) },
-                    )
-                }
-                Destination.Codes -> {
-                    BackHandler { leave(Destination.Vault) }
-                    CodesTab(codes)
-                }
-                Destination.Settings -> if (healthOpen) {
-                    HealthRoute(onBack = { healthOpen = false }, onOpenItem = navigation::openItem)
-                } else {
-                    LaunchedEffect(Unit) {
-                        pcLink.open()
-                        sync.open()
+                Destination.Backups -> BackupsRoute(backups, leave)
+                Destination.Trash -> TrashRoute(leave)
+                else -> MainFrame(destination = destination, onSelect = leave) {
+                    when (destination) {
+                        Destination.Codes -> CodesTab(codes)
+                        Destination.Security -> HealthRoute(onOpenItem = navigation::openItem)
+                        Destination.Generator -> GeneratorTab(generator)
+                        Destination.Settings -> {
+                            LaunchedEffect(Unit) {
+                                pcLink.open()
+                                sync.open()
+                            }
+                            SettingsScreen(
+                                autofillSelected = autofillSelected,
+                                settingsError = settingsError,
+                                onOpenAutofillSettings = onOpenAutofillSettings,
+                                onOpenFolders = navigation::openFolders,
+                                onOpenImport = { onSetImportOpen(true) },
+                                onOpenPasswordChange = { passwordChangeOpen = true },
+                                onOpenRecovery = recovery::show,
+                                onOpenPcLink = { pcLinkOpen = true },
+                                pcLinkDetail = pcLink.summary,
+                                onOpenSync = { onSetSyncOpen(true) },
+                                syncDetail = sync.summary,
+                                onOpenAppSettings = { appSettingsOpen = true },
+                                onRemoveVault = {
+                                    removeVault.open()
+                                    removeVaultOpen = true
+                                },
+                            )
+                        }
+                        else -> VaultTab(
+                            vault,
+                            onOpenItem = navigation::openItem,
+                            onAdd = navigation::chooseKind,
+                            onOpenImport = { onSetImportOpen(true) },
+                            autofillSelected = autofillSelected,
+                            onOpenAutofillSettings = onOpenAutofillSettings,
+                            onOpenSync = { onSetSyncOpen(true) },
+                        )
                     }
-                    BackHandler { leave(Destination.Vault) }
-                    SettingsScreen(
-                        autofillSelected = autofillSelected,
-                        settingsError = settingsError,
-                        onLock = onLock,
-                        onOpenAutofillSettings = onOpenAutofillSettings,
-                        onOpenFolders = navigation::openFolders,
-                        onOpenTrash = navigation::openTrash,
-                        onOpenHealth = { healthOpen = true },
-                        onOpenImport = { onSetImportOpen(true) },
-                        onOpenPasswordChange = { passwordChangeOpen = true },
-                        onOpenRecovery = recovery::show,
-                        onOpenBackups = { onSetBackupsOpen(true) },
-                        onOpenPcLink = { pcLinkOpen = true },
-                        pcLinkDetail = pcLink.summary,
-                        onOpenSync = { onSetSyncOpen(true) },
-                        syncDetail = sync.summary,
-                        onOpenAppSettings = { appSettingsOpen = true },
-                        onRemoveVault = {
-                            removeVault.open()
-                            removeVaultOpen = true
-                        },
-                    )
                 }
             }
         }
@@ -651,9 +637,8 @@ private fun CodesTab(codes: CodesViewModel) {
 }
 
 @Composable
-private fun GeneratorTab(generator: GeneratorViewModel, onClose: () -> Unit) {
+private fun GeneratorTab(generator: GeneratorViewModel) {
     LaunchedEffect(generator) { generator.open() }
-    BackHandler(onBack = onClose)
     GeneratorScreen(
         mode = generator.mode,
         onSelectMode = generator::selectMode,
@@ -667,7 +652,6 @@ private fun GeneratorTab(generator: GeneratorViewModel, onClose: () -> Unit) {
         failed = generator.failed,
         onRegenerate = generator::regenerate,
         onCopy = generator::copy,
-        onClose = onClose,
     )
 }
 
@@ -675,7 +659,6 @@ private fun GeneratorTab(generator: GeneratorViewModel, onClose: () -> Unit) {
 private fun VaultTab(
     vault: VaultViewModel,
     onOpenItem: (ItemSummary) -> Unit,
-    onOpenGenerator: () -> Unit,
     onAdd: () -> Unit,
     onOpenImport: () -> Unit,
     autofillSelected: Boolean,
@@ -688,17 +671,17 @@ private fun VaultTab(
             .drop(1)
             .collect { vault.queryEdited() }
     }
-    BackHandler(enabled = vault.query.text.isNotEmpty() || vault.kind != null) {
+    BackHandler(enabled = vault.query.text.isNotEmpty() || vault.kind != null || vault.shelf != null) {
         vault.back()
     }
     VaultScreen(
-        vaultName = vault.vaultName,
         query = vault.query,
         kind = vault.kind,
+        shelf = vault.shelf,
         content = vault.content,
         onSelectKind = vault::selectKind,
+        onSelectShelf = vault::selectShelf,
         onOpenItem = onOpenItem,
-        onOpenGenerator = onOpenGenerator,
         onAdd = onAdd,
         onOpenImport = onOpenImport,
         onOpenAutofillSettings = onOpenAutofillSettings,

@@ -26,6 +26,7 @@ import app.usesesame.android.vault.ItemDetail
 import app.usesesame.android.vault.VaultErrorKind
 import app.usesesame.android.vault.VaultException
 import app.usesesame.android.vault.displayNameOf
+import kotlinx.coroutines.launch
 
 @Composable
 fun AttachmentRoute(detail: ItemDetail, onBack: () -> Unit) {
@@ -80,7 +81,7 @@ fun AttachmentRoute(detail: ItemDetail, onBack: () -> Unit) {
     val remove = deleting
     if (remove != null) {
         ConfirmFrame(title = "Remove attachment?", body = "Remove ${remove.filename} from this document?", error = model.problem?.let(AttachmentCopy::message)) {
-            PrimaryButton(Copy.REMOVE, { model.remove(remove); deleting = null }, enabled = !model.busy)
+            DangerButton(Copy.REMOVE, { model.remove(remove); deleting = null }, enabled = !model.busy)
             SecondaryButton(Copy.CANCEL, { deleting = null }, enabled = !model.busy)
         }
         return

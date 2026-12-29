@@ -83,12 +83,14 @@ fun RecoveryReplacementScreen(
     PageScreen(
         header = { PageHeader(Copy.RECOVERY_KIT, onBack = if (busy) null else onClose) },
         bottom = {
-            if (status != null && (!status.pending || status.ready)) {
-                PrimaryButton(if (status.ready) "Get new recovery kit" else "Request a new recovery kit", onAuthorize, enabled = !busy)
-            }
-            if (status?.pending == true || error == VaultErrorKind.RecoveryRequestInvalid) {
-                SecondaryButton("Cancel request", onCancelRequest, enabled = !busy)
-                TextAction("Refresh", onRefresh, Modifier.fillMaxWidth(), enabled = !busy)
+            ButtonStack {
+                if (status != null && (!status.pending || status.ready)) {
+                    PrimaryButton(if (status.ready) "Get new recovery kit" else "Request a new recovery kit", onAuthorize, enabled = !busy)
+                }
+                if (status?.pending == true || error == VaultErrorKind.RecoveryRequestInvalid) {
+                    SecondaryButton("Cancel request", onCancelRequest, enabled = !busy)
+                    TextAction("Refresh", onRefresh, Modifier.fillMaxWidth(), enabled = !busy)
+                }
             }
         },
     ) {

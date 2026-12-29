@@ -3,19 +3,17 @@ package app.usesesame.android.ui
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.selection.selectableGroup
-import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.key
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -147,12 +145,12 @@ private fun PartView(model: ItemEditorViewModel, part: EditorPart) {
                 multiline = part.multiline,
                 monospace = part.monospace,
                 entry = part.entry,
+                choices = if (model.kind == ItemKind.WifiNetwork && part.key == "securityType") {
+                    wifiSecuritySuggestions
+                } else {
+                    emptyList()
+                },
             )
-            if (model.kind == ItemKind.WifiNetwork && part.key == "securityType") {
-                wifiSecuritySuggestions.forEach { suggestion ->
-                    TextAction(suggestion, { model.texts.getValue(part.key).setTextAndPlaceCursorAtEnd(suggestion) })
-                }
-            }
         }
         is EditorPart.Secret -> SecretEntry(
             model = model,
@@ -227,7 +225,7 @@ private fun SecretEntry(
         }
         ErrorText(reason?.let { Copy.validationMessage(it, key, label) })
         if (hint != null) MetaText(hint)
-        if (generates) TextAction(Copy.GENERATE, model::generatePassword)
+        if (generates) TextAction(Copy.GENERATE, model::generatePassword, Modifier.offset(x = -Spacing.s3))
         if (stored) StoredSecretNotice(isRemoved, removable) { model.setRemoved(key, it) }
     }
 }
@@ -305,17 +303,13 @@ private fun CustomRowView(model: ItemEditorViewModel, index: Int, row: CustomRow
             error = model.errors["field:$index:label"]?.let { Copy.validationMessage(it, "field:$index:label", labelText) },
             maxLength = MAX_CUSTOM_LABEL_LENGTH,
         )
-        Row(
-            horizontalArrangement = Arrangement.spacedBy(Spacing.s2),
-            modifier = Modifier
-                .fillMaxWidth()
-                .selectableGroup()
-                .semantics { contentDescription = Copy.customFieldRowLabel(position, Copy.FIELD_CUSTOM_KIND.lowercase()) },
-        ) {
-            CustomKind.entries.forEach { kind ->
-                ChoiceChip(Copy.customKindLabel(kind.key), row.kind == kind) { model.setRowKind(row, kind) }
-            }
-        }
+        Segments(
+            options = CustomKind.entries,
+            selected = row.kind,
+            label = { Copy.customKindLabel(it.key) },
+            description = Copy.customFieldRowLabel(position, Copy.FIELD_CUSTOM_KIND.lowercase()),
+            onSelect = { model.setRowKind(row, it) },
+        )
         val valueReason = model.errors["field:$index:value"] ?: model.errors["field:$index"]
         if (row.kind == CustomKind.Secret) {
             key(row.secret) {
@@ -340,7 +334,9 @@ private fun CustomRowView(model: ItemEditorViewModel, index: Int, row: CustomRow
         TextAction(
             Copy.REMOVE_FIELD,
             { model.removeRow(row) },
-            Modifier.semantics { contentDescription = Copy.customFieldRowLabel(position, Copy.REMOVE.lowercase()) },
+            Modifier
+                .offset(x = -Spacing.s3)
+                .semantics { contentDescription = Copy.customFieldRowLabel(position, Copy.REMOVE.lowercase()) },
             destructive = true,
         )
     }
@@ -360,10 +356,8 @@ fun FolderChoiceScreen(
     ) {
         ErrorText(error)
         Spacer(Modifier.height(Spacing.s3))
-        HorizontalDivider(color = SesameTheme.colors.borderSoft)
-        ChoiceListRow(Copy.NO_FOLDER, currentId == null) { onPick(null) }
-        folders.forEach { folder ->
-            ChoiceListRow(folder.name, currentId == folder.id) { onPick(folder.id) }
+        CardList(listOf<Folder?>(null) + folders) { folder ->
+            ChoiceListRow(folder?.name ?: Copy.NO_FOLDER, currentId == folder?.id) { onPick(folder?.id) }
         }
         if (folders.isEmpty()) MetaText(Copy.NO_FOLDERS, Modifier.padding(vertical = Spacing.s4))
     }

@@ -14,13 +14,13 @@ import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.RadioButton
-import androidx.compose.material3.RadioButtonDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.Role
@@ -75,20 +75,19 @@ private fun ChooseStage(ui: ImportUi, reading: Boolean, actions: ImportActions) 
         BodyText(ImportCopy.INTRO)
         Spacer(Modifier.height(Spacing.s4))
         SectionLabel(ImportCopy.FORMAT_LABEL)
-        Column(
+        CardList(
+            rows = ui.formats,
             modifier = Modifier
-                .fillMaxWidth()
+                .padding(top = Spacing.s3)
                 .selectableGroup()
                 .semantics { contentDescription = ImportCopy.FORMAT_LABEL },
-        ) {
-            ui.formats.forEach { format ->
-                FormatRow(
-                    name = format.name,
-                    selected = format.id == ui.selectedId,
-                    enabled = !reading,
-                    onClick = { actions.onSelectFormat(format.id) },
-                )
-            }
+        ) { format ->
+            FormatRow(
+                name = format.name,
+                selected = format.id == ui.selectedId,
+                enabled = !reading,
+                onClick = { actions.onSelectFormat(format.id) },
+            )
         }
         if (ui.selectedId == ImportCopy.BITWARDEN_CSV_ID) {
             Spacer(Modifier.height(Spacing.s3))
@@ -102,35 +101,22 @@ private fun ChooseStage(ui: ImportUi, reading: Boolean, actions: ImportActions) 
 @Composable
 private fun FormatRow(name: String, selected: Boolean, enabled: Boolean, onClick: () -> Unit) {
     val colors = SesameTheme.colors
-    Column(modifier = Modifier.fillMaxWidth()) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier
-                .fillMaxWidth()
-                .heightIn(min = 56.dp)
-                .selectable(selected = selected, enabled = enabled, role = Role.RadioButton, onClick = onClick)
-                .padding(vertical = Spacing.s2),
-        ) {
-            Text(
-                text = name,
-                style = MaterialTheme.typography.titleSmall,
-                color = if (enabled) colors.text else colors.textMuted,
-                modifier = Modifier.weight(1f),
-            )
-            Spacer(Modifier.width(Spacing.s3))
-            RadioButton(
-                selected = selected,
-                onClick = null,
-                enabled = enabled,
-                colors = RadioButtonDefaults.colors(
-                    selectedColor = colors.accentLink,
-                    unselectedColor = colors.borderInput,
-                    disabledSelectedColor = colors.textMuted,
-                    disabledUnselectedColor = colors.border,
-                ),
-            )
-        }
-        HorizontalDivider(color = colors.borderSoft)
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier
+            .fillMaxWidth()
+            .selectable(selected = selected, enabled = enabled, role = Role.RadioButton, onClick = onClick)
+            .heightIn(min = 56.dp)
+            .padding(vertical = Spacing.s2),
+    ) {
+        Text(
+            text = name,
+            style = MaterialTheme.typography.titleSmall,
+            color = if (enabled) colors.text else colors.textMuted,
+            modifier = Modifier.weight(1f),
+        )
+        Spacer(Modifier.width(Spacing.s3))
+        CheckMark(checked = selected, round = true)
     }
 }
 

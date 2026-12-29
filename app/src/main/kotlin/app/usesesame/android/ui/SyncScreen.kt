@@ -1,14 +1,11 @@
 package app.usesesame.android.ui
 
-import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.LinearProgressIndicator
@@ -152,19 +149,19 @@ private fun SyncNotLinked(
         BodyText(SyncCopy.INTRO)
         Spacer(Modifier.height(Spacing.s5))
         SectionLabel(SyncCopy.CHOOSE_SERVER)
-        Row(
-            horizontalArrangement = Arrangement.spacedBy(Spacing.s2),
-            modifier = Modifier.horizontalScroll(rememberScrollState()),
-        ) {
-            ChoiceChip(
-                label = SyncCopy.OFFICIAL,
-                selected = stage.choice == SyncServerChoice.Official,
-            ) { actions.onSelectServer(SyncServerChoice.Official) }
-            ChoiceChip(
-                label = SyncCopy.SELF_HOSTED,
-                selected = stage.choice == SyncServerChoice.SelfHosted,
-            ) { actions.onSelectServer(SyncServerChoice.SelfHosted) }
-        }
+        Segments(
+            options = SyncServerChoice.entries,
+            selected = stage.choice,
+            label = {
+                when (it) {
+                    SyncServerChoice.Official -> SyncCopy.OFFICIAL
+                    SyncServerChoice.SelfHosted -> SyncCopy.SELF_HOSTED
+                }
+            },
+            description = SyncCopy.CHOOSE_SERVER,
+            onSelect = actions.onSelectServer,
+            modifier = Modifier.padding(top = Spacing.s2),
+        )
         Spacer(Modifier.height(Spacing.s4))
         if (stage.choice == SyncServerChoice.SelfHosted) {
             FilterField(address, SyncCopy.ADDRESS)
@@ -322,10 +319,10 @@ private fun SyncJoined(stage: SyncStage.Joined, actions: SyncActions) {
         Spacer(Modifier.height(Spacing.s4))
         HorizontalDivider(color = SesameTheme.colors.borderSoft)
         Spacer(Modifier.height(Spacing.s2))
-        TextAction(SyncCopy.SHOW_BACKUPS, actions.onShowBackups, enabled = !stage.busy)
-        TextAction(SyncCopy.LEAVE, actions.onRequestLeave, enabled = !stage.busy, destructive = true)
+        TextAction(SyncCopy.SHOW_BACKUPS, actions.onShowBackups, Modifier.offset(x = -Spacing.s3), enabled = !stage.busy)
+        TextAction(SyncCopy.LEAVE, actions.onRequestLeave, Modifier.offset(x = -Spacing.s3), enabled = !stage.busy, destructive = true)
         MetaText(SyncCopy.LEAVE_BODY, Modifier.padding(bottom = Spacing.s2))
-        TextAction(SyncCopy.UNLINK, actions.onRequestUnlink, enabled = !stage.busy, destructive = true)
+        TextAction(SyncCopy.UNLINK, actions.onRequestUnlink, Modifier.offset(x = -Spacing.s3), enabled = !stage.busy, destructive = true)
         MetaText(SyncCopy.UNLINK_BODY)
         Spacer(Modifier.height(Spacing.s4))
     }
@@ -468,7 +465,7 @@ private fun SyncLeave(stage: SyncStage.Leave, actions: SyncActions, password: Pa
         },
         bottom = {
             ButtonStack {
-                PrimaryButton(
+                DangerButton(
                     text = when {
                         stage.stopJoining && stage.working -> SyncCopy.STOPPING_JOIN
                         stage.stopJoining -> SyncCopy.STOP_JOINING
@@ -506,7 +503,7 @@ private fun SyncUnlink(stage: SyncStage.Unlink, actions: SyncActions) {
         header = { PageHeader(SyncCopy.UNLINK_TITLE, onBack = if (stage.working) null else actions.onBack) },
         bottom = {
             ButtonStack {
-                PrimaryButton(
+                DangerButton(
                     text = if (stage.working) SyncCopy.UNLINKING else SyncCopy.UNLINK,
                     onClick = actions.onConfirmUnlink,
                     enabled = !stage.working,

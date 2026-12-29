@@ -1,5 +1,10 @@
 package app.usesesame.android.ui
 
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -23,22 +28,39 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.RoundRect
+import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.scale
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.toSize
 import app.usesesame.android.R
+import app.usesesame.android.theme.Motion
 import app.usesesame.android.theme.SesameTheme
 import app.usesesame.android.theme.Spacing
 
@@ -48,10 +70,13 @@ private val StepInsets = listOf(46.dp, 102.dp, 170.dp, 252.dp)
 private val LowWindow = 480.dp
 
 @Composable
-fun DoorScreen(title: String, content: @Composable ColumnScope.() -> Unit) {
+fun DoorScreen(title: String, turning: Boolean = false, content: @Composable ColumnScope.() -> Unit) {
     val colors = SesameTheme.colors
     BoxWithConstraints(Modifier.fillMaxSize().background(colors.hall)) {
         val low = maxHeight < LowWindow
+        val door = LocalDoor.current
+        val rise = rememberEntrance(DOOR_IN_MS)
+        val spread = rememberEntrance(STEPS_IN_MS)
         Box(
             contentAlignment = Alignment.Center,
             modifier = Modifier
@@ -66,14 +91,21 @@ fun DoorScreen(title: String, content: @Composable ColumnScope.() -> Unit) {
                 modifier = Modifier
                     .widthIn(max = DoorWidth)
                     .fillMaxWidth()
+                    .onGloballyPositioned { place ->
+                        door?.stands(Rect(place.positionInRoot(), place.size.toSize()), low)
+                    }
+                    .graphicsLayer { translationY = (1f - Motion.Glide.transform(rise.value)) * 20.dp.toPx() }
                     .drawBehind {
-                        colors.steps.indices.reversed().forEach { drawDoor(colors.steps[it], StepInsets[it], low) }
-                        drawDoor(colors.surface, 0.dp, low)
+                        val bounds = Rect(Offset.Zero, size)
+                        scale(0.94f + 0.06f * Motion.Glide.transform(spread.value)) {
+                            drawSteps(colors.steps, bounds, low)
+                        }
+                        drawPath(doorway(bounds, 0f, low), colors.surface)
                     }
                     .padding(horizontal = 26.dp)
                     .padding(top = if (low) Spacing.s5 else 42.dp, bottom = 26.dp),
             ) {
-                if (!low) DoorKey()
+                if (!low) DoorKey(turning)
                 Text(
                     text = title,
                     style = MaterialTheme.typography.displaySmall,
@@ -89,17 +121,24 @@ fun DoorScreen(title: String, content: @Composable ColumnScope.() -> Unit) {
     }
 }
 
-private fun DrawScope.drawDoor(color: Color, inset: Dp, low: Boolean) {
-    val spread = inset.toPx()
+private fun DrawScope.drawSteps(steps: List<Color>, bounds: Rect, low: Boolean) {
+    steps.indices.reversed().forEach { drawPath(doorway(bounds, StepInsets[it].toPx(), low), steps[it]) }
+}
+
+private fun Density.doorway(bounds: Rect, spread: Float, low: Boolean): Path {
     val foot = CornerRadius(DoorFoot.toPx() + spread)
-    val arch = if (low) foot else CornerRadius(size.width / 2 + spread)
-    val outline = Rect(-spread, -spread, size.width + spread, size.height + spread)
-    drawPath(Path().apply { addRoundRect(RoundRect(outline, arch, arch, foot, foot)) }, color)
+    val arch = if (low) foot else CornerRadius(bounds.width / 2 + spread)
+    return Path().apply { addRoundRect(RoundRect(bounds.inflate(spread), arch, arch, foot, foot)) }
 }
 
 @Composable
-private fun DoorKey() {
+private fun DoorKey(turning: Boolean) {
     val colors = SesameTheme.colors
+    val turn by animateFloatAsState(
+        targetValue = if (turning) 90f else 0f,
+        animationSpec = tween(KEY_TURN_MS, easing = Motion.EaseOut),
+        label = "key",
+    )
     Box(
         contentAlignment = Alignment.Center,
         modifier = Modifier.size(66.dp).background(colors.gold, CircleShape),
@@ -108,7 +147,101 @@ private fun DoorKey() {
             painter = painterResource(R.drawable.ic_keyhole),
             contentDescription = null,
             tint = colors.goldInk,
-            modifier = Modifier.size(width = 21.dp, height = 30.dp),
+            modifier = Modifier.size(width = 21.dp, height = 30.dp).graphicsLayer { rotationZ = turn },
         )
+    }
+}
+
+private const val DOOR_IN_MS = 600
+private const val STEPS_IN_MS = 800
+private const val KEY_TURN_MS = 500
+private const val OPEN_MS = 600
+private const val CLOSE_MS = 840
+private const val SHUT_AT = 0.65f
+private const val FADE_AT = 0.77f
+
+private enum class DoorMove { Open, Close }
+
+class DoorState {
+    private var bounds by mutableStateOf<Rect?>(null)
+    private var low by mutableStateOf(false)
+    private var move by mutableStateOf<DoorMove?>(null)
+
+    internal fun stands(at: Rect, lowWindow: Boolean) {
+        bounds = at
+        low = lowWindow
+    }
+
+    fun open() {
+        move = DoorMove.Open
+    }
+
+    fun close() {
+        move = DoorMove.Close
+    }
+
+    @Composable
+    internal fun Overlay() {
+        val moving = move ?: return
+        key(moving) {
+            val progress = remember { Animatable(0f) }
+            LaunchedEffect(progress) {
+                val duration = if (moving == DoorMove.Open) OPEN_MS else CLOSE_MS
+                progress.animateTo(1f, tween(duration, easing = LinearEasing))
+                if (move == moving) move = null
+            }
+            Box(
+                Modifier.fillMaxSize().graphicsLayer {
+                    alpha = if (moving == DoorMove.Open) 1f else 1f - ((progress.value - FADE_AT) / (1f - FADE_AT)).coerceIn(0f, 1f)
+                },
+            ) {
+                if (moving == DoorMove.Close) EmptyRoom()
+                DoorWall { doorScale(moving == DoorMove.Open, progress.value) }
+            }
+        }
+    }
+
+    @Composable
+    private fun DoorWall(growth: () -> Float) {
+        val colors = SesameTheme.colors
+        Canvas(Modifier.fillMaxSize().graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }) {
+            drawRect(colors.hall)
+            val opening = bounds ?: return@Canvas
+            scale(growth(), opening.center) {
+                drawSteps(colors.steps, opening, low)
+                drawPath(doorway(opening, 0f, low), Color.Black, blendMode = BlendMode.Clear)
+            }
+        }
+    }
+}
+
+internal fun doorScale(opening: Boolean, progress: Float): Float = if (opening) {
+    1f + 6f * Motion.DoorOpen.transform(progress)
+} else {
+    5f - 4f * Motion.DoorClose.transform((progress / SHUT_AT).coerceAtMost(1f))
+}
+
+@Composable
+private fun EmptyRoom() {
+    Box(
+        Modifier
+            .fillMaxSize()
+            .background(SesameTheme.colors.frame)
+            .windowInsetsPadding(WindowInsets.safeDrawing)
+            .padding(start = SheetMargin, end = SheetMargin, bottom = 64.dp + SheetMargin)
+            .sheet(),
+    )
+}
+
+val LocalDoor = staticCompositionLocalOf<DoorState?> { null }
+
+@Composable
+fun DoorFrame(content: @Composable () -> Unit) {
+    val door = remember { DoorState() }
+    CompositionLocalProvider(LocalDoor provides door) {
+        Box(Modifier.fillMaxSize()) {
+            content()
+            door.Overlay()
+        }
     }
 }

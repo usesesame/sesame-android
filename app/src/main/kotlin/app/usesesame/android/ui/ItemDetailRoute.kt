@@ -71,7 +71,7 @@ fun ItemDetailRoute(
             body = Copy.DELETE_BODY,
             error = model.failure?.let(Copy::errorMessage),
         ) {
-            PrimaryButton(Copy.DELETE, model::delete, enabled = !model.working)
+            DangerButton(Copy.DELETE, model::delete, enabled = !model.working)
             SecondaryButton(Copy.CANCEL, model::cancelDelete, enabled = !model.working)
         }
         return
