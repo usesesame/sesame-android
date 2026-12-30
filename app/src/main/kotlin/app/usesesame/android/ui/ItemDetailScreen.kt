@@ -61,6 +61,7 @@ import app.usesesame.android.theme.StageColors
 import app.usesesame.android.vault.CurrentCode
 import app.usesesame.android.vault.ItemDetail
 import app.usesesame.android.vault.ItemKind
+import app.usesesame.android.vault.LoginPasskey
 import app.usesesame.android.vault.VaultErrorKind
 import kotlinx.coroutines.flow.drop
 
@@ -274,7 +275,7 @@ private fun LoadedDetail(content: DetailContent.Loaded, ui: DetailUi, actions: D
                 verticalArrangement = Arrangement.spacedBy(14.dp),
                 modifier = Modifier.padding(horizontal = Spacing.s3).glideIn(3),
             ) {
-                if (main.isNotEmpty() || detail.hasTotp) {
+                if (main.isNotEmpty() || detail.hasTotp || detail.passkeys.isNotEmpty()) {
                     Card {
                         main.take(beforeCode).forEachIndexed { index, row ->
                             if (index > 0) RowLine()
@@ -283,6 +284,10 @@ private fun LoadedDetail(content: DetailContent.Loaded, ui: DetailUi, actions: D
                         if (detail.hasTotp) {
                             if (beforeCode > 0) RowLine()
                             CodeField(ui.code, ui.codeUnavailable, actions.onCopyCode)
+                        }
+                        detail.passkeys.forEachIndexed { index, passkey ->
+                            if (index > 0 || beforeCode > 0 || detail.hasTotp) RowLine()
+                            PasskeyRow(passkey)
                         }
                         main.drop(beforeCode).forEach { row ->
                             RowLine()
@@ -478,6 +483,18 @@ private fun FieldRow(row: DetailRow, revealed: String?, actions: DetailActions) 
             }
             SecretKeys(row, revealed != null, actions, gold = row.key == PASSWORD_KEY)
         }
+    }
+}
+
+@Composable
+private fun PasskeyRow(passkey: LoginPasskey) {
+    Column(
+        verticalArrangement = Arrangement.Center,
+        modifier = Modifier.fillMaxWidth().heightIn(min = 64.dp).padding(vertical = Spacing.s2),
+    ) {
+        MetaText(Copy.PASSKEY)
+        if (passkey.username.isNotBlank()) BodyText(passkey.username)
+        MetaText(Copy.passkeyAbout(passkey.otherSite, formatDay(passkey.createdAt)))
     }
 }
 

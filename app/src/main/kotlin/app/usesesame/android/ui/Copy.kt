@@ -363,6 +363,11 @@ object Copy {
 
     fun backupCodes(count: Int?) = if (count == null) "Backup codes" else "Backup codes ($count saved)"
 
+    const val PASSKEY = "Passkey"
+
+    fun passkeyAbout(otherSite: String?, created: String): String =
+        if (otherSite == null) "Created $created" else "$otherSite, created $created"
+
     fun fieldLabel(key: String): String = when (key) {
         "username" -> "Username"
         "email" -> "Email"

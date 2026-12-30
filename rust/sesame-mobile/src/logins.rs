@@ -115,6 +115,7 @@ pub(crate) fn apply(
             }
             updated.import_source = previous.import_source.clone();
             updated.legacy_fields = previous.legacy_fields.clone();
+            updated.passkeys = previous.passkeys.clone();
             updated.custom_fields = previous.custom_fields.clone();
             updated.match_rule = match_rule.unwrap_or(previous.match_rule);
             updated.favourite = previous.favourite;

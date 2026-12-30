@@ -1043,7 +1043,7 @@ dependencies = [
 [[package]]
 name = "sesame-core"
 version = "0.1.0"
-source = "git+https://github.com/usesesame/sesame-desktop?rev=d7f7a494908bd88af94ed1f893e4bfd79fd184cd#d7f7a494908bd88af94ed1f893e4bfd79fd184cd"
+source = "git+https://github.com/usesesame/sesame-desktop?rev=c987aebc99827920466d7185ba4a73a12132461a#c987aebc99827920466d7185ba4a73a12132461a"
 dependencies = [
  "argon2",
  "base64",
@@ -1088,7 +1088,7 @@ dependencies = [
 [[package]]
 name = "sesame-sync"
 version = "0.1.0"
-source = "git+https://github.com/usesesame/sesame-desktop?rev=d7f7a494908bd88af94ed1f893e4bfd79fd184cd#d7f7a494908bd88af94ed1f893e4bfd79fd184cd"
+source = "git+https://github.com/usesesame/sesame-desktop?rev=c987aebc99827920466d7185ba4a73a12132461a#c987aebc99827920466d7185ba4a73a12132461a"
 dependencies = [
  "base64",
  "chacha20poly1305",
