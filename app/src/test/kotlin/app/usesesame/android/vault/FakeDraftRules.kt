@@ -29,6 +29,7 @@ private val standardSecrets: Map<ItemKind, Map<String, Int>> = mapOf(
 
 private val loginFields = setOf(
     "url", "urls", "username", "email", "notes", "recoveryEmail", "recoveryPhone", "recoveryNotApplicable",
+    "matchRule",
 )
 
 private fun refuse(reason: ValidationReason, key: String): Nothing =

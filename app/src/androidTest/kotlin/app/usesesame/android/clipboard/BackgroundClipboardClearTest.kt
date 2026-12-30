@@ -78,8 +78,7 @@ class BackgroundClipboardClearTest {
     @Test
     fun theSecretIsClearedAfterTheProcessThatCopiedItWasKilled() {
         bringTargetToFront()
-        context.sendBroadcast(Intent(context, ClipboardProbeReceiver::class.java))
-        assertTrue("The probe process did not copy.", waitUntil(UI_WAIT_MS) { record.exists() })
+        assertTrue("The probe process did not copy.", copyInProbeProcess(context))
         val probe = probePid()
         assertNotNull("The probe process is not running.", probe)
         Process.killProcess(probe!!)

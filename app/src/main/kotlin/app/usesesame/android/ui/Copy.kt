@@ -7,6 +7,7 @@ import app.usesesame.android.autofill.RequesterRules
 import app.usesesame.android.generator.Separator
 import app.usesesame.android.generator.Strength
 import app.usesesame.android.vault.ItemKind
+import app.usesesame.android.vault.LoginSummary
 import app.usesesame.android.vault.PolicyRule
 import app.usesesame.android.vault.ValidationReason
 import app.usesesame.android.vault.VaultErrorKind
@@ -104,7 +105,9 @@ object Copy {
     const val MANAGE_TAGS = "Manage tags"
     const val NO_TAGS = "No tags"
     const val CREDENTIALS = "Credentials"
-    const val WEBSITES = "Websites"
+    const val WHERE_IT_FILLS = "Where Sesame fills it"
+    const val BROWSER_FILLING = "Browser filling"
+    const val WHOLE_SITE = "Whole site"
     const val ORGANIZATION = "Organization"
     const val IDENTITY = "Identity"
     const val CARD_DETAILS = "Card details"
@@ -146,6 +149,8 @@ object Copy {
     const val NOTHING_HERE = "Nothing here yet."
     const val NO_MATCHES = "No logins match."
     const val FILTER = "Filter logins"
+    const val SUGGESTED = "Suggested"
+    const val OTHER_LOGINS = "Other logins"
     const val AUTOFILL = "Autofill"
     const val AUTOFILL_SELECTED = "On"
     const val AUTOFILL_NOT_SELECTED = "Off"
@@ -200,7 +205,7 @@ object Copy {
     const val FIELD_NOTES = "Notes"
     const val FIELD_WEBSITE = "Website"
     const val FIELD_MORE_WEBSITES = "Additional websites"
-    const val FIELD_MORE_WEBSITES_HINT = "One address per line."
+    const val FIELD_MORE_WEBSITES_HINT = "One address per line. Used when Browser filling is set to Whole site."
     const val FIELD_USERNAME = "Username"
     const val FIELD_EMAIL = "Email"
     const val FIELD_EMAIL_HINT = "Only if it differs from the username."
@@ -350,6 +355,8 @@ object Copy {
 
     fun copyAction(label: String) = "$COPY $label"
 
+    fun copyMenuRow(label: String) = "$COPY ${label.lowercase()}"
+
     fun chooseAction(label: String) = "Choose $label"
 
     fun openAction(label: String) = "$OPEN $label"
@@ -414,12 +421,37 @@ object Copy {
         requester.site?.let { "${RequesterRules.displayText(it.origin)} in ${requester.label}" }
             ?: requester.target.packageName
 
-    fun noLoginForSite(host: String) = "Sesame has no login saved for ${RequesterRules.displayText(host)}."
+    fun noLoginToFill(host: String?, keptToOneAddress: List<LoginSummary>): String {
+        if (host == null) return NO_MATCHES
+        val kept = keptToOneAddress.firstOrNull()
+            ?: return "Sesame has no login saved for ${RequesterRules.displayText(host)}."
+        val named = "${RequesterRules.displayText(kept.title)} is saved for another address on this site."
+        return "$named To fill it here, edit it and set $BROWSER_FILLING to $WHOLE_SITE."
+    }
 
     fun confirmTitle(username: String, appLabel: String) = "Fill $username into $appLabel?"
 
-    fun confirmBody(packageName: String) =
-        "Sends the username and password to $packageName."
+    fun confirmBody(packageName: String, fillsPassword: Boolean) =
+        "Sends the ${if (fillsPassword) "username and password" else "username"} to $packageName."
+
+    fun copyChoice(choice: CopyChoice): String = when (choice) {
+        CopyChoice.Username -> FIELD_USERNAME
+        CopyChoice.Email -> FIELD_EMAIL
+        CopyChoice.Password -> FIELD_PASSWORD
+        CopyChoice.Code -> VERIFICATION_CODE
+    }
+
+    fun browserFilling(choice: BrowserFilling): String = when (choice) {
+        BrowserFilling.Exact -> "This address only"
+        BrowserFilling.Site -> WHOLE_SITE
+        BrowserFilling.Never -> "Never fill"
+    }
+
+    fun browserFillingHint(choice: BrowserFilling): String = when (choice) {
+        BrowserFilling.Exact -> "The saved address and its www form."
+        BrowserFilling.Site -> "Other addresses on the site too."
+        BrowserFilling.Never -> "You can still copy it."
+    }
 
     fun kindLabel(kind: ItemKind): String = when (kind) {
         ItemKind.Login -> "Login"
@@ -589,7 +621,7 @@ object Copy {
     }
 
     fun refusalMessage(refusal: FillRefusal): String = when (refusal) {
-        FillRefusal.NoPasswordField -> "This screen has no password field."
+        FillRefusal.NoPasswordField -> "This screen has no login fields."
         FillRefusal.TooComplex -> "Sesame can't read this screen."
         is FillRefusal.UnsafeRequester -> when (refusal.reason) {
             RefusalReason.OwnPackage -> "Sesame doesn't fill its own screens."
@@ -604,5 +636,7 @@ object Copy {
             "Sesame doesn't recognise this browser, so it won't fill here."
         FillRefusal.BrowserSignerNotListed ->
             "This app isn't the browser it claims to be, so Sesame won't fill here."
+        FillRefusal.RequesterChanged ->
+            "This page changed before Sesame could fill it. Tap the field again."
     }
 }

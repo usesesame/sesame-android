@@ -14,6 +14,7 @@ import uniffi.sesame_mobile.ItemDraft as RustItemDraft
 import uniffi.sesame_mobile.ItemKind as RustItemKind
 import uniffi.sesame_mobile.ItemDetail as RustItemDetail
 import uniffi.sesame_mobile.ItemSummary as RustItemSummary
+import uniffi.sesame_mobile.LoginSummary as RustLoginSummary
 import uniffi.sesame_mobile.createVault as rustCreateVault
 import uniffi.sesame_mobile.FindingKind as RustFindingKind
 import uniffi.sesame_mobile.HealthReport as RustHealthReport
@@ -141,11 +142,15 @@ private class RustSession(
     override fun completeRecoverySetup(kit: ByteArray) = guarded { session.completeRecoverySetup(kit) }
 
     override fun logins(): List<LoginSummary> = guarded {
-        session.logins().map { LoginSummary(it.id, it.title, it.username, it.site) }
+        session.logins().map { it.toDomain() }
     }
 
-    override fun loginsFor(target: FillTarget): List<LoginSummary> = guarded {
-        session.loginsFor(target.toRust()).map { LoginSummary(it.id, it.title, it.username, it.site) }
+    override fun loginsFor(target: FillTarget, appLabel: String): List<LoginSummary> = guarded {
+        session.loginsFor(target.toRust(), appLabel).map { it.toDomain() }
+    }
+
+    override fun loginsKeptToOneAddress(target: FillTarget): List<LoginSummary> = guarded {
+        session.loginsKeptToOneAddress(target.toRust()).map { it.toDomain() }
     }
 
     override fun items(kind: ItemKind?): List<ItemSummary> = guarded {
@@ -302,6 +307,8 @@ private fun ItemKind.toRust(): RustItemKind = when (this) {
     ItemKind.Document -> RustItemKind.DOCUMENT
     ItemKind.CustomRecord -> RustItemKind.CUSTOM_RECORD
 }
+
+private fun RustLoginSummary.toDomain() = LoginSummary(id, title, username, site, likely)
 
 private fun RustItemKind.toDomain(): ItemKind = when (this) {
     RustItemKind.LOGIN -> ItemKind.Login

@@ -192,6 +192,14 @@ private fun PartView(model: ItemEditorViewModel, part: EditorPart) {
             removable = true,
             stored = model.storedTotp,
         )
+        EditorPart.BrowserFillingChoice -> SelectField(
+            label = Copy.BROWSER_FILLING,
+            options = BrowserFilling.entries,
+            selected = model.browserFilling,
+            optionLabel = Copy::browserFilling,
+            hint = Copy.browserFillingHint(model.browserFilling),
+            onSelect = { model.browserFilling = it },
+        )
         EditorPart.NoteContent -> NoteContentView(model)
         EditorPart.CustomFields -> CustomFieldsView(model)
     }

@@ -1,3 +1,4 @@
+use std::cmp::Reverse;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
@@ -11,12 +12,13 @@ use sesame_core::types::{Folder, MatchRule, TaggedItem, VaultEntry, VaultPayload
 use sesame_core::{fill_secret, UnlockedVault};
 use zeroize::Zeroizing;
 
+use crate::app_match::AppNames;
 use crate::backups::PendingRestore;
 use crate::codes::{self, CodeSummary, CurrentCode};
 use crate::detail::{self, ItemDetail};
 use crate::error::{commit_error, MobileError};
 use crate::health::{self, HealthReport};
-use crate::origin::{login_match, NormalizedOrigin, MAX_MATCHING_LOGINS};
+use crate::origin::{login_match, whole_site_would_match, NormalizedOrigin, MAX_MATCHING_LOGINS};
 use crate::password::password_text;
 use crate::presence::{verify_master_password, Presence};
 use crate::rotation::{self, ChangedMasterPassword, Refusal};
@@ -36,6 +38,25 @@ pub struct LoginSummary {
     pub title: String,
     pub username: String,
     pub site: String,
+    pub likely: bool,
+}
+
+fn username_to_fill(entry: &VaultEntry) -> &str {
+    if entry.username.is_empty() {
+        &entry.email
+    } else {
+        &entry.username
+    }
+}
+
+fn login_summary(entry: &VaultEntry, likely: bool) -> LoginSummary {
+    LoginSummary {
+        id: entry.id.clone(),
+        title: entry.title.clone(),
+        username: username_to_fill(entry).to_owned(),
+        site: site_of(&entry.url),
+        likely,
+    }
 }
 
 #[derive(uniffi::Record)]
@@ -335,12 +356,12 @@ impl SessionCore {
     }
 
     pub(crate) fn logins(&self) -> Result<Vec<LoginSummary>, MobileError> {
-        self.login_summaries(|_| true)
+        self.ranked_logins(|entry| Some(((), login_summary(entry, false))))
     }
 
-    fn login_summaries(
+    fn ranked_logins<R: Ord>(
         &self,
-        keep: impl Fn(&VaultEntry) -> bool,
+        rank: impl Fn(&VaultEntry) -> Option<(R, LoginSummary)>,
     ) -> Result<Vec<LoginSummary>, MobileError> {
         let vault = self.vault()?;
         let mut logins = Vec::new();
@@ -349,51 +370,64 @@ impl SessionCore {
                 .open_item(&summary.id)
                 .map_err(|_| MobileError::Internal)?;
             if let TaggedItem::Login(entry) = &*item {
-                if !keep(entry) {
-                    continue;
-                }
-                logins.push(LoginSummary {
-                    id: entry.id.clone(),
-                    title: entry.title.clone(),
-                    username: entry.username.clone(),
-                    site: site_of(&entry.url),
-                });
+                logins.extend(rank(entry));
             }
         }
-        logins.sort_by_cached_key(|login| (login.title.to_lowercase(), login.id.clone()));
-        Ok(logins)
+        logins.sort_by(|(left_rank, left), (right_rank, right)| {
+            left_rank
+                .cmp(right_rank)
+                .then_with(|| left.title.to_lowercase().cmp(&right.title.to_lowercase()))
+                .then_with(|| left.id.cmp(&right.id))
+        });
+        Ok(logins.into_iter().map(|(_, login)| login).collect())
     }
 
-    pub(crate) fn logins_for(&self, target: &FillTarget) -> Result<Vec<LoginSummary>, MobileError> {
+    pub(crate) fn logins_for(
+        &self,
+        target: &FillTarget,
+        app_label: &str,
+    ) -> Result<Vec<LoginSummary>, MobileError> {
         let target = CanonicalTarget::new(target).ok_or(MobileError::InvalidInput)?;
         let Some(origin) = &target.web_origin else {
-            return self.login_summaries(|entry| login_fillable_for(entry, None));
+            return self.logins_for_app(&AppNames::new(target.package_name(), app_label));
         };
-        let vault = self.vault()?;
-        let mut matches = Vec::new();
-        for summary in vault.snapshot().entries {
-            let item = vault
-                .open_item(&summary.id)
-                .map_err(|_| MobileError::Internal)?;
-            if let TaggedItem::Login(entry) = &*item {
-                if let Some(kind) = login_match(entry, origin) {
-                    matches.push((
-                        kind,
-                        LoginSummary {
-                            id: entry.id.clone(),
-                            title: entry.title.clone(),
-                            username: entry.username.clone(),
-                            site: site_of(&entry.url),
-                        },
-                    ));
-                }
-            }
-        }
-        matches.sort_by_cached_key(|(kind, login)| {
-            (*kind, login.title.to_lowercase(), login.id.clone())
-        });
+        let mut matches = self.ranked_logins(|entry| {
+            let kind = login_match(entry, origin)?;
+            Some((
+                (kind, Reverse(entry.last_used_at)),
+                login_summary(entry, true),
+            ))
+        })?;
         matches.truncate(MAX_MATCHING_LOGINS);
-        Ok(matches.into_iter().map(|(_, login)| login).collect())
+        Ok(matches)
+    }
+
+    fn logins_for_app(&self, app: &AppNames) -> Result<Vec<LoginSummary>, MobileError> {
+        self.ranked_logins(|entry| {
+            if !login_fillable_for(entry, None) {
+                return None;
+            }
+            let rank = match app.match_kind(entry) {
+                Some(kind) => (0, Some(kind), Reverse(entry.last_used_at)),
+                None => (1, None, Reverse(None)),
+            };
+            Some((rank, login_summary(entry, rank.0 == 0)))
+        })
+    }
+
+    pub(crate) fn logins_kept_to_one_address(
+        &self,
+        target: &FillTarget,
+    ) -> Result<Vec<LoginSummary>, MobileError> {
+        let target = CanonicalTarget::new(target).ok_or(MobileError::InvalidInput)?;
+        let Some(origin) = &target.web_origin else {
+            return Ok(Vec::new());
+        };
+        let mut found = self.ranked_logins(|entry| {
+            whole_site_would_match(entry, origin).then(|| ((), login_summary(entry, false)))
+        })?;
+        found.truncate(MAX_MATCHING_LOGINS);
+        Ok(found)
     }
 
     pub(crate) fn index(&self) -> Result<&SearchIndex, MobileError> {
@@ -477,7 +511,7 @@ impl SessionCore {
                     && login_fillable_for(entry, pending.target.web_origin.as_ref()) =>
             {
                 Ok(ReleasedLogin {
-                    username: entry.username.as_bytes().to_vec(),
+                    username: username_to_fill(entry).as_bytes().to_vec(),
                     password: entry.password.as_bytes().to_vec(),
                 })
             }
@@ -540,14 +574,14 @@ impl SessionCore {
     }
 
     pub(crate) fn reveal_field(
-        &self,
+        &mut self,
         now: Instant,
         id: &str,
         kind: ItemKind,
         key: &str,
     ) -> Result<Vec<u8>, MobileError> {
-        let vault = self.vault()?;
-        self.presence.require(now, self.epoch)?;
+        let vault = self.vault.as_ref().ok_or(MobileError::Locked)?;
+        self.presence.record_secret_read(now)?;
         detail::reveal(vault, id, kind, key)
     }
 
@@ -772,8 +806,19 @@ impl VaultSession {
         self.with_core(|core| core.logins())
     }
 
-    pub fn logins_for(&self, target: FillTarget) -> Result<Vec<LoginSummary>, MobileError> {
-        self.with_core(|core| core.logins_for(&target))
+    pub fn logins_for(
+        &self,
+        target: FillTarget,
+        app_label: String,
+    ) -> Result<Vec<LoginSummary>, MobileError> {
+        self.with_core(|core| core.logins_for(&target, &app_label))
+    }
+
+    pub fn logins_kept_to_one_address(
+        &self,
+        target: FillTarget,
+    ) -> Result<Vec<LoginSummary>, MobileError> {
+        self.with_core(|core| core.logins_kept_to_one_address(&target))
     }
 
     pub fn items(&self, kind: Option<ItemKind>) -> Result<Vec<ItemSummary>, MobileError> {

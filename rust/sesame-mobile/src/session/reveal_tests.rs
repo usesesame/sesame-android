@@ -20,7 +20,7 @@ fn after(base: Instant, seconds: u64) -> Instant {
 }
 
 fn reveal_text(
-    core: &SessionCore,
+    core: &mut SessionCore,
     now: Instant,
     id: &str,
     kind: ItemKind,
@@ -53,11 +53,19 @@ fn grant_refusal(result: Result<(), MobileError>) -> Option<&'static str> {
     refused_with(result.map(|()| Vec::new()))
 }
 
+fn read_card(core: &mut SessionCore, now: Instant) -> Option<&'static str> {
+    refused_with(core.reveal_field(now, ALL_KINDS_CARD_ID, ItemKind::Card, "number"))
+}
+
+fn presence_refusal(core: &SessionCore, now: Instant) -> Option<&'static str> {
+    grant_refusal(core.require_presence(now))
+}
+
 #[test]
 fn every_secret_slot_of_every_kind_reveals_its_stored_value() {
     let directory = TestDir::new();
     let base = Instant::now();
-    let core = open_core(&directory, base);
+    let mut core = open_core(&directory, base);
     let joined_codes = format!("{NEEDLE_LOGIN_BACKUP_CODE}\n{NEEDLE_SECOND_BACKUP_CODE}");
     let table = [
         (
@@ -147,7 +155,7 @@ fn every_secret_slot_of_every_kind_reveals_its_stored_value() {
     ];
     for (id, kind, key, expected) in table {
         assert_eq!(
-            reveal_text(&core, base, id, kind, key).as_deref().ok(),
+            reveal_text(&mut core, base, id, kind, key).as_deref().ok(),
             Some(expected),
             "{id} {key}"
         );
@@ -155,44 +163,67 @@ fn every_secret_slot_of_every_kind_reveals_its_stored_value() {
 }
 
 #[test]
-fn reveal_works_on_the_unlock_grant_and_ends_at_exactly_120_seconds() {
+fn secrets_are_read_without_another_password_until_the_vault_locks() {
     let directory = TestDir::new();
     let base = Instant::now();
-    let core = open_core(&directory, base);
-    let reveal = |now: Instant| core.reveal_field(now, ALL_KINDS_CARD_ID, ItemKind::Card, "number");
-    assert_eq!(refused_with(reveal(base)), None);
-    assert_eq!(refused_with(reveal(after(base, 90))), None);
-    assert_eq!(
-        refused_with(reveal(base + Duration::from_millis(119_999))),
-        None
-    );
-    assert_eq!(refused_with(reveal(after(base, 120))), Some("required"));
-    assert_eq!(refused_with(reveal(after(base, 5_000))), Some("required"));
+    let mut core = open_core(&directory, base);
+    for second in [0, 120, 5_000] {
+        assert_eq!(read_card(&mut core, after(base, second)), None, "{second}");
+    }
+    core.lock();
+    assert_eq!(read_card(&mut core, after(base, 5_001)), Some("locked"));
 }
 
 #[test]
-fn using_the_grant_does_not_extend_it() {
+fn the_sixteenth_read_in_a_minute_needs_the_password_and_waiting_does_not_help() {
     let directory = TestDir::new();
     let base = Instant::now();
-    let core = open_core(&directory, base);
-    for second in [30, 60, 90, 119] {
-        assert!(core
-            .reveal_field(
-                after(base, second),
-                ALL_KINDS_CARD_ID,
-                ItemKind::Card,
-                "number"
-            )
-            .is_ok());
+    let mut core = open_core(&directory, base);
+    for second in 0..15 {
+        assert_eq!(read_card(&mut core, after(base, second)), None, "{second}");
     }
-    assert!(core
-        .reveal_field(
-            after(base, 121),
-            ALL_KINDS_CARD_ID,
-            ItemKind::Card,
-            "number"
-        )
-        .is_err());
+    assert_eq!(read_card(&mut core, after(base, 15)), Some("required"));
+    assert_eq!(presence_refusal(&core, after(base, 15)), Some("required"));
+    assert_eq!(read_card(&mut core, after(base, 5_000)), Some("required"));
+    core.grant_presence(after(base, 5_000), FIXTURE_PASSWORD.as_bytes())
+        .expect("granted");
+    for _ in 0..15 {
+        assert_eq!(read_card(&mut core, after(base, 5_000)), None);
+    }
+    assert_eq!(read_card(&mut core, after(base, 5_000)), Some("required"));
+}
+
+#[test]
+fn slow_reading_stops_after_forty_in_fifteen_minutes() {
+    let directory = TestDir::new();
+    let base = Instant::now();
+    let mut core = open_core(&directory, base);
+    for read in 0..40 {
+        assert_eq!(read_card(&mut core, after(base, read * 20)), None, "{read}");
+    }
+    assert_eq!(read_card(&mut core, after(base, 800)), Some("required"));
+}
+
+#[test]
+fn reads_older_than_fifteen_minutes_no_longer_count() {
+    let directory = TestDir::new();
+    let base = Instant::now();
+    let mut core = open_core(&directory, base);
+    for read in 0..80 {
+        assert_eq!(read_card(&mut core, after(base, read * 30)), None, "{read}");
+    }
+}
+
+#[test]
+fn changing_or_using_items_does_not_reset_the_read_count() {
+    let directory = TestDir::new();
+    let base = Instant::now();
+    let mut core = open_core(&directory, base);
+    for _ in 0..15 {
+        assert_eq!(read_card(&mut core, base), None);
+        core.record_item_use(ALL_KINDS_LOGIN_ID).expect("recorded");
+    }
+    assert_eq!(read_card(&mut core, base), Some("required"));
 }
 
 #[test]
@@ -201,30 +232,13 @@ fn a_correct_password_grants_120_seconds_from_the_moment_it_was_checked() {
     let base = Instant::now();
     let mut core = open_core(&directory, base);
     let late = after(base, 1_000);
-    assert!(core
-        .reveal_field(late, ALL_KINDS_CARD_ID, ItemKind::Card, "number")
-        .is_err());
+    assert!(core.require_presence(late).is_err());
     core.grant_presence(late, FIXTURE_PASSWORD.as_bytes())
         .expect("granted");
     for second in [0, 60, 119] {
-        assert!(core
-            .reveal_field(
-                after(late, second),
-                ALL_KINDS_CARD_ID,
-                ItemKind::Card,
-                "number"
-            )
-            .is_ok());
+        assert!(core.require_presence(after(late, second)).is_ok());
     }
-    assert_eq!(
-        refused_with(core.reveal_field(
-            after(late, 120),
-            ALL_KINDS_CARD_ID,
-            ItemKind::Card,
-            "number"
-        )),
-        Some("required")
-    );
+    assert_eq!(presence_refusal(&core, after(late, 120)), Some("required"));
 }
 
 #[test]
@@ -249,24 +263,12 @@ fn an_epoch_advance_ends_the_grant_and_a_later_grant_covers_the_new_epoch() {
     let directory = TestDir::new();
     let base = Instant::now();
     let mut core = open_core(&directory, base);
-    assert!(core
-        .reveal_field(base, ALL_KINDS_CARD_ID, ItemKind::Card, "number")
-        .is_ok());
+    assert!(core.require_presence(base).is_ok());
     core.advance_epoch();
-    assert_eq!(
-        refused_with(core.reveal_field(
-            after(base, 1),
-            ALL_KINDS_CARD_ID,
-            ItemKind::Card,
-            "number"
-        )),
-        Some("required")
-    );
+    assert_eq!(presence_refusal(&core, after(base, 1)), Some("required"));
     core.grant_presence(after(base, 2), FIXTURE_PASSWORD.as_bytes())
         .expect("granted");
-    assert!(core
-        .reveal_field(after(base, 3), ALL_KINDS_CARD_ID, ItemKind::Card, "number")
-        .is_ok());
+    assert!(core.require_presence(after(base, 3)).is_ok());
 }
 
 #[test]
@@ -275,19 +277,19 @@ fn a_grant_from_an_older_epoch_is_refused_even_if_it_was_not_revoked() {
     let base = Instant::now();
     let mut core = open_core(&directory, base);
     core.epoch = core.epoch.wrapping_add(1);
-    assert_eq!(
-        refused_with(core.reveal_field(base, ALL_KINDS_CARD_ID, ItemKind::Card, "number")),
-        Some("required")
-    );
+    assert_eq!(presence_refusal(&core, base), Some("required"));
 }
 
 #[test]
-fn the_refusals_are_distinct_and_checked_after_the_grant() {
+fn the_refusals_are_distinct() {
     let directory = TestDir::new();
     let base = Instant::now();
-    let core = open_core(&directory, base);
-    let refusal =
-        |id: &str, kind: ItemKind, key: &str| refused_with(core.reveal_field(base, id, kind, key));
+    let mut core = open_core(&directory, base);
+    let mut now = base;
+    let mut refusal = |id: &str, kind: ItemKind, key: &str| {
+        now += Duration::from_secs(30);
+        refused_with(core.reveal_field(now, id, kind, key))
+    };
     assert_eq!(
         refusal(ALL_KINDS_CARD_ID, ItemKind::WifiNetwork, "number"),
         Some("kind")
@@ -362,11 +364,11 @@ fn the_refusals_are_distinct_and_checked_after_the_grant() {
 }
 
 #[test]
-fn without_a_grant_no_refusal_reveals_whether_an_item_or_slot_exists() {
+fn an_exhausted_read_count_refuses_before_it_says_whether_an_item_or_slot_exists() {
     let directory = TestDir::new();
     let base = Instant::now();
     let mut core = open_core(&directory, base);
-    core.advance_epoch();
+    while read_card(&mut core, base).is_none() {}
     for (id, kind, key) in [
         (ALL_KINDS_CARD_ID, ItemKind::Card, "number"),
         (ALL_KINDS_CARD_ID, ItemKind::WifiNetwork, "number"),
@@ -413,10 +415,7 @@ fn a_wrong_password_grants_nothing() {
         grant_refusal(core.grant_presence(base, WRONG_PASSWORD)),
         Some("incorrect")
     );
-    assert_eq!(
-        refused_with(core.reveal_field(base, ALL_KINDS_CARD_ID, ItemKind::Card, "number")),
-        Some("required")
-    );
+    assert_eq!(presence_refusal(&core, base), Some("required"));
 }
 
 #[test]
@@ -460,15 +459,7 @@ fn three_failures_start_a_cooldown_that_refuses_even_the_right_password() {
         grant_refusal(core.grant_presence(after(base, 4), FIXTURE_PASSWORD.as_bytes())),
         Some("cooldown")
     );
-    assert_eq!(
-        refused_with(core.reveal_field(
-            after(base, 4),
-            ALL_KINDS_CARD_ID,
-            ItemKind::Card,
-            "number"
-        )),
-        Some("cooldown")
-    );
+    assert_eq!(presence_refusal(&core, after(base, 4)), Some("cooldown"));
     assert!(core
         .grant_presence(after(base, 5), FIXTURE_PASSWORD.as_bytes())
         .is_ok());
@@ -531,9 +522,7 @@ fn the_cooldown_follows_5_10_20_up_to_300_seconds_and_persists_until_a_success()
     assert!(core
         .grant_presence(now, FIXTURE_PASSWORD.as_bytes())
         .is_ok());
-    assert!(core
-        .reveal_field(now, ALL_KINDS_CARD_ID, ItemKind::Card, "number")
-        .is_ok());
+    assert!(core.require_presence(now).is_ok());
 }
 
 #[test]

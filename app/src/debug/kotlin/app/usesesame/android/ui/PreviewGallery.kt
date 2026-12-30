@@ -117,6 +117,7 @@ enum class PreviewScreen {
     FillUnlock,
     FillUnlockBiometric,
     FillPick,
+    FillNoMatch,
     FillConfirm,
     FillRefused,
     KindChooser,
@@ -276,7 +277,7 @@ private fun backupsUi(
 private val previewKit = "ABCDE-FGHJK-LMNPQ-RSTUV-WXYZ2".toByteArray()
 
 private val previewLogins = listOf(
-    LoginSummary("1", "Example Login", "river.otter@example.test", "login.example.test"),
+    LoginSummary("1", "Example Login", "river.otter@example.test", "login.example.test", likely = true),
     LoginSummary("2", "Example Mail", "river.otter", "mail.example.test"),
     LoginSummary("3", "Example Shop", "otter.river@example.test", "shop.example.test"),
 )
@@ -916,10 +917,21 @@ fun PreviewGallery(screen: PreviewScreen, dark: Boolean = false, fontScale: Floa
                     onPick = {},
                     onCancel = {},
                 )
+                PreviewScreen.FillNoMatch -> FillPickScreen(
+                    appLabel = "mail.example.test",
+                    packageName = "https://mail.example.test in Chrome",
+                    logins = emptyList(),
+                    filter = filter,
+                    error = null,
+                    onPick = {},
+                    onCancel = {},
+                    emptyMessage = Copy.noLoginToFill("mail.example.test", previewLogins.take(1)),
+                )
                 PreviewScreen.FillConfirm -> FillConfirmScreen(
                     appLabel = "Example Login",
                     packageName = "app.usesesame.android.filltarget",
                     login = previewLogins.first(),
+                    fillsPassword = true,
                     error = null,
                     busy = false,
                     onFill = {},

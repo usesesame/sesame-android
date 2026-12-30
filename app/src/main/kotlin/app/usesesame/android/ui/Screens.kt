@@ -191,12 +191,18 @@ fun FillPickScreen(
         scrolls = false,
         bottom = { TextAction(Copy.CANCEL, onCancel, Modifier.fillMaxWidth()) },
     ) {
+        if (logins.isEmpty()) {
+            ErrorText(error, Modifier.padding(top = Spacing.s2))
+            BodyText(emptyMessage, Modifier.padding(vertical = Spacing.s3))
+            Spacer(Modifier.weight(1f))
+            return@PageScreen
+        }
         FilterField(filter, Copy.FILTER)
         ErrorText(error, Modifier.padding(top = Spacing.s2))
         Spacer(Modifier.height(Spacing.s3))
         HorizontalDivider(color = SesameTheme.colors.borderSoft)
         if (shown.isEmpty()) {
-            MetaText(if (logins.isEmpty()) emptyMessage else Copy.NO_MATCHES, Modifier.padding(vertical = Spacing.s4))
+            MetaText(Copy.NO_MATCHES, Modifier.padding(vertical = Spacing.s4))
             Spacer(Modifier.weight(1f))
         } else {
             LoginList(shown, onPick, Modifier.weight(1f))
@@ -209,6 +215,7 @@ fun FillConfirmScreen(
     appLabel: String,
     packageName: String,
     login: LoginSummary,
+    fillsPassword: Boolean,
     error: String?,
     busy: Boolean,
     onFill: () -> Unit,
@@ -224,7 +231,7 @@ fun FillConfirmScreen(
             }
         },
     ) {
-        BodyText(Copy.confirmBody(packageName))
+        BodyText(Copy.confirmBody(packageName, fillsPassword))
         Spacer(Modifier.height(Spacing.s2))
         ErrorText(error)
     }

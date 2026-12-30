@@ -76,6 +76,8 @@ import app.usesesame.android.ui.PasswordChangeRoute
 import app.usesesame.android.ui.PasswordChangeViewModel
 import app.usesesame.android.ui.RecoveryReplacementViewModel
 import app.usesesame.android.ui.RecoveryReplacementRoute
+import app.usesesame.android.ui.PresenceScreen
+import app.usesesame.android.ui.QuickCopyViewModel
 import app.usesesame.android.ui.RemoveVaultRoute
 import app.usesesame.android.ui.RemoveVaultStage
 import app.usesesame.android.ui.RemoveVaultViewModel
@@ -551,6 +553,11 @@ private fun UnlockedRoot(
             initializer { VaultViewModel(sessions, HandlerSearchScheduler()) }
         },
     )
+    val quickCopy: QuickCopyViewModel = viewModel(
+        factory = viewModelFactory {
+            initializer { QuickCopyViewModel(sessions, HandlerSearchScheduler(), app.clipboard) }
+        },
+    )
     val generator: GeneratorViewModel = viewModel(
         factory = viewModelFactory {
             initializer { GeneratorViewModel(app.generator, sessions, app.clipboard) }
@@ -627,6 +634,12 @@ private fun UnlockedRoot(
         )
         return
     }
+    quickCopy.prompt?.let { prompt ->
+        val password = rememberPasswordInput()
+        BackHandler { if (!prompt.busy) quickCopy.dismissPrompt() }
+        PresenceScreen(prompt, password, quickCopy::submitPresence, quickCopy::dismissPrompt)
+        return
+    }
     val screen = navigation.current
     LaunchedEffect(screen == null) { if (screen == null) vault.refresh() }
     val leave: (Destination) -> Unit = {
@@ -698,6 +711,7 @@ private fun UnlockedRoot(
                         }
                         else -> VaultTab(
                             vault,
+                            quickCopy,
                             onOpenItem = navigation::openItem,
                             onAdd = navigation::chooseKind,
                             onOpenImport = { onSetImportOpen(true) },
@@ -743,6 +757,7 @@ private fun GeneratorTab(generator: GeneratorViewModel) {
 @Composable
 private fun VaultTab(
     vault: VaultViewModel,
+    quickCopy: QuickCopyViewModel,
     onOpenItem: (ItemSummary) -> Unit,
     onAdd: () -> Unit,
     onOpenImport: () -> Unit,
@@ -751,6 +766,7 @@ private fun VaultTab(
     onOpenSync: () -> Unit,
 ) {
     LaunchedEffect(vault) { vault.open() }
+    LifecycleStartEffect(quickCopy) { onStopOrDispose { quickCopy.onLeft() } }
     LaunchedEffect(vault) {
         snapshotFlow { vault.query.text.toString() }
             .drop(1)
@@ -772,5 +788,11 @@ private fun VaultTab(
         onOpenAutofillSettings = onOpenAutofillSettings,
         onOpenSync = onOpenSync,
         autofillSelected = autofillSelected,
+        notice = quickCopy.notice,
+        copyError = quickCopy.failure?.let(Copy::errorMessage),
+        copyMenu = quickCopy.menu,
+        onHoldItem = quickCopy::hold,
+        onCopy = quickCopy::copy,
+        onCloseCopyMenu = quickCopy::closeMenu,
     )
 }

@@ -1,5 +1,6 @@
 use crate::error::{MobileError, ValidationReason};
 use crate::search::ItemKind;
+use crate::session::SessionCore;
 use crate::test_support::TestDir;
 use crate::write_support::*;
 
@@ -509,5 +510,39 @@ fn a_login_tag_over_64_kib_is_refused_not_dropped() {
         &directory,
         login("Tags").with_tags(&[&text_of(64 * 1024 + 1)]),
         invalid(ValidationReason::TooLong, "tags"),
+    );
+}
+
+#[test]
+fn a_browser_filling_rule_is_saved_and_an_edit_that_leaves_it_out_keeps_it() {
+    let directory = TestDir::new();
+    let mut core = writable_core(&directory);
+    let rule = |core: &SessionCore| {
+        core.item_detail(LOGIN_ID)
+            .expect("detail")
+            .fields
+            .into_iter()
+            .find(|field| field.key == "matchRule")
+            .map(|field| field.value)
+    };
+    assert_eq!(rule(&core), None);
+    save(&mut core, edit(3).with_field("matchRule", "site")).expect("saved");
+    assert_eq!(rule(&core).as_deref(), Some("site"));
+    save(&mut core, edit(4)).expect("saved");
+    assert_eq!(rule(&core).as_deref(), Some("site"));
+    save(&mut core, edit(5).with_field("matchRule", "never")).expect("saved");
+    assert_eq!(rule(&core).as_deref(), Some("never"));
+    save(&mut core, edit(6).with_field("matchRule", "exact")).expect("saved");
+    assert_eq!(rule(&core), None);
+}
+
+#[test]
+fn an_unknown_browser_filling_rule_is_refused() {
+    let directory = TestDir::new();
+    let mut core = writable_core(&directory);
+    let refused = save(&mut core, edit(3).with_field("matchRule", "anywhere")).err();
+    assert_eq!(
+        refused,
+        Some(MobileError::invalid(ValidationReason::Invalid, "matchRule"))
     );
 }

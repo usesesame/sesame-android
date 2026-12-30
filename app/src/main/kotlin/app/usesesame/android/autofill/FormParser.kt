@@ -38,7 +38,7 @@ data class WebDocument(val scheme: String?, val domain: String?) {
 sealed interface FormParseResult<out T> {
     data class Found<T>(
         val username: T?,
-        val password: T,
+        val password: T?,
         val page: WebPage? = null,
         val hasWebContent: Boolean = page != null,
     ) : FormParseResult<T>
@@ -66,9 +66,9 @@ object FormParser {
     fun <T> parse(roots: List<FormNode<T>>): FormParseResult<T> {
         val fields = flatten(roots) ?: return FormParseResult.TooComplex
         val passwords = fields.filter { it.token != null && isPassword(it) }
+        val hasWebContent = fields.any { it.webDomain != null || it.hasHtmlInfo || it.htmlInputType != null }
         val password = passwords.firstOrNull { it.isFocused } ?: passwords.firstOrNull()
-            ?: return FormParseResult.NoPasswordField
-        val passwordToken = password.token ?: return FormParseResult.NoPasswordField
+            ?: return usernameFirst(fields, hasWebContent)
         val fillable = fields.filter { it.token != null && sameDocument(it, password) }
         val passwordIndex = fillable.indexOf(password)
         val hinted = fillable.filter { !isPassword(it) && hasUsernameHint(it) }
@@ -79,10 +79,21 @@ object FormParser {
         } else {
             fillable.getOrNull(passwordIndex - 1)?.takeIf { isPlainText(it) }
         }
-        val page = password.webDomain?.let { WebPage(password.webScheme, it) }
-        val hasWebContent = fields.any { it.webDomain != null || it.hasHtmlInfo || it.htmlInputType != null }
-        return FormParseResult.Found(username?.token, passwordToken, page, hasWebContent)
+        return FormParseResult.Found(username?.token, password.token, pageOf(password), hasWebContent)
     }
+
+    private fun <T> usernameFirst(fields: List<FormNode<T>>, hasWebContent: Boolean): FormParseResult<T> {
+        val fillable = fields.filter { it.token != null }
+        if (fillable.any { field -> normalizedHints(field).any { it in newPasswordHints } }) {
+            return FormParseResult.NoPasswordField
+        }
+        val username = fillable.firstOrNull { it.isFocused && (hasUsernameHint(it) || htmlType(it) == "email") }
+            ?: fillable.firstOrNull { hasUsernameHint(it) }
+            ?: return FormParseResult.NoPasswordField
+        return FormParseResult.Found(username.token, null, pageOf(username), hasWebContent)
+    }
+
+    private fun <T> pageOf(field: FormNode<T>): WebPage? = field.webDomain?.let { WebPage(field.webScheme, it) }
 
     private fun <T> sameDocument(field: FormNode<T>, password: FormNode<T>): Boolean =
         field.webDomain == password.webDomain && field.webScheme == password.webScheme

@@ -90,6 +90,7 @@ private data class FormShape(
     val typed: Set<String>,
     val removed: Set<String>,
     val rows: List<RowShape>,
+    val browserFilling: BrowserFilling,
 )
 
 private class Loaded(val detail: ItemDetail?, val folders: List<Folder>)
@@ -137,6 +138,7 @@ class ItemEditorViewModel(
     var folderId by mutableStateOf<String?>(null)
         private set
     var pickingFolder by mutableStateOf(false)
+    var browserFilling by mutableStateOf(BrowserFilling.Exact)
     var errors by mutableStateOf<Map<String, ValidationReason>>(emptyMap())
         private set
     var notice by mutableStateOf<String?>(null)
@@ -241,6 +243,8 @@ class ItemEditorViewModel(
         }
         tags.setTextAndPlaceCursorAtEnd(detail.tags.joinToString(", "))
         folderId = detail.folderId
+        browserFilling = BrowserFilling.entries.firstOrNull { it.key == byKey[MATCH_RULE_KEY]?.value }
+            ?: BrowserFilling.Exact
         flags[RECOVERY_SWITCH_KEY] = byKey[RECOVERY_SWITCH_KEY]?.value == "true"
         storedSecrets = detail.secrets.filter { it.filled }.map { it.key }.toSet()
         if (kind == ItemKind.SecureNote) {
@@ -521,6 +525,7 @@ class ItemEditorViewModel(
         listOf("username", "email", NOTES_FIELD_KEY, "recoveryEmail", "recoveryPhone")
             .forEach { add(DraftField(it, text(it))) }
         add(DraftField(RECOVERY_SWITCH_KEY, (flags[RECOVERY_SWITCH_KEY] == true).toString()))
+        add(DraftField(MATCH_RULE_KEY, browserFilling.key))
     }
 
     private fun customFields(): List<DraftField> = buildList {
@@ -551,6 +556,7 @@ class ItemEditorViewModel(
                 it.secretRemoved,
             )
         },
+        browserFilling = browserFilling,
     )
 
     private fun wipeInputs() {
@@ -561,6 +567,7 @@ class ItemEditorViewModel(
         rows.clear()
         removed.clear()
         flags.clear()
+        browserFilling = BrowserFilling.Exact
         errors = emptyMap()
         notice = null
         failure = null

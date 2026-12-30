@@ -204,4 +204,42 @@ class FormParserTest {
         val result = FormParser.parse(listOf(node(null, children = children)))
         assertTrue(result is FormParseResult.Found)
     }
+
+    @Test
+    fun aPageThatAsksForTheEmailFirstFillsOnlyTheUsername() {
+        val expected = FormParseResult.Found(1, null, null, true)
+        assertEquals(expected, FormParser.parse(listOf(node(1, hints = listOf("username"), html = "text"))))
+        assertEquals(expected, FormParser.parse(listOf(node(1, html = "email", focused = true))))
+    }
+
+    @Test
+    fun theFocusedFieldIsTheUsernameWhenThereIsNoPasswordField() {
+        val result = FormParser.parse(
+            listOf(node(1, hints = listOf("email")), node(2, hints = listOf("username"), focused = true)),
+        )
+        assertEquals(2, found(result).username)
+    }
+
+    @Test
+    fun aFieldNotMarkedAsUsernameOrEmailIsNotALogin() {
+        val result = FormParser.parse(
+            listOf(
+                node(1, inputType = textField, focused = true),
+                node(2, html = "text"),
+                node(3, html = "email"),
+            ),
+        )
+        assertEquals(FormParseResult.NoPasswordField, result)
+    }
+
+    @Test
+    fun aSignUpPageGetsNoUsername() {
+        val result = FormParser.parse(
+            listOf(
+                node(1, hints = listOf("email"), html = "email", focused = true),
+                node(2, hints = listOf("new-password"), html = "password"),
+            ),
+        )
+        assertEquals(FormParseResult.NoPasswordField, result)
+    }
 }

@@ -60,6 +60,10 @@ impl CanonicalTarget {
             web_origin,
         })
     }
+
+    pub(crate) fn package_name(&self) -> &str {
+        &self.package_name
+    }
 }
 
 #[cfg(test)]

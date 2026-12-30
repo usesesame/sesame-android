@@ -50,6 +50,10 @@ fn a_recovery_kit_opens_the_vault_without_granting_presence_and_can_reset_the_pa
     );
     assert!(matches!(
         session.reveal_field("missing".into(), ItemKind::Login, "password".into()),
+        Err(MobileError::ItemNotFound)
+    ));
+    assert!(matches!(
+        session.request_recovery_replacement(),
         Err(MobileError::PresenceRequired)
     ));
     let changed = session

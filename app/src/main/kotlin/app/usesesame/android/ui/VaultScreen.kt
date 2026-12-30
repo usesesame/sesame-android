@@ -76,11 +76,31 @@ fun VaultScreen(
     onOpenAutofillSettings: () -> Unit = {},
     onOpenSync: () -> Unit = {},
     autofillSelected: Boolean = false,
+    notice: String? = null,
+    copyError: String? = null,
+    copyMenu: CopyMenu? = null,
+    onHoldItem: (ItemSummary) -> Unit = {},
+    onCopy: (CopyChoice) -> Unit = {},
+    onCloseCopyMenu: () -> Unit = {},
 ) {
+    val toasts = rememberToasts()
+    val holding = ItemHolding(
+        menu = copyMenu,
+        onHold = onHoldItem,
+        onCopy = {
+            toasts.again()
+            onCopy(it)
+        },
+        onClose = onCloseCopyMenu,
+    )
     Box(Modifier.background(SesameTheme.colors.pane)) {
-        TabScreen(header = { VaultHeader(kind, shelf, onSelectKind, onSelectShelf, onAdd) }) {
+        TabScreen(
+            header = { VaultHeader(kind, shelf, onSelectKind, onSelectShelf, onAdd) },
+            toast = { NoticeToast(notice, toasts) },
+        ) {
             Column(Modifier.fillMaxSize()) {
                 SearchField(query, Copy.SEARCH, MAX_QUERY_LENGTH, onPane = true)
+                ErrorText(copyError, Modifier.padding(top = Spacing.s2))
                 when (content) {
                     VaultContent.Loading -> MetaText(Copy.LOADING, Modifier.padding(vertical = Spacing.s4))
                     is VaultContent.Failed -> ErrorText(
@@ -90,7 +110,7 @@ fun VaultScreen(
                     is VaultContent.Home -> if (content.allItems.isEmpty()) {
                         EmptyVault(autofillSelected, onAdd, onOpenImport, onOpenAutofillSettings, onOpenSync)
                     } else {
-                        ItemList(content.allItems, content.favourites, onOpenItem, Modifier.weight(1f))
+                        ItemList(content.allItems, content.favourites, onOpenItem, holding, Modifier.weight(1f))
                     }
                     is VaultContent.Items -> if (content.items.isEmpty()) {
                         MetaText(
@@ -98,7 +118,7 @@ fun VaultScreen(
                             modifier = Modifier.padding(vertical = Spacing.s4),
                         )
                     } else {
-                        ItemList(content.items, emptyList(), onOpenItem, Modifier.weight(1f))
+                        ItemList(content.items, emptyList(), onOpenItem, holding, Modifier.weight(1f))
                     }
                 }
             }
@@ -213,11 +233,19 @@ private fun EmptyVault(
     }
 }
 
+private class ItemHolding(
+    val menu: CopyMenu?,
+    val onHold: (ItemSummary) -> Unit,
+    val onCopy: (CopyChoice) -> Unit,
+    val onClose: () -> Unit,
+)
+
 @Composable
 private fun ItemList(
     items: List<ItemSummary>,
     favourites: List<ItemSummary>,
     onOpenItem: (ItemSummary) -> Unit,
+    holding: ItemHolding,
     modifier: Modifier = Modifier,
 ) {
     LazyColumn(modifier = modifier.fillMaxWidth(), contentPadding = PaddingValues(bottom = Spacing.s4)) {
@@ -228,7 +256,20 @@ private fun ItemList(
             MetaText(Copy.itemCount(items.size), Modifier.padding(top = Spacing.s4, bottom = Spacing.s2))
         }
         items(items = items, key = { it.id }) { item ->
-            ItemRow(item, showFavourite = true, onClick = { onOpenItem(item) })
+            Box {
+                ItemRow(
+                    item = item,
+                    showFavourite = true,
+                    onClick = { onOpenItem(item) },
+                    onHold = if (item.kind == ItemKind.Login) ({ holding.onHold(item) }) else null,
+                )
+                val menu = holding.menu?.takeIf { it.itemId == item.id }
+                Menu(menu != null, MenuPlace.BelowEnd, onDismiss = holding.onClose) {
+                    menu?.choices?.forEach { choice ->
+                        MenuRow(Copy.copyMenuRow(Copy.copyChoice(choice)), onClick = { holding.onCopy(choice) })
+                    }
+                }
+            }
         }
     }
 }

@@ -18,6 +18,27 @@ import app.usesesame.android.sesame
 import app.usesesame.android.vault.ItemSummary
 
 @Composable
+fun PresenceScreen(
+    prompt: PresencePrompt,
+    password: PasswordInput,
+    onSubmit: (ByteArray) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    PasswordScreen(
+        title = Copy.PRESENCE_TITLE,
+        body = Copy.presenceBody(prompt.label),
+        actionLabel = Copy.PRESENCE_CONFIRM,
+        password = password,
+        error = prompt.error?.let(Copy::errorMessage),
+        busy = prompt.busy,
+        onAction = { if (!prompt.busy && !password.isEmpty) onSubmit(password.consume()) },
+        secondaryLabel = null,
+        onSecondary = onDismiss,
+        onBack = if (prompt.busy) null else onDismiss,
+    )
+}
+
+@Composable
 fun ItemDetailRoute(
     item: ItemSummary,
     onBack: () -> Unit,
@@ -77,18 +98,7 @@ fun ItemDetailRoute(
         return
     }
     if (prompt != null) {
-        PasswordScreen(
-            title = Copy.PRESENCE_TITLE,
-            body = Copy.presenceBody(prompt.label),
-            actionLabel = Copy.PRESENCE_CONFIRM,
-            password = password,
-            error = prompt.error?.let(Copy::errorMessage),
-            busy = prompt.busy,
-            onAction = { if (!prompt.busy && !password.isEmpty) model.submitPresence(password.consume()) },
-            secondaryLabel = null,
-            onSecondary = model::dismissPrompt,
-            onBack = if (prompt.busy) null else model::dismissPrompt,
-        )
+        PresenceScreen(prompt, password, model::submitPresence, model::dismissPrompt)
         return
     }
     MainFrame(destination = Destination.Vault, onSelect = onSelect) {

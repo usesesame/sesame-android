@@ -11,13 +11,14 @@ sealed interface FillRefusal {
     data object UnknownWebsite : FillRefusal
     data object NotARecognisedBrowser : FillRefusal
     data object BrowserSignerNotListed : FillRefusal
+    data object RequesterChanged : FillRefusal
 }
 
 sealed interface FillContextResult {
     class Ready(
         val requester: Requester,
         val usernameId: AutofillId?,
-        val passwordId: AutofillId,
+        val passwordId: AutofillId?,
     ) : FillContextResult
 
     data class Refused(val refusal: FillRefusal) : FillContextResult
@@ -35,7 +36,7 @@ object RustWebOriginRule : WebOriginRule {
 }
 
 sealed interface FillDecision<out T> {
-    class Ready<T>(val requester: Requester, val username: T?, val password: T) : FillDecision<T>
+    class Ready<T>(val requester: Requester, val username: T?, val password: T?) : FillDecision<T>
     data class Refused(val refusal: FillRefusal) : FillDecision<Nothing>
 }
 

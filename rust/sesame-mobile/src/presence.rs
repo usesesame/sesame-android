@@ -1,3 +1,4 @@
+use std::collections::VecDeque;
 use std::time::{Duration, Instant};
 
 use sesame_core::crypto::{bytes_match, unwrap_with_password};
@@ -10,6 +11,10 @@ const FAILURES_BEFORE_COOLDOWN: u32 = 3;
 const COOLDOWN_BASE: Duration = Duration::from_secs(5);
 const COOLDOWN_CAP: Duration = Duration::from_secs(300);
 const COOLDOWN_MAX_DOUBLINGS: u32 = 6;
+pub(crate) const READS_SHORT_WINDOW: Duration = Duration::from_secs(60);
+pub(crate) const READS_SHORT_LIMIT: usize = 15;
+pub(crate) const READS_LONG_WINDOW: Duration = Duration::from_secs(15 * 60);
+pub(crate) const READS_LONG_LIMIT: usize = 40;
 
 struct Grant {
     epoch: u64,
@@ -17,8 +22,34 @@ struct Grant {
 }
 
 #[derive(Default)]
+struct Reads {
+    recent: VecDeque<Instant>,
+    exhausted: bool,
+}
+
+impl Reads {
+    fn record(&mut self, now: Instant) -> bool {
+        self.recent
+            .retain(|read| now.saturating_duration_since(*read) <= READS_LONG_WINDOW);
+        let in_short_window = self
+            .recent
+            .iter()
+            .filter(|read| now.saturating_duration_since(**read) <= READS_SHORT_WINDOW)
+            .count();
+        if in_short_window >= READS_SHORT_LIMIT || self.recent.len() >= READS_LONG_LIMIT {
+            self.exhausted = true;
+        }
+        if !self.exhausted {
+            self.recent.push_back(now);
+        }
+        !self.exhausted
+    }
+}
+
+#[derive(Default)]
 pub(crate) struct Presence {
     grant: Option<Grant>,
+    reads: Reads,
     failures: u32,
     cooldown_until: Option<Instant>,
 }
@@ -27,8 +58,23 @@ impl Presence {
     pub(crate) fn require(&self, now: Instant, epoch: u64) -> Result<(), MobileError> {
         match &self.grant {
             Some(grant) if grant.epoch == epoch && grant.expires_at > now => Ok(()),
-            _ if self.cooling_down(now) => Err(MobileError::PresenceCooldown),
-            _ => Err(MobileError::PresenceRequired),
+            _ => Err(self.refusal(now)),
+        }
+    }
+
+    pub(crate) fn record_secret_read(&mut self, now: Instant) -> Result<(), MobileError> {
+        if self.reads.record(now) {
+            return Ok(());
+        }
+        self.grant = None;
+        Err(self.refusal(now))
+    }
+
+    fn refusal(&self, now: Instant) -> MobileError {
+        if self.cooling_down(now) {
+            MobileError::PresenceCooldown
+        } else {
+            MobileError::PresenceRequired
         }
     }
 
@@ -45,6 +91,7 @@ impl Presence {
             .checked_add(PRESENCE_LIFETIME)
             .ok_or(MobileError::Internal)?;
         self.grant = Some(Grant { epoch, expires_at });
+        self.reads = Reads::default();
         self.failures = 0;
         self.cooldown_until = None;
         Ok(())

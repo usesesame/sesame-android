@@ -4,6 +4,7 @@ import app.usesesame.android.autofill.FillRefusal
 import app.usesesame.android.autofill.RefusalReason
 import app.usesesame.android.clipboard.CLIPBOARD_CLEAR_MS
 import app.usesesame.android.vault.ItemKind
+import app.usesesame.android.vault.LoginSummary
 import app.usesesame.android.vault.VaultErrorKind
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
@@ -68,6 +69,7 @@ class CopyTest {
             FillRefusal.UnknownWebsite,
             FillRefusal.NotARecognisedBrowser,
             FillRefusal.BrowserSignerNotListed,
+            FillRefusal.RequesterChanged,
         ) +
             RefusalReason.entries.map { FillRefusal.UnsafeRequester(it) }
         refusals.forEach { assertTrue(Copy.refusalMessage(it).endsWith(".")) }
@@ -76,6 +78,22 @@ class CopyTest {
     @Test
     fun confirmTitleNamesTheLoginAndTheApp() {
         assertEquals("Fill ada@example.test into Example Login?", Copy.confirmTitle("ada@example.test", "Example Login"))
+    }
+
+    @Test
+    fun theConfirmationSaysWhatIsSent() {
+        assertEquals("Sends the username and password to test.example.app.", Copy.confirmBody("test.example.app", true))
+        assertEquals("Sends the username to test.example.app.", Copy.confirmBody("test.example.app", false))
+    }
+
+    @Test
+    fun aLoginKeptToAnotherAddressIsNamedWithTheWayToAllowIt() {
+        val kept = LoginSummary("1", "Example mail", "river.otter", "login.example.test")
+        assertEquals(
+            "Example mail is saved for another address on this site. " +
+                "To fill it here, edit it and set Browser filling to Whole site.",
+            Copy.noLoginToFill("mail.example.test", listOf(kept)),
+        )
     }
 
     @Test

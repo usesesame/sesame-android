@@ -749,4 +749,25 @@ class ItemEditorViewModelTest {
         assertFalse(model.confirmingDiscard)
         assertEquals("fictional-otter-pass", model.formReturns("password").text())
     }
+
+    private fun savedLogin(vararg fields: ItemField) = detail(ItemKind.Login, fields = fields.toList())
+
+    @Test
+    fun editingALoginKeepsTheBrowserFillingChosenOnTheDesktop() {
+        val model = editor(ItemKind.Login, savedLogin(field("matchRule", "never")))
+        assertEquals(BrowserFilling.Never, model.browserFilling)
+        model.set("username", "otter.river")
+        model.saveNow()
+        assertEquals("never", draft().field("matchRule"))
+    }
+
+    @Test
+    fun aChangedBrowserFillingIsSavedAndCountsAsAnEdit() {
+        val model = editor(ItemKind.Login, savedLogin(field("matchRule", "site")))
+        assertFalse(model.isDirty())
+        model.browserFilling = BrowserFilling.Exact
+        assertTrue(model.isDirty())
+        model.saveNow()
+        assertEquals("exact", draft().field("matchRule"))
+    }
 }

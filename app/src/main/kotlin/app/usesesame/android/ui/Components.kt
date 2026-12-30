@@ -559,13 +559,25 @@ fun LoginRow(login: LoginSummary, onClick: (() -> Unit)?, modifier: Modifier = M
 }
 
 @Composable
+private fun LoginGroupLabel(text: String) {
+    MetaText(text, Modifier.padding(top = Spacing.s4, bottom = Spacing.s1).semantics { heading() })
+}
+
+@Composable
 fun LoginList(
     logins: List<LoginSummary>,
     onPick: ((LoginSummary) -> Unit)?,
     modifier: Modifier = Modifier,
 ) {
+    val (suggested, others) = logins.partition { it.likely }
+    val grouped = suggested.isNotEmpty() && others.isNotEmpty()
     LazyColumn(modifier = modifier.fillMaxWidth()) {
-        items(items = logins, key = { it.id }) { login ->
+        if (grouped) item(key = "suggested") { LoginGroupLabel(Copy.SUGGESTED) }
+        items(items = suggested, key = { it.id }) { login ->
+            LoginRow(login, onPick?.let { pick -> { pick(login) } })
+        }
+        if (grouped) item(key = "others") { LoginGroupLabel(Copy.OTHER_LOGINS) }
+        items(items = others, key = { it.id }) { login ->
             LoginRow(login, onPick?.let { pick -> { pick(login) } })
         }
     }

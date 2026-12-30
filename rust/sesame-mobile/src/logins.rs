@@ -1,11 +1,13 @@
 use sesame_core::imports::{entry_from_input, resolved_totp};
 use sesame_core::storage::{materialize_entry_folder, payload_with_saved_login};
-use sesame_core::types::{LoginInput, TaggedItem, VaultPayload};
+use sesame_core::types::{LoginInput, MatchRule, TaggedItem, VaultPayload};
 
 use crate::drafts::{Draft, Fields, Secrets};
 use crate::error::{builder_error, known_core_error, MobileError, ValidationReason};
 
-const LOGIN_FIELDS: [&str; 8] = [
+pub(crate) const MATCH_RULE: &str = "matchRule";
+
+const LOGIN_FIELDS: [&str; 9] = [
     "url",
     "urls",
     "username",
@@ -14,11 +16,31 @@ const LOGIN_FIELDS: [&str; 8] = [
     "recoveryEmail",
     "recoveryPhone",
     "recoveryNotApplicable",
+    MATCH_RULE,
 ];
 
 fn login_error(message: String) -> MobileError {
     known_core_error(&message)
         .unwrap_or_else(|| MobileError::invalid(ValidationReason::Invalid, "login"))
+}
+
+pub(crate) fn match_rule_key(rule: MatchRule) -> &'static str {
+    match rule {
+        MatchRule::Exact => "exact",
+        MatchRule::Site => "site",
+        MatchRule::Never => "never",
+    }
+}
+
+fn chosen_match_rule(value: &str) -> Result<Option<MatchRule>, MobileError> {
+    if value.is_empty() {
+        return Ok(None);
+    }
+    [MatchRule::Exact, MatchRule::Site, MatchRule::Never]
+        .into_iter()
+        .find(|rule| match_rule_key(*rule) == value)
+        .map(Some)
+        .ok_or_else(|| MobileError::invalid(ValidationReason::Invalid, MATCH_RULE))
 }
 
 pub(crate) fn apply(
@@ -50,6 +72,7 @@ pub(crate) fn apply(
                 .to_string(),
         ),
     };
+    let match_rule = chosen_match_rule(fields.text(MATCH_RULE))?;
     let keep_backup_codes = backup.kept && backup.value.is_empty();
     let input = LoginInput {
         id: chosen_id,
@@ -69,7 +92,7 @@ pub(crate) fn apply(
         recovery_phone: fields.text("recoveryPhone").to_string(),
         recovery_not_applicable: fields.flag("recoveryNotApplicable")?,
         notes: fields.text("notes").to_string(),
-        match_rule: None,
+        match_rule,
         custom_fields: None,
         kept_secrets: None,
     };
@@ -93,7 +116,7 @@ pub(crate) fn apply(
             updated.import_source = previous.import_source.clone();
             updated.legacy_fields = previous.legacy_fields.clone();
             updated.custom_fields = previous.custom_fields.clone();
-            updated.match_rule = previous.match_rule;
+            updated.match_rule = match_rule.unwrap_or(previous.match_rule);
             updated.favourite = previous.favourite;
             updated.last_used_at = previous.last_used_at;
             updated.totp = resolved_totp(totp_input, previous.totp.clone());

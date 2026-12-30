@@ -78,7 +78,9 @@ class FillActivity : ComponentActivity() {
                 }
             },
         )
-        val outcome = readStructure()?.let { FillContext.evaluate(this, it) }
+        val outcome = readStructure()?.let {
+            refuseIfRequesterChanged(FillContext.evaluate(this, it), SuggestionIntent.requester(intent))
+        }
         setContent {
             SesameAppTheme(this) {
                 when (outcome) {
@@ -150,7 +152,9 @@ class FillActivity : ComponentActivity() {
         if (ready.usernameId != null && released.username.isNotEmpty()) {
             builder.setValue(ready.usernameId, AutofillValue.forText(String(released.username, Charsets.UTF_8)))
         }
-        builder.setValue(ready.passwordId, AutofillValue.forText(String(released.password, Charsets.UTF_8)))
+        if (ready.passwordId != null) {
+            builder.setValue(ready.passwordId, AutofillValue.forText(String(released.password, Charsets.UTF_8)))
+        }
         released.wipe()
         val result = Intent().putExtra(AutofillManager.EXTRA_AUTHENTICATION_RESULT, builder.build())
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
@@ -170,6 +174,7 @@ class FillActivity : ComponentActivity() {
         val flow = remember { ReleaseFlow(app.sessions).also { releaseFlow = it } }
         var unlocked by remember { mutableStateOf(app.sessions.isUnlocked()) }
         var logins by remember { mutableStateOf<List<LoginSummary>?>(null) }
+        var keptToOneAddress by remember { mutableStateOf<List<LoginSummary>>(emptyList()) }
         var selected by remember { mutableStateOf<LoginSummary?>(null) }
         var error by remember { mutableStateOf<String?>(null) }
         var busy by remember { mutableStateOf(false) }
@@ -209,6 +214,7 @@ class FillActivity : ComponentActivity() {
             val remove = app.sessions.addLockListener {
                 unlocked = false
                 logins = null
+                keptToOneAddress = emptyList()
                 selected = null
             }
             onDispose { remove() }
@@ -216,11 +222,27 @@ class FillActivity : ComponentActivity() {
 
         LaunchedEffect(unlocked) {
             if (unlocked && logins == null) {
-                logins = try {
-                    withContext(Dispatchers.Default) { app.sessions.withSession { it.loginsFor(requester.target) } }
+                try {
+                    val (offered, kept) = withContext(Dispatchers.Default) {
+                        app.sessions.withSession { session ->
+                            val found = session.loginsFor(requester.target, requester.label)
+                            val kept = if (found.isEmpty()) {
+                                session.loginsKeptToOneAddress(requester.target)
+                            } else {
+                                emptyList()
+                            }
+                            loginsToOffer(found, fillsPassword = ready.passwordId != null) to kept
+                        }
+                    }
+                    selected = suggestedLogin(
+                        offered,
+                        SuggestionIntent.loginId(intent),
+                        onWebsite = requester.site != null,
+                    )
+                    keptToOneAddress = kept
+                    logins = offered
                 } catch (_: VaultException) {
                     unlocked = false
-                    null
                 }
             }
         }
@@ -272,6 +294,7 @@ class FillActivity : ComponentActivity() {
                 appLabel = shownName,
                 packageName = shownDetail,
                 login = chosen,
+                fillsPassword = ready.passwordId != null,
                 error = error,
                 busy = busy,
                 onFill = {
@@ -306,7 +329,7 @@ class FillActivity : ComponentActivity() {
                     selected = it
                 },
                 onCancel = { cancelAndFinish() },
-                emptyMessage = requester.site?.let { Copy.noLoginForSite(it.host) } ?: Copy.NO_MATCHES,
+                emptyMessage = Copy.noLoginToFill(requester.site?.host, keptToOneAddress),
             )
 
             else -> ScreenFrame {}

@@ -63,6 +63,16 @@ class WebFillRulesTest {
         assertEquals(listOf("https" to "northwind.test"), httpsRule.asked)
     }
 
+    @Test
+    fun anEmailFirstPageIsTiedToTheSiteOfItsUsernameField() {
+        val decision = ready(
+            FillRules.decide(form(field(1, textField, hints = listOf("username"))), chrome, httpsRule),
+        )
+        assertEquals(1, decision.username)
+        assertNull(decision.password)
+        assertEquals("https://northwind.test", decision.requester.target.webOrigin)
+    }
+
     private val noPage = field(2, passwordField, scheme = null, domain = null)
 
     private fun refusedWithoutAskingAboutTheDomain(claim: RequesterResult, parsed: FormParseResult<Int>): FillDecision<Int> {
@@ -438,7 +448,7 @@ class WebFillRulesTest {
         assertEquals("northwind.test", Copy.fillName(web))
         assertEquals("https://northwind.test in Chrome", Copy.fillDetail(web))
         assertEquals("Fill in northwind.test", Copy.fillTitle(Copy.fillName(web)))
-        assertEquals("Sesame has no login saved for northwind.test.", Copy.noLoginForSite("northwind.test"))
+        assertEquals("Sesame has no login saved for northwind.test.", Copy.noLoginToFill("northwind.test", emptyList()))
         val app = Requester(FillTarget("test.example.app", listOf(otherDigest)), "Example")
         assertEquals("Example", Copy.fillName(app))
         assertEquals("test.example.app", Copy.fillDetail(app))
@@ -510,6 +520,6 @@ class WebFillRulesTest {
         )
         assertEquals("northwind.test", Copy.fillName(web))
         assertEquals("https://northwind.test in Chrome", Copy.fillDetail(web))
-        assertEquals("Sesame has no login saved for northwind.test.", Copy.noLoginForSite("north\u202ewind.test\u2028"))
+        assertEquals("Sesame has no login saved for northwind.test.", Copy.noLoginToFill("north\u202ewind.test\u2028", emptyList()))
     }
 }

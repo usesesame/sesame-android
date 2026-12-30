@@ -1,5 +1,7 @@
 package app.usesesame.android.ui
 
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -32,11 +34,16 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import app.usesesame.android.R
+import app.usesesame.android.theme.Motion
 import app.usesesame.android.theme.SesameFonts
 import app.usesesame.android.theme.SesameTheme
 import app.usesesame.android.theme.Spacing
@@ -140,6 +147,66 @@ private fun ChoiceField(
                 )
             }
         }
+    }
+}
+
+@Composable
+fun <T> SelectField(
+    label: String,
+    options: List<T>,
+    selected: T,
+    optionLabel: (T) -> String,
+    hint: String,
+    onSelect: (T) -> Unit,
+) {
+    val colors = SesameTheme.colors
+    var open by remember { mutableStateOf(false) }
+    val turn by animateFloatAsState(
+        targetValue = if (open) 180f else 0f,
+        animationSpec = tween(Motion.MARKER, easing = Motion.Glide),
+        label = "chevron",
+    )
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(Spacing.s1)) {
+        FieldFrame(label, Modifier) { semanticsModifier ->
+            BoxWithConstraints(
+                semanticsModifier.semantics { stateDescription = optionLabel(selected) }.clickable(
+                    interactionSource = null,
+                    indication = null,
+                    onClickLabel = Copy.chooseAction(label),
+                    role = Role.DropdownList,
+                ) { open = true },
+            ) {
+                FieldBox(focused = open) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            text = optionLabel(selected),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = colors.text,
+                            modifier = Modifier.weight(1f),
+                        )
+                        Icon(
+                            painter = painterResource(R.drawable.ic_chevron_down),
+                            contentDescription = null,
+                            tint = colors.textSoft,
+                            modifier = Modifier.size(16.dp).graphicsLayer { rotationZ = turn },
+                        )
+                    }
+                }
+                Menu(open, MenuPlace.BelowStart, onDismiss = { open = false }, width = maxWidth) {
+                    options.forEach { option ->
+                        MenuRow(
+                            label = optionLabel(option),
+                            onClick = {
+                                open = false
+                                onSelect(option)
+                            },
+                            chosen = option == selected,
+                        )
+                    }
+                }
+            }
+        }
+        MetaText(hint)
     }
 }
 

@@ -9,8 +9,8 @@ use crate::write_support::*;
 
 type Write = (&'static str, fn(&mut SessionCore));
 
-fn reveal_password(core: &SessionCore) -> Result<Vec<u8>, MobileError> {
-    core.reveal_field(Instant::now(), LOGIN_ID, ItemKind::Login, "password")
+fn presence(core: &SessionCore) -> Result<(), MobileError> {
+    core.require_presence(Instant::now())
 }
 
 #[test]
@@ -19,17 +19,11 @@ fn a_commit_ends_a_live_presence_grant() {
     let mut core = writable_core(&directory);
     core.grant_presence(Instant::now(), FIXTURE_PASSWORD.as_bytes())
         .expect("granted");
-    assert_eq!(
-        reveal_password(&core).expect("revealed"),
-        OLD_LOGIN_PASSWORD.as_bytes()
-    );
+    assert!(presence(&core).is_ok());
 
     save(&mut core, ItemDraft::new(ItemKind::Identity, "Anything")).expect("saved");
 
-    assert_eq!(
-        reveal_password(&core).err(),
-        Some(MobileError::PresenceRequired)
-    );
+    assert_eq!(presence(&core).err(), Some(MobileError::PresenceRequired));
 }
 
 #[test]
@@ -56,10 +50,10 @@ fn every_kind_of_write_ends_a_live_presence_grant() {
     for (name, write) in writes {
         core.grant_presence(Instant::now(), FIXTURE_PASSWORD.as_bytes())
             .expect("granted");
-        assert!(reveal_password(&core).is_ok(), "{name}");
+        assert!(presence(&core).is_ok(), "{name}");
         write(&mut core);
         assert_eq!(
-            reveal_password(&core).err(),
+            presence(&core).err(),
             Some(MobileError::PresenceRequired),
             "{name}"
         );
@@ -78,5 +72,5 @@ fn a_failed_commit_leaves_a_live_presence_grant_alone() {
         save(&mut core, ItemDraft::new(ItemKind::Identity, "Anything")).err(),
         Some(MobileError::StorageFailed)
     );
-    assert!(reveal_password(&core).is_ok());
+    assert!(presence(&core).is_ok());
 }
