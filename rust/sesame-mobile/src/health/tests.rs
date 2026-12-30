@@ -135,7 +135,7 @@ fn each_finding_kind_lists_the_logins_the_core_flags_in_title_order() {
     );
     assert_eq!(
         ids(category(&report, FindingKind::CompromisedPattern)),
-        vec!["token-1", "pattern-1"]
+        vec!["pattern-1"]
     );
     assert_eq!(
         ids(category(&report, FindingKind::Weak)),
@@ -183,14 +183,20 @@ fn reused_logins_come_back_as_numbered_groups_in_title_order() {
 }
 
 #[test]
-fn an_unmigrated_age_a_code_only_login_and_a_trashed_login_are_not_findings() {
+fn an_unmigrated_age_a_code_only_login_a_site_name_and_a_trashed_login_are_not_findings() {
     let report = report();
     let flagged: Vec<&str> = report
         .categories
         .iter()
         .flat_map(|category| category.items.iter().map(|item| item.id.as_str()))
         .collect();
-    for id in ["unmigrated-1", "code-only", "clean-1", "trashed-1"] {
+    for id in [
+        "unmigrated-1",
+        "code-only",
+        "token-1",
+        "clean-1",
+        "trashed-1",
+    ] {
         assert!(!flagged.contains(&id), "{id} was flagged");
     }
 }

@@ -29,6 +29,13 @@ class CopyTest {
     }
 
     @Test
+    fun aVaultChangedOutsideSesameSaysNothingWasSavedAndWhatToDo() {
+        val message = Copy.errorMessage(VaultErrorKind.VaultChangedOnDisk)
+        assertTrue(message.contains("nothing was saved"))
+        assertTrue(message.contains("Lock Sesame, unlock it"))
+    }
+
+    @Test
     fun aDamagedVaultSaysSoAndClaimsOnlyWhatSesameKnows() {
         val message = Copy.errorMessage(VaultErrorKind.VaultDamaged)
         assertEquals(Copy.VAULT_DAMAGED, message)

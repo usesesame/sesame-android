@@ -10,7 +10,7 @@ use sesame_core::types::CipherBlob;
 use sesame_core::{atomic_replace, decrypt_bytes, encrypt_bytes, UnlockedVault};
 use zeroize::Zeroizing;
 
-use crate::error::MobileError;
+use crate::error::{commit_error, MobileError};
 use crate::password::password_text;
 use crate::rotation::{ChangedMasterPassword, Refusal};
 use crate::session::{SessionCore, VaultSession};
@@ -267,7 +267,7 @@ pub(crate) fn complete(
             if message == WRONG_CURRENT_PASSWORD {
                 Err(Refusal::Credential(MobileError::PasswordIncorrect))
             } else {
-                Err(Refusal::Other(MobileError::StorageFailed))
+                Err(Refusal::Other(commit_error(message)))
             }
         }
     }

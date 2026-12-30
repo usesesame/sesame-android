@@ -278,12 +278,22 @@ impl FakeKeys {
     }
 
     pub(crate) fn capabilities(&self, minimum_android: Option<&str>) -> Vec<u8> {
+        let now = time::OffsetDateTime::now_utc();
+        self.capabilities_for(minimum_android, now, now + time::Duration::minutes(4))
+    }
+
+    pub(crate) fn capabilities_for(
+        &self,
+        minimum_android: Option<&str>,
+        issued_at: time::OffsetDateTime,
+        expires_at: time::OffsetDateTime,
+    ) -> Vec<u8> {
         let mut payload = json!({
             "schemaVersion": 1,
             "minimumDesktopVersion": "0.0.1",
             "features": {"desktopLinking": true, "sync": true},
-            "expiresAt": "2099-01-01T00:00:00Z",
-            "issuedAt": "2026-01-01T00:00:00Z",
+            "expiresAt": timestamp(expires_at),
+            "issuedAt": timestamp(issued_at),
             "instanceId": "home-instance",
         });
         if let Some(minimum) = minimum_android {
@@ -328,6 +338,18 @@ impl FakeKeys {
         .signing_payload();
         URL_SAFE_NO_PAD.encode(self.signing.sign(&payload).to_bytes())
     }
+}
+
+fn timestamp(at: time::OffsetDateTime) -> String {
+    format!(
+        "{:04}-{:02}-{:02}T{:02}:{:02}:{:02}Z",
+        at.year(),
+        u8::from(at.month()),
+        at.day(),
+        at.hour(),
+        at.minute(),
+        at.second()
+    )
 }
 
 pub(crate) fn link_response(device_name: &str) -> FakeReply {

@@ -161,3 +161,28 @@ fn a_damaged_saved_key_opens_nothing() {
     changed[0] ^= 1;
     assert!(open(&phone, &changed).is_err());
 }
+
+#[test]
+fn a_new_master_password_refused_over_a_changed_vault_leaves_the_saved_key_working() {
+    let mut phone = phone();
+    let key = phone
+        .core
+        .device_unlock_key(Instant::now(), PASSWORD)
+        .expect("key");
+    let path = PathBuf::from(&phone.path);
+    let ours = std::fs::read(&path).expect("vault");
+    let mut elsewhere = open(&phone, &key).expect("second program");
+    elsewhere.create_folder("Made elsewhere").expect("saved");
+    let changed = std::fs::read(&path).expect("changed vault");
+    assert_ne!(changed, ours);
+
+    let kit = phone.kit.clone();
+    let result =
+        phone
+            .core
+            .change_master_password(Instant::now(), Some(PASSWORD), Some(&kit), NEW_PASSWORD);
+
+    assert_eq!(result.err(), Some(MobileError::VaultChangedOnDisk));
+    assert_eq!(std::fs::read(&path).expect("vault"), changed);
+    assert!(open(&phone, &key).is_ok());
+}

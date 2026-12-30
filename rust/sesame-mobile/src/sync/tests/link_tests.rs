@@ -484,3 +484,33 @@ fn a_link_that_cannot_be_saved_says_so_and_releases_the_server_link() {
     assert!(files::connection_path(&inner(&service).dir).is_dir());
     assert!(!files::identity_path(&inner(&service).dir).exists());
 }
+
+#[test]
+fn an_old_or_long_lived_server_document_is_refused_before_the_code_is_sent() {
+    let now = time::OffsetDateTime::now_utc();
+    for (issued, expires) in [
+        (
+            now - time::Duration::hours(1),
+            now + time::Duration::minutes(1),
+        ),
+        (now, now + time::Duration::days(365)),
+    ] {
+        let keys = FakeKeys::new(5, "official-key");
+        let document = keys.capabilities_for(None, issued, expires);
+        let server = FakeServer::new(move |request| match request.endpoint() {
+            "/v1/capabilities" => FakeReply::bytes(200, document.clone()),
+            "/v1/desktop/link" => link_response("Android phone"),
+            _ => FakeReply::empty(404),
+        });
+        let service = service(
+            Arc::clone(&server),
+            FakeProtector::new(),
+            RecordingPause::new(),
+            &keys,
+        );
+        assert!(service
+            .link_official("a".repeat(32), "Android phone".to_string())
+            .is_err());
+        assert_eq!(link_requests(&server), 0);
+    }
+}

@@ -475,5 +475,6 @@ private fun MobileException.toKind(): VaultErrorKind = when (this) {
     is MobileException.UpgradeNotSaved -> VaultErrorKind.UpgradeNotSaved
     is MobileException.VaultDamaged -> VaultErrorKind.VaultDamaged
     is MobileException.VaultUnreadable -> VaultErrorKind.VaultUnreadable
+    is MobileException.VaultChangedOnDisk -> VaultErrorKind.VaultChangedOnDisk
     is MobileException.Validation -> VaultErrorKind.Validation
 }

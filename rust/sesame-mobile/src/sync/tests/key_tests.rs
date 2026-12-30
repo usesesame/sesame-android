@@ -47,6 +47,7 @@ struct KeyWorld {
     creator: DeviceIdentity,
     removed: DeviceIdentity,
     later: Vec<(Header, String)>,
+    checkpoints: Vec<sesame_sync::checkpoint::Checkpoint>,
     reported_activated: Option<u64>,
     reported_vault_epoch: Option<u64>,
     hide_entries_from_once: Option<u64>,
@@ -125,6 +126,7 @@ impl KeyWorld {
             creator,
             removed,
             later: Vec::new(),
+            checkpoints: Vec::new(),
             reported_activated: None,
             reported_vault_epoch: None,
             hide_entries_from_once: None,
@@ -201,7 +203,9 @@ impl KeyWorld {
         match (request.method.as_str(), endpoint) {
             ("GET", "/v1/capabilities") => FakeReply::bytes(200, self.keys.capabilities(None)),
             ("POST", "/v1/desktop/link") => super::fake::link_response("Android phone"),
-            ("GET", "/v1/sync/checkpoints") => FakeReply::json(200, json!({"checkpoints": []})),
+            ("GET", "/v1/sync/checkpoints") => {
+                FakeReply::json(200, json!({ "checkpoints": self.checkpoints }))
+            }
             ("POST", "/v1/sync/checkpoints") => FakeReply::empty(204),
             ("POST", "/v1/sync/devices/remove") => {
                 let body: serde_json::Value =

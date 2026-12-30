@@ -8,7 +8,7 @@ use sesame_sync::canonical::{ProofError, ProofKind, MAX_CIPHERTEXT_BYTES};
 use sesame_sync::checkpoint::Checkpoint;
 use sesame_sync::engine::{
     build_header, check_peer_checkpoints, oldest_revision_to_compare, plan_header, verify_accepted,
-    verify_server_view, PeerView, ServedCheckpoint, ServerView, VerifiedUpdate,
+    verify_server_history, PeerView, ServedCheckpoint, ServerView, VerifiedUpdate,
 };
 use sesame_sync::header::{verify_header_chain, Header};
 use sesame_sync::identity::DeviceIdentity;
@@ -186,6 +186,7 @@ fn proof_error(error: ProofError) -> RunError {
     match error.kind {
         ProofKind::DeviceList | ProofKind::History => RunError::Fork(error.to_string()),
         ProofKind::HistoryNotKept => RunError::HistoryNotKept,
+        ProofKind::OlderKey => RunError::WaitingForNewKey,
         ProofKind::Invalid => RunError::Refused(error.to_string()),
     }
 }
@@ -219,7 +220,6 @@ pub(crate) struct Refreshed {
     pub(crate) server: StateView,
     pub(crate) update: VerifiedUpdate,
     pub(crate) peer_confirmed_at: Option<u64>,
-    pub(crate) signers_after_head: Vec<String>,
 }
 
 fn parse<T: serde::de::DeserializeOwned>(bytes: &[u8]) -> Result<T, RunError> {
@@ -262,8 +262,12 @@ fn history_for_peers(
     own_device_id: &str,
     checkpoints: &[ServedCheckpoint],
 ) -> Result<(Vec<Header>, bool), RunError> {
-    let Some(oldest) = oldest_revision_to_compare(update.head.as_ref(), own_device_id, checkpoints)
-    else {
+    let Some(oldest) = oldest_revision_to_compare(
+        &update.list,
+        update.head.as_ref(),
+        own_device_id,
+        checkpoints,
+    ) else {
         return Ok((Vec::new(), false));
     };
     let Ok(bytes) = client.get(
@@ -340,7 +344,7 @@ pub(crate) fn refresh_history(
         }
         collected
     };
-    let update = verify_server_view(
+    let update = verify_server_history(
         state,
         &client.instance_key,
         &ServerView {
@@ -350,21 +354,6 @@ pub(crate) fn refresh_history(
         },
     )
     .map_err(proof_error)?;
-    let mut in_view = headers
-        .iter()
-        .map(|served| &served.header)
-        .filter(|header| header.revision <= server.current_revision);
-    let signers_after_head: Vec<String> = match &state.head {
-        Some(head) => in_view
-            .filter(|header| header.revision > head.revision)
-            .map(|header| header.device_id.clone())
-            .collect(),
-        None => in_view
-            .next_back()
-            .map(|header| header.device_id.clone())
-            .into_iter()
-            .collect(),
-    };
     let peer_confirmed_at = match peer_checkpoints {
         Some(checkpoints) if !checkpoints.is_empty() => {
             let (history, _history_missing) =
@@ -388,38 +377,14 @@ pub(crate) fn refresh_history(
         server,
         update,
         peer_confirmed_at,
-        signers_after_head,
     })
-}
-
-fn newest_is_under_an_older_key(
-    state: &sesame_sync::state::SyncState,
-    update: &VerifiedUpdate,
-) -> bool {
-    update.head != state.head
-        && update
-            .head
-            .as_ref()
-            .is_some_and(|newest| newest.vault_epoch < state.activated_epoch)
-}
-
-fn only_devices_that_left_signed_after_the_head(
-    state: &sesame_sync::state::SyncState,
-    refreshed: &Refreshed,
-) -> bool {
-    let list = &refreshed.update.list;
-    newest_is_under_an_older_key(state, &refreshed.update)
-        && !refreshed.signers_after_head.is_empty()
-        && refreshed.signers_after_head.iter().all(|signer| {
-            *signer == state.device_id || list.member_at(signer, list.head()).is_none()
-        })
 }
 
 pub(crate) fn require_newest_under_held_key(
     state: &sesame_sync::state::SyncState,
     update: &VerifiedUpdate,
 ) -> Result<(), RunError> {
-    if newest_is_under_an_older_key(state, update) {
+    if update.newest_is_under_an_older_key(state) {
         return Err(RunError::WaitingForNewKey);
     }
     Ok(())
@@ -429,7 +394,11 @@ fn publishes_over_devices_that_left(
     state: &sesame_sync::state::SyncState,
     refreshed: &Refreshed,
 ) -> Result<bool, RunError> {
-    if state.head.is_some() && only_devices_that_left_signed_after_the_head(state, refreshed) {
+    if state.head.is_some()
+        && refreshed
+            .update
+            .only_devices_that_left_signed_after_the_head(state)
+    {
         return Ok(true);
     }
     require_newest_under_held_key(state, &refreshed.update)?;

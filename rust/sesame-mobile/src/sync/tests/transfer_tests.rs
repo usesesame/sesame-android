@@ -3223,3 +3223,74 @@ fn peer_history_stops_at_the_verified_head_so_a_later_honest_version_is_not_a_fo
     assert_eq!(kept, vec![at(1), at(2)]);
     assert!(crate::sync::transfer::headers_through_head([at(1)], None).is_empty());
 }
+
+fn phone_with_older_sync_code(name: &str) -> std::path::PathBuf {
+    std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/fixtures/phone-with-older-sync-code")
+        .join(name)
+}
+
+#[test]
+fn a_phone_that_joined_with_the_older_sync_code_keeps_syncing_after_an_update() {
+    let directory = crate::test_support::TestDir::new();
+    let vault = directory.path("vault.sesame");
+    std::fs::copy(phone_with_older_sync_code("vault.sesame"), &vault).expect("vault");
+    let session = VaultSession::unlock(
+        vault.to_string_lossy().into_owned(),
+        PASSWORD.as_bytes().to_vec(),
+    )
+    .expect("unlocked");
+    let vault_key = *crate::sync::sealing::session_key(&session).expect("vault key");
+    let vault_id = fixture_payload().vault_id.clone().expect("vault id");
+    let world = RoutineWorld::for_vault(vault_key, vault_id);
+    let (service, server, _protector) = routine(&world);
+    for name in [
+        "service-connection.json",
+        "sync-identity.sesame",
+        "sync-key-check.bin",
+        "sync-state.json",
+        "sync-state.json.tag",
+    ] {
+        std::fs::copy(
+            phone_with_older_sync_code(name),
+            inner(&service).dir.join(name),
+        )
+        .expect("sync file");
+    }
+    let state = state_of(&service);
+    {
+        let mut world = world.lock().expect("world");
+        world.vault_id = state.vault_id.clone();
+        world.identity =
+            crate::sync::sealing::checked_identity(inner(&service), &vault_key, &state)
+                .expect("identity")
+                .expect("identity present");
+        world.list = state.list().expect("list");
+        world.entries = state.entries.clone();
+        let head = state.head.clone().expect("head");
+        let ciphertext = std::fs::read_to_string(phone_with_older_sync_code("ciphertext.txt"))
+            .expect("ciphertext");
+        world.current = head.revision;
+        world.ciphertexts.insert(head.revision, ciphertext);
+        world.headers.push(head);
+    }
+
+    let status = service.sync_now(Arc::clone(&session)).expect("sync");
+    assert_eq!(status.outcome, SyncOutcome::UpToDate);
+
+    session
+        .with_core(|core| core.create_folder("Made after the update").map(|_| ()))
+        .expect("edit");
+    let status = service.sync_now(Arc::clone(&session)).expect("sync");
+    assert_eq!(status.outcome, SyncOutcome::Pushed);
+    assert_eq!(snapshot_posts(&server), 1);
+
+    let mut remote = session
+        .with_core(|core| Ok(core.open_payload()?.clone()))
+        .expect("payload");
+    remote.vault_name = "Fictional edit on the laptop".to_string();
+    remote.revision += 1;
+    world.lock().expect("world").add_payload(&remote);
+    let status = service.sync_now(Arc::clone(&session)).expect("sync");
+    assert_eq!(status.outcome, SyncOutcome::Pulled);
+}

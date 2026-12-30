@@ -618,6 +618,8 @@ object Copy {
             "Sesame couldn't back up your vault before updating it, so nothing changed. Try again."
         VaultErrorKind.VaultDamaged -> VAULT_DAMAGED
         VaultErrorKind.VaultUnreadable -> VAULT_UNREADABLE
+        VaultErrorKind.VaultChangedOnDisk ->
+            "Your vault changed outside Sesame, so nothing was saved. Lock Sesame, unlock it and try again."
     }
 
     fun refusalMessage(refusal: FillRefusal): String = when (refusal) {
