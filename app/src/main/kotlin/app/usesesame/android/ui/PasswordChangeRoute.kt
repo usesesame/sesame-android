@@ -33,14 +33,12 @@ fun PasswordChangeRoute(model: PasswordChangeViewModel, onClose: () -> Unit) {
         PasswordChangeStep.Credentials -> {
             val currentPassword = rememberPasswordInput()
             val recoveryKit = rememberPasswordInput()
-            val keepsVaultKey = remember { model.keepsVaultKey() }
             PasswordChangeCredentialsScreen(
                 currentPassword = currentPassword,
                 recoveryKit = recoveryKit,
                 problem = model.problem,
                 onContinue = { model.continueFromCredentials(currentPassword.copyBytes(), recoveryKit.copyBytes()) },
                 onCancel = close,
-                keepsVaultKey = keepsVaultKey,
             )
         }
         PasswordChangeStep.NewPassword -> {

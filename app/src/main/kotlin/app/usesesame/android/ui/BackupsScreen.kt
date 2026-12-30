@@ -210,7 +210,7 @@ private fun PasswordStage(
     }
     PasswordScreen(
         title = BackupCopy.PASSWORD_TITLE,
-        body = BackupCopy.passwordBody(source is BackupSource.Safety),
+        body = BackupCopy.PASSWORD_BODY,
         actionLabel = BackupCopy.CHECK_ACTION,
         password = password,
         error = ui.passwordError,

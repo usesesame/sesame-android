@@ -23,19 +23,18 @@ fun attachmentProblem(error: Throwable, fallback: VaultErrorKind = VaultErrorKin
 object AttachmentCopy {
     const val TITLE = "Attachments"
     const val SAVE_FILE = "Save file"
-    const val EMPTY_LIST = "This document has no attachments."
+    const val EMPTY_LIST = "No attachments yet."
     const val LIMITS = "Up to 5 files, 5 MiB each."
-    const val LIMIT_REACHED =
-        "This document has 5 attachments, which is the limit. Remove one before adding another."
-    const val TOO_LARGE = "That file is larger than 5 MiB, so Sesame did not add it."
-    const val IO_FAILED = "Sesame could not read or save the attachment file. Try again."
-    const val EMPTY = "That file is empty, so Sesame did not add it."
+    const val LIMIT_REACHED = "That's all 5 attachments. Remove one to add another."
+    const val TOO_LARGE = "That file is over 5 MiB."
+    const val IO_FAILED = "Sesame couldn't read or save the file. Try again."
+    const val EMPTY = "That file is empty."
     const val TOO_MANY = "A document can hold up to 5 attachments."
-    const val NAME_MISSING = "That file has no name. Rename the file and choose it again."
-    const val NAME_TOO_LONG = "That file name is too long. Rename the file and choose it again."
-    const val NAME_INVALID = "That file name cannot be used. Rename the file and choose it again."
-    const val TYPE_INVALID = "Sesame cannot use that file type."
-    const val REFUSED = "Sesame cannot add that file."
+    const val NAME_MISSING = "That file has no name. Rename it and try again."
+    const val NAME_TOO_LONG = "That name is too long. Rename it and try again."
+    const val NAME_INVALID = "That name can't be used. Rename it and try again."
+    const val TYPE_INVALID = "Sesame can't use that file type."
+    const val REFUSED = "Sesame can't add that file."
 
     fun sizeLabel(sizeBytes: ULong): String {
         val megabytes = sizeBytes.toDouble() / (1024 * 1024)

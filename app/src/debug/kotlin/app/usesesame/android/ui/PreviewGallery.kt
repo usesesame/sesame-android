@@ -610,7 +610,7 @@ fun PreviewGallery(screen: PreviewScreen, dark: Boolean = false, fontScale: Floa
                 )
                 PreviewScreen.RecoveryUnlock -> UnlockScreen(
                     title = "Use recovery kit",
-                    body = "Enter your recovery kit to open the vault and choose a new master password.",
+                    body = "You'll choose a new master password next.",
                     password = password,
                     error = null,
                     busy = false,

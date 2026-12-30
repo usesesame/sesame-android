@@ -94,14 +94,14 @@ fun RecoveryReplacementScreen(
             }
         },
     ) {
-        BodyText("Request a new recovery kit if you have lost yours. The request takes 72 hours of phone uptime. If the phone restarts, the wait starts again.")
+        BodyText("Lost your kit? A new one takes 72 hours, and the wait starts over if your phone restarts.")
         Spacer(Modifier.height(Spacing.s3))
         when {
             status == null && error == null -> MetaText(Copy.LOADING)
             status == null -> Unit
             status.ready -> BodyText("Your new recovery kit is ready.")
-            status.pending -> BodyText("${recoveryWaitMessage(status.secondsRemaining)} The wait continues while this phone is on.")
-            else -> BodyText("There is no recovery kit request.")
+            status.pending -> BodyText(recoveryWaitMessage(status.secondsRemaining))
+            else -> Unit
         }
         ErrorText(error?.let(Copy::errorMessage), Modifier.padding(top = Spacing.s2))
     }
@@ -111,5 +111,5 @@ internal fun recoveryWaitHours(seconds: ULong): ULong = (seconds / 3600uL + if (
 
 internal fun recoveryWaitMessage(seconds: ULong): String {
     val hours = recoveryWaitHours(seconds)
-    return if (hours == 1uL) "About 1 hour remains." else "About $hours hours remain."
+    return if (hours == 1uL) "About 1 hour left." else "About $hours hours left."
 }

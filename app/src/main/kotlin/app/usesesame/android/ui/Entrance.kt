@@ -12,8 +12,8 @@ import androidx.compose.ui.unit.dp
 import app.usesesame.android.theme.Motion
 
 @Composable
-internal fun rememberEntrance(duration: Int, vararg keys: Any?): Animatable<Float, *> {
-    val progress = remember(*keys) { Animatable(0f) }
+internal fun rememberEntrance(duration: Int, vararg keys: Any?, settled: Boolean = false): Animatable<Float, *> {
+    val progress = remember(*keys) { Animatable(if (settled) 1f else 0f) }
     LaunchedEffect(progress) { progress.animateTo(1f, tween(duration, easing = LinearEasing)) }
     return progress
 }

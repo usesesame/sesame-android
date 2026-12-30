@@ -217,7 +217,7 @@ fun FillConfirmScreen(
             }
         },
     ) {
-        BodyText(Copy.confirmBody(login.title, packageName))
+        BodyText(Copy.confirmBody(packageName))
         Spacer(Modifier.height(Spacing.s2))
         ErrorText(error)
     }

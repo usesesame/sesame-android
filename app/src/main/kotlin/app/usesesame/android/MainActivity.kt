@@ -85,6 +85,7 @@ import app.usesesame.android.ui.VaultScreen
 import app.usesesame.android.ui.VaultViewModel
 import app.usesesame.android.ui.applySecureWindow
 import app.usesesame.android.ui.endAutofillSession
+import app.usesesame.android.ui.lockBehind
 import app.usesesame.android.ui.rememberPasswordInput
 import app.usesesame.android.vault.ItemSummary
 import app.usesesame.android.vault.VaultErrorKind
@@ -169,7 +170,6 @@ private fun MainRoot() {
                     app.repository,
                     app.sessions,
                     HandlerSearchScheduler(),
-                    inSync = app.sync::isJoined,
                 )
             }
         },
@@ -256,7 +256,7 @@ private fun MainRoot() {
     }
     BackHandler(enabled = setup.step != null) { setup.back() }
     val rootNav = remember {
-        RootNav(destination, onOpenSync = { syncOpen = true }, onLock = { app.sessions.lock() })
+        RootNav(destination, onOpenSync = { syncOpen = true }, onLock = { scope.lockBehind(door, app.sessions::lock) })
     }
 
     fun unlock(bytes: ByteArray) {
@@ -419,7 +419,7 @@ private fun MainRoot() {
 
         else -> UnlockScreen(
             title = if (recoveryUnlock) "Use recovery kit" else Copy.UNLOCK_TITLE,
-            body = if (recoveryUnlock) "Enter your recovery kit to open the vault and choose a new master password." else null,
+            body = if (recoveryUnlock) "You'll choose a new master password next." else null,
             password = password,
             error = error,
             busy = busy,

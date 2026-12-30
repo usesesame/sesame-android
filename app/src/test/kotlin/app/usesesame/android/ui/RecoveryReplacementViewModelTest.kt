@@ -15,9 +15,9 @@ import org.junit.Test
 class RecoveryReplacementViewModelTest {
     @Test
     fun waitMessageUsesTheRightHourForm() {
-        assertEquals("About 1 hour remains.", recoveryWaitMessage(1uL))
-        assertEquals("About 2 hours remain.", recoveryWaitMessage(3601uL))
-        assertEquals("About 72 hours remain.", recoveryWaitMessage(259201uL))
+        assertEquals("About 1 hour left.", recoveryWaitMessage(1uL))
+        assertEquals("About 2 hours left.", recoveryWaitMessage(3601uL))
+        assertEquals("About 72 hours left.", recoveryWaitMessage(259201uL))
     }
     private val engine = FakeVaultEngine()
     private val scheduler = ManualScheduler()

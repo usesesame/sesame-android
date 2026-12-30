@@ -133,7 +133,7 @@ class RemoveVaultViewModelTest {
         scheduler.settle()
         assertEquals(RemoveVaultStage.Removed, model.stage)
         assertEquals(RemoveVaultCopy.NOT_REACHED, model.notice)
-        assertTrue(RemoveVaultCopy.NOT_REACHED.contains("remove this phone from the device list"))
+        assertTrue(RemoveVaultCopy.NOT_REACHED.contains("remove it on another device"))
         assertFalse(model.done)
         assertTrue(session().deletedLocally)
         assertFalse(sessions.isUnlocked())
@@ -174,9 +174,8 @@ class RemoveVaultViewModelTest {
         scheduler.settle()
         assertEquals(RemoveVaultStage.Stopped, model.stage)
         val notice = model.notice.orEmpty()
-        assertTrue(notice.contains("the vault is still here"))
-        assertTrue(notice.contains("Sesame removed Sync from this phone"))
-        assertTrue(notice.contains("Sesame told Sync that this phone left."))
+        assertTrue(notice.contains("couldn't delete the vault"))
+        assertTrue(notice.contains(RemoveVaultCopy.LEFT_SYNC))
         assertFalse(sessions.isUnlocked())
         assertTrue(forgotten.isEmpty())
         assertFalse(model.done)
@@ -190,7 +189,7 @@ class RemoveVaultViewModelTest {
         session().vaultRemoval = VaultRemoval.Kept
         model.submit(engine.correctPassword.copyOf())
         scheduler.settle()
-        assertTrue(model.notice.orEmpty().contains("remove this phone from the device list"))
+        assertTrue(model.notice.orEmpty().contains("remove it on another device"))
     }
 
     @Test
@@ -201,9 +200,9 @@ class RemoveVaultViewModelTest {
         scheduler.settle()
         assertEquals(RemoveVaultStage.Stopped, model.stage)
         val notice = model.notice.orEmpty()
-        assertTrue(notice.contains("could not remove all Sync data"))
-        assertTrue(notice.contains("The vault is unchanged."))
-        assertTrue(notice.contains("Sesame told Sync that this phone left."))
+        assertTrue(notice.contains("couldn't remove the Sync data"))
+        assertTrue(notice.contains("the vault is still here"))
+        assertTrue(notice.contains(RemoveVaultCopy.LEFT_SYNC))
         assertTrue(sessions.isUnlocked())
         assertTrue(forgotten.isEmpty())
         model.finish()
@@ -217,7 +216,7 @@ class RemoveVaultViewModelTest {
         model.submit(engine.correctPassword.copyOf())
         scheduler.settle()
         assertEquals(RemoveVaultStage.Removed, model.stage)
-        assertTrue(model.notice.orEmpty().contains("could not delete every file"))
+        assertTrue(model.notice.orEmpty().contains("some files remain"))
         assertFalse(sessions.isUnlocked())
         assertEquals(listOf("fictional-vault-id"), forgotten)
     }

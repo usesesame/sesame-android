@@ -130,7 +130,7 @@ class WebFillRulesTest {
     @Test
     fun theNotABrowserRefusalIsAPlainSentenceThatSaysSo() {
         val message = Copy.refusalMessage(FillRefusal.NotARecognisedBrowser)
-        assertTrue(message.startsWith("This app is not a recognised browser"))
+        assertTrue(message.startsWith("Sesame doesn't recognise this browser"))
         assertTrue(message.endsWith("."))
         assertFalse(message.contains("("))
         assertFalse(message.contains(" - "))

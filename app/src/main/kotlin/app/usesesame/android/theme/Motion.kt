@@ -16,5 +16,5 @@ object Motion {
     val Glide = CubicBezierEasing(0.22f, 1f, 0.36f, 1f)
     val Leave = CubicBezierEasing(0.5f, 0f, 0.9f, 0.4f)
     val DoorOpen = CubicBezierEasing(0.6f, 0.02f, 0.3f, 1f)
-    val DoorClose = CubicBezierEasing(0.3f, 0.3f, 0.1f, 1f)
+    val DoorClose = CubicBezierEasing(0.35f, 0f, 0.15f, 1f)
 }

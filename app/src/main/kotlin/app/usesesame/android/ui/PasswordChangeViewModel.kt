@@ -46,7 +46,6 @@ class PasswordChangeViewModel(
     private val sessions: SessionHolder,
     private val scheduler: SearchScheduler,
     private val random: Random = SecureRandom().asKotlinRandom(),
-    private val inSync: () -> Boolean = { false },
 ) : ViewModel() {
     var step by mutableStateOf(PasswordChangeStep.Credentials)
         private set
@@ -316,8 +315,6 @@ class PasswordChangeViewModel(
             true
         }
     }
-
-    fun keepsVaultKey(): Boolean = !closed && runCatching(inSync).getOrDefault(false)
 
     fun leave() = reset()
 

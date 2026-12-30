@@ -6,6 +6,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.runtime.Composable
@@ -80,7 +81,7 @@ fun AttachmentRoute(detail: ItemDetail, onBack: () -> Unit) {
     }
     val remove = deleting
     if (remove != null) {
-        ConfirmFrame(title = "Remove attachment?", body = "Remove ${remove.filename} from this document?", error = model.problem?.let(AttachmentCopy::message)) {
+        ConfirmFrame(title = "Remove attachment?", body = "Remove ${remove.filename}?", error = model.problem?.let(AttachmentCopy::message)) {
             DangerButton(Copy.REMOVE, { model.remove(remove); deleting = null }, enabled = !model.busy)
             SecondaryButton(Copy.CANCEL, { deleting = null }, enabled = !model.busy)
         }
@@ -120,7 +121,7 @@ internal fun AttachmentListScreen(
             MetaText(AttachmentCopy.LIMIT_REACHED, Modifier.padding(top = Spacing.s1))
         }
         ErrorText(error?.let(AttachmentCopy::message), Modifier.padding(top = Spacing.s2))
-        if (error?.kind == VaultErrorKind.RevisionConflict) TextAction("Refresh", onRefresh, enabled = !busy)
+        if (error?.kind == VaultErrorKind.RevisionConflict) TextAction("Refresh", onRefresh, Modifier.offset(x = -Spacing.s3), enabled = !busy)
         Spacer(Modifier.height(Spacing.s4))
         if (attachments.isEmpty()) {
             MetaText(AttachmentCopy.EMPTY_LIST, Modifier.padding(vertical = Spacing.s4))
@@ -129,8 +130,8 @@ internal fun AttachmentListScreen(
             Column {
                 BodyText(attachment.filename)
                 MetaText(AttachmentCopy.sizeLabel(attachment.sizeBytes))
-                TextAction(AttachmentCopy.SAVE_FILE, { onSave(attachment) }, enabled = !busy)
-                TextAction(Copy.REMOVE, { onRemove(attachment) }, enabled = !busy, destructive = true)
+                TextAction(AttachmentCopy.SAVE_FILE, { onSave(attachment) }, Modifier.offset(x = -Spacing.s3), enabled = !busy)
+                TextAction(Copy.REMOVE, { onRemove(attachment) }, Modifier.offset(x = -Spacing.s3), enabled = !busy, destructive = true)
                 HorizontalDivider(color = SesameTheme.colors.borderSoft)
             }
         }

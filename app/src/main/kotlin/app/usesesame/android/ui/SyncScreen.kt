@@ -173,7 +173,7 @@ private fun SyncNotLinked(
                 Spacer(Modifier.height(Spacing.s3))
                 ServerDetails(inspection.name, inspection.fingerprint)
                 Spacer(Modifier.height(Spacing.s4))
-                TextAction(SyncCopy.CHECK_SERVER, actions.onCheckServer, enabled = !busy)
+                TextAction(SyncCopy.CHECK_SERVER, actions.onCheckServer, Modifier.offset(x = -Spacing.s3), enabled = !busy)
                 Spacer(Modifier.height(Spacing.s3))
                 PasswordField(
                     input = websiteCode,
@@ -355,7 +355,7 @@ private fun SyncConflict(stage: SyncStage.Conflict, actions: SyncActions) {
         if (details == null) {
             MetaText(SyncCopy.LOADING, Modifier.semantics { liveRegion = LiveRegionMode.Polite })
             if (stage.error != null) {
-                TextAction(SyncCopy.TRY_AGAIN, actions.onReloadConflict)
+                TextAction(SyncCopy.TRY_AGAIN, actions.onReloadConflict, Modifier.offset(x = -Spacing.s3))
             }
         } else {
             SectionLabel(SyncCopy.THIS_PHONE)
@@ -442,7 +442,7 @@ private fun SyncBackups(stage: SyncStage.Backups, actions: SyncActions) {
                     )
                     MetaText(SyncCopy.backupDetail(backup), Modifier.padding(top = 2.dp))
                     if (backup.readable) {
-                        TextAction(SyncCopy.RESTORE, { actions.onRestore(backup) }, enabled = !stage.restoring)
+                        TextAction(SyncCopy.RESTORE, { actions.onRestore(backup) }, Modifier.offset(x = -Spacing.s3), enabled = !stage.restoring)
                     } else {
                         Spacer(Modifier.height(Spacing.s3))
                     }
@@ -539,7 +539,7 @@ private fun SyncProblem(stage: SyncStage.Problem, actions: SyncActions) {
         }
         if (stage.kind == SyncProblemKind.Internal || stage.kind == SyncProblemKind.LinkEnded) {
             Spacer(Modifier.height(Spacing.s2))
-            TextAction(SyncCopy.UNLINK, actions.onReset, destructive = true)
+            TextAction(SyncCopy.UNLINK, actions.onReset, Modifier.offset(x = -Spacing.s3), destructive = true)
         }
         Spacer(Modifier.height(Spacing.s4))
     }

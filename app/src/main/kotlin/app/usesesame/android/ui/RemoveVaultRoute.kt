@@ -85,27 +85,23 @@ fun RemoveVaultRoute(
 object RemoveVaultCopy {
     const val TITLE = "Remove local vault"
     const val BODY =
-        "This deletes the vault from this phone with its safety copies, attachments, pending recovery kit request, saved PC link and Sync setup. Sesame tells the Sync server that this phone left when it can reach it, and if it cannot, remove this phone from the device list on another device. Encrypted backups you saved elsewhere are kept. This cannot be undone, so export an encrypted backup first if you need the data."
+        "This deletes the vault, attachments, safety copies and Sync setup from this phone. You can't undo it, so save a backup first."
     const val CONTINUE = "Continue"
-    const val PASSWORD_TITLE = "Confirm it is you"
-    const val PASSWORD_BODY = "Enter the master password to remove this vault from this phone."
+    const val PASSWORD_TITLE = "Confirm it's you"
+    const val PASSWORD_BODY = "Enter your master password to remove the vault."
     const val REMOVE = "Remove vault"
     const val REMOVING = "Removing the vault"
     const val CANCEL = "Cancel"
     const val REMOVED_TITLE = "Vault removed"
-    const val LEFT_SYNC = "The vault is removed from this phone, and Sesame told Sync that this phone left."
-    private const val NOT_REACHED_SYNC =
-        "Sesame could not tell Sync that this phone left, so Sync still lists it. On another device that uses Sync, remove this phone from the device list."
-    const val NOT_REACHED = "The vault is removed from this phone. $NOT_REACHED_SYNC"
+    const val LEFT_SYNC = "This phone also left Sync."
+    const val NOT_REACHED = "Sync still lists this phone, so remove it on another device."
     const val STOPPED_TITLE = "Vault not removed"
     const val DONE = "Done"
-    private const val TOLD_SYNC = "Sesame told Sync that this phone left."
-    private const val KEPT =
-        "Sesame could not delete the vault from this phone, so the vault is still here. Sesame removed Sync from this phone before it tried. Unlock the vault to use it or to try removing it again."
+    private const val KEPT = "Sesame couldn't delete the vault. Unlock it and try again."
     private const val LEFTOVER =
-        "The vault is removed from this phone, but Sesame could not delete every file in its folder. To clear them, open the storage settings of this app in Android and clear its storage."
+        "The vault is gone, but some files remain. Clear Sesame's storage in Android settings."
     private const val SYNC_NOT_WIPED =
-        "Sesame could not remove all Sync data from this phone, so it did not delete the vault. The vault is unchanged. Try removing it again."
+        "Sesame couldn't remove the Sync data, so the vault is still here. Try again."
 
     fun notice(result: RemovalResult): String? = when (result.vault) {
         VaultRemoval.Removed -> when (result.sync) {
@@ -120,7 +116,7 @@ object RemoveVaultCopy {
 
     private fun withSyncSentence(base: String, sync: RemovalSyncOutcome): String = when (sync) {
         RemovalSyncOutcome.NotInSync -> base
-        RemovalSyncOutcome.Left -> "$base $TOLD_SYNC"
-        RemovalSyncOutcome.NotReached -> "$base $NOT_REACHED_SYNC"
+        RemovalSyncOutcome.Left -> "$base $LEFT_SYNC"
+        RemovalSyncOutcome.NotReached -> "$base $NOT_REACHED"
     }
 }

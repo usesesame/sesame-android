@@ -34,7 +34,7 @@ fun AppSettingsRoute(onBack: () -> Unit) {
     if (selected != null) {
         val text = remember(selected) {
             runCatching { app.assets.open("licenses/${selected.second}").bufferedReader().use { it.readText() } }
-                .getOrDefault("Sesame could not open this licence.")
+                .getOrDefault("Sesame couldn't open this licence.")
         }
         PageScreen(header = { PageHeader(selected.first, onBack = back) }) {
             BodyText(text)
@@ -45,7 +45,7 @@ fun AppSettingsRoute(onBack: () -> Unit) {
     PageScreen(header = { PageHeader(Copy.APP_SETTINGS, onBack = back) }) {
         SettingTitle("Theme")
         Segments(ThemeChoice.entries, app.theme.choice, { it.label }, "Theme", onSelect = { choice ->
-            error = if (app.theme.select(choice)) null else "Sesame could not save this setting."
+            error = if (app.theme.select(choice)) null else "Sesame couldn't save this setting."
         })
         SettingTitle("Auto-lock")
         Segments(AutoLockChoice.entries, app.settings.choice, { it.label }, "Auto-lock", onSelect = { choice ->
@@ -53,11 +53,11 @@ fun AppSettingsRoute(onBack: () -> Unit) {
                 app.sessions.setIdleTimeoutMs(choice.milliseconds)
                 error = null
             } else {
-                error = "Sesame could not save this setting."
+                error = "Sesame couldn't save this setting."
             }
         })
         MetaText(
-            "Lock after this time without activity. Turning the screen off always locks the vault.",
+            "It also locks when the screen turns off.",
             Modifier.padding(top = Spacing.s2),
         )
         ErrorText(error)

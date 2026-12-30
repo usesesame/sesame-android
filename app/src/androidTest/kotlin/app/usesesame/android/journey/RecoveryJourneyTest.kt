@@ -109,7 +109,7 @@ class RecoveryJourneyTest {
             assertFalse(pending.ready)
             assertTrue(pending.secondsRemaining in 1uL..259201uL)
             click("Cancel request")
-            await("There is no recovery kit request.")
+            await("Request a new recovery kit")
             assertFalse(app.sessions.withSession { it.recoveryReplacementStatus() }.pending)
         }
     }

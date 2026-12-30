@@ -80,7 +80,6 @@ private fun DiscardScreen(model: ItemEditorViewModel) {
             }
         },
     ) {
-        BodyText(Copy.DISCARD_BODY)
     }
 }
 
@@ -235,9 +234,9 @@ private fun StoredSecretNotice(removed: Boolean, removable: Boolean, onRemoved: 
     MetaText(Copy.secretStoredHint(removed && removable))
     if (removable) {
         if (removed) {
-            TextAction(Copy.SECRET_KEEP, { onRemoved(false) })
+            TextAction(Copy.SECRET_KEEP, { onRemoved(false) }, Modifier.offset(x = -Spacing.s3))
         } else {
-            TextAction(Copy.SECRET_REMOVE, { onRemoved(true) })
+            TextAction(Copy.SECRET_REMOVE, { onRemoved(true) }, Modifier.offset(x = -Spacing.s3))
         }
     }
 }
@@ -279,10 +278,7 @@ private fun NoteContentView(model: ItemEditorViewModel) {
 @Composable
 private fun CustomFieldsView(model: ItemEditorViewModel) {
     Column(verticalArrangement = Arrangement.spacedBy(Spacing.s4)) {
-        Column {
-            SectionLabel(Copy.SECTION_FIELDS, Modifier.padding(top = Spacing.s3))
-            MetaText(Copy.SECTION_FIELDS_HINT, Modifier.padding(top = Spacing.s1))
-        }
+        SectionLabel(Copy.SECTION_FIELDS, Modifier.padding(top = Spacing.s3))
         model.rows.forEachIndexed { index, row ->
             key(row) { CustomRowView(model, index, row) }
         }

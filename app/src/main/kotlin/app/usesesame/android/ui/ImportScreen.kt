@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.selection.selectable
@@ -92,7 +93,7 @@ private fun ChooseStage(ui: ImportUi, reading: Boolean, actions: ImportActions) 
         if (ui.selectedId == ImportCopy.BITWARDEN_CSV_ID) {
             Spacer(Modifier.height(Spacing.s3))
             MetaText(ImportCopy.BITWARDEN_CSV_NOTE)
-            TextAction(ImportCopy.USE_BITWARDEN_JSON, { actions.onSelectFormat(ImportCopy.BITWARDEN_JSON_ID) })
+            TextAction(ImportCopy.USE_BITWARDEN_JSON, { actions.onSelectFormat(ImportCopy.BITWARDEN_JSON_ID) }, Modifier.offset(x = -Spacing.s3))
         }
         Spacer(Modifier.height(Spacing.s3))
     }
@@ -136,8 +137,10 @@ private fun ReviewStage(ui: ImportUi, review: ImportStage.Review, actions: Impor
             }
         },
     ) {
-        MetaText(ImportCopy.checkHint(review.fileName))
-        Spacer(Modifier.height(Spacing.s4))
+        if (review.fileName.isNotBlank()) {
+            MetaText(review.fileName)
+            Spacer(Modifier.height(Spacing.s4))
+        }
         SectionLabel(
             ImportCopy.heading(preview, authenticator),
             Modifier.semantics { liveRegion = LiveRegionMode.Polite },
@@ -174,7 +177,7 @@ private fun ReviewStage(ui: ImportUi, review: ImportStage.Review, actions: Impor
 @Composable
 private fun AccountingSection(accounting: ImportAccounting, authenticator: Boolean) {
     val colors = SesameTheme.colors
-    SectionLabel(ImportCopy.accountingHeading(authenticator))
+    SectionLabel(ImportCopy.ACCOUNTING_HEADING)
     Spacer(Modifier.height(Spacing.s2))
     HorizontalDivider(color = colors.borderSoft)
     ImportCopy.accountingGroups(accounting).forEach { group ->

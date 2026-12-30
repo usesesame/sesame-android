@@ -7,47 +7,33 @@ object PasswordChangeCopy {
     const val STEP_CREDENTIALS = "Step 1 of 2"
     const val STEP_NEW_PASSWORD = "Step 2 of 2"
     const val EXPLANATION =
-        "This makes a new encryption key and a new recovery kit for your vault. " +
-            "Your old recovery kit stops working. " +
-            "Sesame also removes the safety copies of your vault on this phone, " +
-            "because they still open with your old master password."
-    const val EXPLANATION_IN_SYNC =
-        "This makes a new recovery kit for your vault, and your old recovery kit stops working. " +
-            "This phone is in Sync, so the vault keeps its encryption key and Sync keeps running. " +
-            "Sesame also removes the safety copies of your vault on this phone, " +
-            "because they still open with your old master password."
+        "You also get a new recovery kit, and the old one stops working. Safety copies on this phone are deleted."
     const val CURRENT_PASSWORD = "Current master password"
-    const val CURRENT_PASSWORD_NOTE =
-        "You can leave this empty. Sesame checks your recovery kit."
+    const val CURRENT_PASSWORD_NOTE = "Leave this empty if you forgot it."
     const val RECOVERY_KIT = "Recovery kit"
-    const val RECOVERY_KIT_NOTE = "Enter the recovery kit you saved when you set up this vault."
     const val CONTINUE = "Continue"
     const val NEW_PASSWORD = "New master password"
     const val CONFIRM_NEW_PASSWORD = "Confirm new master password"
-    const val NEW_PASSWORD_HINT = "Use at least 12 characters. A memorable passphrase is usually best."
+    const val NEW_PASSWORD_HINT = "At least 12 characters. A passphrase works well."
     const val ACTION = "Change master password"
-    const val PASSWORDS_DIFFER = "Those new passwords do not match."
-    const val NEW_PASSWORD_TOO_LONG = "That new password is too long, so choose a shorter one."
-    const val KIT_TITLE = "Write down your new recovery kit"
-    const val KIT_BODY =
-        "This kit replaces your old one, and the old one no longer works. Sesame will not show this kit again."
+    const val PASSWORDS_DIFFER = "The passwords don't match."
+    const val NEW_PASSWORD_TOO_LONG = "That password is too long."
+    const val KIT_TITLE = "Write this down"
+    const val KIT_BODY = "Your old recovery kit no longer works. You see this one only once."
     const val DONE_TITLE = "Master password changed"
-    const val DONE_BODY =
-        "Your master password is changed. Your new recovery kit is the only one that works now."
+    const val DONE_BODY = "Only your new recovery kit works now."
     const val DONE_ACTION = "Done"
-    const val INPUT_UNREADABLE = "Sesame could not read what you entered. Check it and try again."
-    const val PASSWORD_INCORRECT = "Your current master password is not correct."
-
-    fun explanation(keepsVaultKey: Boolean): String = if (keepsVaultKey) EXPLANATION_IN_SYNC else EXPLANATION
+    const val INPUT_UNREADABLE = "Check what you entered and try again."
+    const val PASSWORD_INCORRECT = "Wrong current password."
 
     fun leftoverCopies(count: UInt?): String? = when {
         count == null ->
-            "Sesame could not check whether it removed the safety copies on this phone. Any remaining copies may still open with your old master password."
+            "Sesame couldn't check the old safety copies. They may still open with your old password."
         count == 0u -> null
         count == 1u ->
-            "Sesame could not remove 1 safety copy on this phone. It still opens with your old master password."
+            "Sesame couldn't delete 1 safety copy. It still opens with your old password."
         else ->
-            "Sesame could not remove $count safety copies on this phone. They still open with your old master password."
+            "Sesame couldn't delete $count safety copies. They still open with your old password."
     }
 
     fun problem(problem: PasswordChangeProblem): String = when (problem) {

@@ -25,40 +25,32 @@ class PreviewNote(val title: String, val body: String)
 
 object ImportCopy {
     const val TITLE = "Import from another manager"
-    const val INTRO =
-        "Choose the app you are importing from, then its export file. Sesame reads the file on this device before it changes your vault."
+    const val INTRO = "Pick the app you're moving from, then its export file."
     const val FORMAT_LABEL = "Import from"
     const val CHOOSE_FILE = "Choose export file"
-    const val CHOOSE_FILE_HINT = "Sesame reads it on this device. Nothing is uploaded."
+    const val CHOOSE_FILE_HINT = "Nothing is uploaded."
     const val READING = "Reading export"
     const val CHECK_TITLE = "Check this import"
-    const val CHECK_HINT = "Review these details before anything is saved."
+    const val CHECK_HINT = "Nothing is saved yet."
     const val ADD = "Add to vault"
     const val ADDING = "Adding to your vault"
     const val CHOOSE_ANOTHER = "Choose another file"
     const val SKIP_DUPLICATES = "Skip exact duplicates"
-    const val SKIP_DUPLICATES_HINT =
-        "Only logins with the same account details are skipped. Conflicts are still imported separately for review."
+    const val SKIP_DUPLICATES_HINT = "Logins that differ are still added."
     const val DONE_TITLE = "Import complete"
     const val DONE = "Done"
-    const val DELETE_EXPORT =
-        "Exports are usually readable plaintext. After checking the import and making a Sesame backup, securely remove the export file if you no longer need it."
-    const val SAFETY_COPY_KEPT =
-        "Sesame kept a copy of your vault from before this import. You can find it in Backups."
+    const val DELETE_EXPORT = "The export file is usually not encrypted. Delete it after you check the import."
+    const val SAFETY_COPY_KEPT = "Your vault from before this is in Backups."
     const val OPEN_ACTION = "Import from another manager"
     const val EMPTY_VAULT_ACTION = "Import from another password manager"
     const val BITWARDEN_CSV_NOTE =
-        "Sesame reads only the logins in a Bitwarden CSV file, and it leaves out custom fields. The JSON export keeps those and also brings in secure notes, cards, identities and SSH keys."
+        "CSV brings only logins. JSON also brings custom fields, notes, cards, identities and SSH keys."
     const val USE_BITWARDEN_JSON = "Use Bitwarden JSON"
     const val BITWARDEN_JSON_ID = "bitwarden-json"
     const val BITWARDEN_CSV_ID = "bitwarden-csv"
     const val DEFAULT_FORMAT_ID = BITWARDEN_JSON_ID
-    const val VAULT_FULL =
-        "This import would go over the vault's 64 MiB storage limit. Your saved vault has not changed."
-    const val PICKER_FAILED = "Sesame could not open that file."
-
-    fun checkHint(fileName: String) =
-        if (fileName.isBlank()) CHECK_HINT else "$fileName stays on this device until you choose to add it."
+    const val VAULT_FULL = "This import would go over the 64 MiB limit, so nothing changed."
+    const val PICKER_FAILED = "Sesame couldn't open that file."
 
     fun heading(preview: ImportPreview, authenticator: Boolean): String =
         if (authenticator) {
@@ -69,69 +61,65 @@ object ImportCopy {
         }
 
     fun previewRows(preview: ImportPreview): List<PreviewRow> = listOf(
-        PreviewRow("Exact duplicates already saved", preview.exactDuplicates),
+        PreviewRow("Already saved", preview.exactDuplicates),
         PreviewRow("Same account, different details", preview.accountConflicts),
-        PreviewRow("Possible duplicates in this file", preview.duplicateEntries),
-        PreviewRow("Website address missing", preview.missingUrls),
-        PreviewRow("Website address unusable", preview.invalidUrls),
-        PreviewRow("No 2FA secret found", preview.noTotp),
-        PreviewRow("2FA secret unusable", preview.invalidTotp),
-        PreviewRow("Fields kept as Legacy data", preview.preservedLegacyFields),
-        PreviewRow("Secure notes found", preview.secureNotes),
-        PreviewRow("Cards found", preview.cards),
-        PreviewRow("Saved identities found", preview.identities),
-        PreviewRow("SSH keys found", preview.sshKeys),
-        PreviewRow("Passkeys Sesame cannot store yet", preview.passkeysNotImported),
+        PreviewRow("Possible duplicates", preview.duplicateEntries),
+        PreviewRow("No website", preview.missingUrls),
+        PreviewRow("Unusable website", preview.invalidUrls),
+        PreviewRow("No 2FA secret", preview.noTotp),
+        PreviewRow("Unusable 2FA secret", preview.invalidTotp),
+        PreviewRow("Extra fields kept", preview.preservedLegacyFields),
+        PreviewRow("Notes", preview.secureNotes),
+        PreviewRow("Cards", preview.cards),
+        PreviewRow("Identities", preview.identities),
+        PreviewRow("SSH keys", preview.sshKeys),
+        PreviewRow("Passkeys left out", preview.passkeysNotImported),
     ).filter { it.count > 0 }
 
     fun notes(preview: ImportPreview, authenticator: Boolean): List<PreviewNote> = buildList {
         if (preview.invalidTotp > 0 || preview.invalidUrls > 0) {
             add(
                 PreviewNote(
-                    "Some values could not be used.",
-                    "A 2FA secret that produces no code, or an address Sesame cannot open, is left out rather than saved. Everything else is imported.",
+                    "Some values can't be used",
+                    "Broken 2FA secrets and addresses are left out.",
                 ),
             )
         }
         if (preview.accountConflicts > 0) {
             add(
                 PreviewNote(
-                    "Conflicting account details stay separate.",
-                    "Imported as separate logins for review. Existing logins are never overwritten.",
+                    "Some accounts already exist",
+                    "They're added separately. Nothing is overwritten.",
                 ),
             )
         }
         if (preview.preservedLegacyFields > 0) {
             add(
                 PreviewNote(
-                    "Extra imported fields are retained.",
-                    "Sesame keeps them in Legacy data on the related login. Review them after import.",
+                    "Extra fields are kept",
+                    "Find them under Legacy data on each login.",
                 ),
             )
         }
         if (preview.passkeysNotImported > 0) {
-            val count = preview.passkeysNotImported
-            val subject = if (count == 1) "one passkey stays" else "these $count passkeys stay"
-            val place = if (count == 1) "it is" else "they are"
             add(
                 PreviewNote(
-                    "Passkeys are left in your old manager.",
-                    "Sesame has no passkey item yet, so $subject where $place. Keep that manager until Sesame can store them.",
+                    "Passkeys can't be imported yet",
+                    if (preview.passkeysNotImported == 1) "Keep your old manager for this one." else "Keep your old manager for these.",
                 ),
             )
         }
         if (!authenticator) {
             add(
                 PreviewNote(
-                    "File attachments are not in this export.",
-                    "This export format carries no attached files, so anything attached to an item stays only in your old manager. Save those files separately before you remove it.",
+                    "Attachments aren't in this export",
+                    "Save them from your old manager before you remove it.",
                 ),
             )
         }
     }
 
-    fun accountingHeading(authenticator: Boolean) =
-        "What happens to each ${if (authenticator) "code" else "item"} in this file"
+    const val ACCOUNTING_HEADING = "What gets added"
 
     fun omittedCount(accounting: ImportAccounting) = accounting.unsupported + accounting.malformed
 
@@ -143,14 +131,14 @@ object ImportCopy {
     fun reasonLabel(reason: ImportReason): String = when (reason) {
         ImportReason.CounterBasedCode -> "Counter-based codes (HOTP)"
         ImportReason.SteamCode -> "Steam Guard codes"
-        ImportReason.UnsupportedCodeType -> "Codes of a type Sesame does not support"
-        ImportReason.TransferLink -> "Transfer links, which can hold several codes each"
-        ImportReason.UnsupportedItemType -> "Items of a type Sesame cannot import yet"
-        ImportReason.UnsupportedAlgorithm -> "Codes that use a hash algorithm Sesame does not support"
-        ImportReason.UnknownAlgorithm -> "Codes with a hash algorithm Sesame does not recognise"
-        ImportReason.UnusableCode -> "Codes whose secret or settings produce no code"
+        ImportReason.UnsupportedCodeType -> "Unsupported code types"
+        ImportReason.TransferLink -> "Transfer links"
+        ImportReason.UnsupportedItemType -> "Unsupported item types"
+        ImportReason.UnsupportedAlgorithm -> "Unsupported code algorithms"
+        ImportReason.UnknownAlgorithm -> "Unknown code algorithms"
+        ImportReason.UnusableCode -> "Secrets that make no code"
         ImportReason.MissingCredentials -> "Rows with no name, username or password"
-        ImportReason.UnreadableRow -> "Rows Sesame could not read"
+        ImportReason.UnreadableRow -> "Unreadable rows"
     }
 
     private val unsupportedReasons = listOf(
@@ -176,22 +164,22 @@ object ImportCopy {
         }
 
     fun accountingGroups(accounting: ImportAccounting): List<AccountingGroup> = listOf(
-        AccountingGroup(AccountingKey.Accepted, "Added to your vault", accounting.accepted, emptyList()),
+        AccountingGroup(AccountingKey.Accepted, "Added", accounting.accepted, emptyList()),
         AccountingGroup(
             AccountingKey.Retained,
-            "Added, with extra fields kept in Legacy data",
+            "Added with extra fields",
             accounting.retained,
             emptyList(),
         ),
         AccountingGroup(
             AccountingKey.Unsupported,
-            "Not supported by Sesame yet",
+            "Not supported yet",
             accounting.unsupported,
             reasonRows(accounting, unsupportedReasons),
         ),
         AccountingGroup(
             AccountingKey.Malformed,
-            "Could not be read",
+            "Unreadable",
             accounting.malformed,
             reasonRows(accounting, malformedReasons),
         ),
@@ -200,49 +188,24 @@ object ImportCopy {
     fun keepSourceNote(accounting: ImportAccounting, authenticator: Boolean): String {
         val omitted = omittedCount(accounting)
         if (omitted == 0) return ""
-        val single = omitted == 1
         val noun = if (authenticator) "code" else "item"
+        val left = if (omitted == 1) "1 $noun" else "$omitted ${noun}s"
         val owner = if (authenticator) "authenticator" else "password manager"
-        val next = if (authenticator) {
-            "set ${if (single) "that code" else "those codes"} up again"
-        } else {
-            "saved ${if (single) "that item" else "those items"} somewhere else"
-        }
-        val subject = if (single) "1 $noun" else "$omitted ${noun}s"
-        return "Sesame will not add $subject, so ${if (single) "it exists" else "they exist"} only in your old $owner. Keep it until you have $next."
+        val moved = if (authenticator) "set up again" else "saved elsewhere"
+        return "$left won't be added. Keep your old $owner until ${if (omitted == 1) "it is" else "they are"} $moved."
     }
 
-    fun resultMessage(result: ImportResult): String = buildString {
-        append(result.importedEntries)
-        append(' ')
-        append(if (result.importedEntries == 1) "login was" else "logins were")
-        append(" imported locally.")
-        if (result.importedSecureNotes > 0) {
-            append(' ').append(result.importedSecureNotes)
-            append(" secure ").append(if (result.importedSecureNotes == 1) "note was" else "notes were")
-            append(" imported too.")
-        }
-        if (result.importedCards > 0) {
-            append(' ').append(result.importedCards).append(' ')
-            append(if (result.importedCards == 1) "card was" else "cards were")
-            append(" imported too.")
-        }
-        if (result.importedIdentities > 0) {
-            append(' ').append(result.importedIdentities)
-            append(" saved ").append(if (result.importedIdentities == 1) "identity was" else "identities were")
-            append(" imported too.")
-        }
-        if (result.importedSshKeys > 0) {
-            append(' ').append(result.importedSshKeys)
-            append(" SSH ").append(if (result.importedSshKeys == 1) "key was" else "keys were")
-            append(" imported too.")
-        }
-        if (result.skippedExactDuplicates > 0) {
-            append(' ').append(result.skippedExactDuplicates)
-            append(" exact ")
-            append(if (result.skippedExactDuplicates == 1) "duplicate was" else "duplicates were")
-            append(" skipped.")
-        }
+    fun resultMessage(result: ImportResult): String {
+        val added = listOfNotNull(
+            counted(result.importedEntries, "login", "logins"),
+            result.importedSecureNotes.takeIf { it > 0 }?.let { counted(it, "note", "notes") },
+            result.importedCards.takeIf { it > 0 }?.let { counted(it, "card", "cards") },
+            result.importedIdentities.takeIf { it > 0 }?.let { counted(it, "identity", "identities") },
+            result.importedSshKeys.takeIf { it > 0 }?.let { counted(it, "SSH key", "SSH keys") },
+        )
+        val list = if (added.size == 1) added.single() else "${added.dropLast(1).joinToString(", ")} and ${added.last()}"
+        val skipped = result.skippedExactDuplicates
+        return if (skipped == 0) "Added $list." else "Added $list. Skipped ${counted(skipped, "duplicate", "duplicates")}."
     }
 
     fun errorMessage(error: Throwable): String {
@@ -252,6 +215,8 @@ object ImportCopy {
         }
         return Copy.errorMessage(failure?.kind ?: VaultErrorKind.Internal)
     }
+
+    private fun counted(count: Int, one: String, many: String) = "$count ${plural(count, one, many)}"
 
     private fun plural(count: Int, one: String, many: String) = if (count == 1) one else many
 }

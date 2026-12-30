@@ -17,7 +17,6 @@ fun PasswordChangeCredentialsScreen(
     problem: PasswordChangeProblem?,
     onContinue: () -> Unit,
     onCancel: () -> Unit,
-    keepsVaultKey: Boolean = false,
 ) {
     PageScreen(
         header = { PageHeader(PasswordChangeCopy.TITLE, onBack = onCancel) },
@@ -25,7 +24,7 @@ fun PasswordChangeCredentialsScreen(
     ) {
         MetaText(PasswordChangeCopy.STEP_CREDENTIALS)
         Spacer(Modifier.height(Spacing.s3))
-        BodyText(PasswordChangeCopy.explanation(keepsVaultKey))
+        BodyText(PasswordChangeCopy.EXPLANATION)
         Spacer(Modifier.height(Spacing.s5))
         PasswordField(
             input = recoveryKit,
@@ -33,8 +32,6 @@ fun PasswordChangeCredentialsScreen(
             autoFocus = false,
             imeAction = EditorInfo.IME_ACTION_NEXT,
         )
-        Spacer(Modifier.height(Spacing.s2))
-        MetaText(PasswordChangeCopy.RECOVERY_KIT_NOTE)
         Spacer(Modifier.height(Spacing.s4))
         PasswordField(
             input = currentPassword,
@@ -102,7 +99,7 @@ fun PasswordChangeKitScreen(
 ) {
     KitPage(
         title = PasswordChangeCopy.KIT_TITLE,
-        body = if (replacement) "This kit replaces your old one. Sesame will not show it again." else PasswordChangeCopy.KIT_BODY,
+        body = PasswordChangeCopy.KIT_BODY,
         kit = kit,
         readable = readable,
         saved = saved,
@@ -139,7 +136,7 @@ fun PasswordChangeDoneScreen(safetyCopiesRemaining: UInt?, onDone: () -> Unit, r
         header = { PageHeader(if (replacement) "Recovery kit replaced" else PasswordChangeCopy.DONE_TITLE) },
         bottom = { PrimaryButton(PasswordChangeCopy.DONE_ACTION, onDone) },
     ) {
-        BodyText(if (replacement) "Your new recovery kit is the only one that works now." else PasswordChangeCopy.DONE_BODY)
+        BodyText(PasswordChangeCopy.DONE_BODY)
         PasswordChangeCopy.leftoverCopies(safetyCopiesRemaining)?.let {
             Spacer(Modifier.height(Spacing.s3))
             ErrorText(it)

@@ -52,7 +52,7 @@ class BackupCopyTest {
     fun theStoredDateIsLocalOrTheMissingRecordIsSaid() {
         val utc = BackupCopy.storedSince(status(), ZoneId.of("UTC"), Locale.UK)
         val tokyo = BackupCopy.storedSince(status(), ZoneId.of("Asia/Tokyo"), Locale.UK)
-        assertTrue(utc.startsWith("Imported, created or last replaced on "))
+        assertTrue(utc.startsWith("On this phone since "))
         assertTrue(utc != tokyo)
         assertEquals(BackupCopy.NO_RECORD, BackupCopy.storedSince(status(known = false, at = null)))
         assertEquals(BackupCopy.NO_RECORD, BackupCopy.storedSince(status(known = true, at = null)))
@@ -63,8 +63,8 @@ class BackupCopyTest {
         assertEquals(BackupCopy.UNKNOWN_CHANGES, BackupCopy.changes(status(known = false, changed = true, at = null)))
         assertEquals(BackupCopy.CHANGED, BackupCopy.changes(status(changed = true)))
         assertEquals(BackupCopy.UNCHANGED, BackupCopy.changes(status()))
-        assertTrue(BackupCopy.UNKNOWN_CHANGES.contains("cannot tell"))
-        assertTrue(BackupCopy.UNKNOWN_CHANGES.contains("treats it as changed"))
+        assertTrue(BackupCopy.UNKNOWN_CHANGES.contains("can't tell"))
+        assertTrue(BackupCopy.UNKNOWN_CHANGES.contains("counts as changed"))
     }
 
     @Test
@@ -73,7 +73,7 @@ class BackupCopyTest {
         assertEquals(BackupCopy.SAME_VAULT, plain)
         val older = BackupCopy.caseMessage(inspection(ReplaceCase.SameVault, backupIsOlder = true, backupRevision = 3UL))
         assertTrue(older.startsWith(BackupCopy.SAME_VAULT))
-        assertTrue(older.contains("older than the phone's copy"))
+        assertTrue(older.contains("older than the copy on this phone"))
         val equal = BackupCopy.caseMessage(inspection(ReplaceCase.SameVault))
         assertTrue(equal.contains(BackupCopy.SAME_REVISION))
     }
@@ -81,13 +81,12 @@ class BackupCopyTest {
     @Test
     fun theForkAndDifferentVaultCasesSayWhatReplacingDoes() {
         val fork = BackupCopy.caseMessage(inspection(ReplaceCase.SameVaultChangedOnPhone))
-        assertTrue(fork.contains("fork"))
         assertTrue(fork.contains("Both copies changed"))
-        assertTrue(fork.contains("drops the phone's changes"))
+        assertTrue(fork.contains("drops this phone's changes"))
         assertTrue(fork.contains("safety copy"))
         val other = BackupCopy.caseMessage(inspection(ReplaceCase.DifferentVault))
         assertTrue(other.contains("different vault"))
-        assertTrue(other.contains("swaps the whole vault"))
+        assertTrue(other.contains("replaces everything here"))
         assertTrue(other.contains("safety copy"))
     }
 
@@ -102,13 +101,13 @@ class BackupCopyTest {
 
     @Test
     fun safetyCopyReasonsAreInWords() {
-        assertEquals("Before replacing from a backup", BackupCopy.reasonLabel("restore"))
+        assertEquals("Before replacing", BackupCopy.reasonLabel("restore"))
         assertEquals("Before an import", BackupCopy.reasonLabel("import"))
-        assertEquals("Before the vault format upgrade", BackupCopy.reasonLabel("upgrade"))
+        assertEquals("Before an update", BackupCopy.reasonLabel("upgrade"))
         assertEquals("Before joining Sync", BackupCopy.reasonLabel("join"))
         assertEquals("Before a change", BackupCopy.reasonLabel("migration"))
         val copy = SafetyCopy("sesame-before-restore-1.sesame", "restore", 1_700_000_000UL, 10UL)
-        assertEquals("Before replacing from a backup", BackupCopy.safetyCopyTitle(copy))
+        assertEquals("Before replacing", BackupCopy.safetyCopyTitle(copy))
     }
 
     @Test
@@ -124,7 +123,7 @@ class BackupCopyTest {
     @Test
     fun theBackupCopyHasNoDashesOrExclamationMarks() {
         listOf(
-            BackupCopy.CREATE_BODY, BackupCopy.REPLACE_BODY, BackupCopy.PASSWORD_BODY, BackupCopy.SAFETY_PASSWORD_BODY,
+            BackupCopy.CREATE_BODY, BackupCopy.REPLACE_BODY, BackupCopy.PASSWORD_BODY,
             BackupCopy.SETUP_UNFINISHED, BackupCopy.AFTER_REPLACE, BackupCopy.SAME_VAULT, BackupCopy.OLDER,
             BackupCopy.SAME_REVISION, BackupCopy.CHANGED_ON_PHONE, BackupCopy.DIFFERENT_VAULT, BackupCopy.SAFETY_BODY,
             BackupCopy.DELETE_QUESTION, BackupCopy.TOO_LARGE, BackupCopy.SAVE_FAILED, BackupCopy.UNKNOWN_CHANGES,

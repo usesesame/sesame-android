@@ -47,6 +47,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -56,12 +57,16 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.toSize
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
@@ -82,6 +87,7 @@ import app.usesesame.android.theme.Spacing
 import app.usesesame.android.theme.Weights
 import app.usesesame.android.vault.ItemKind
 import app.usesesame.android.vault.LoginSummary
+import kotlinx.coroutines.launch
 
 object ContentWidth {
     val form = 640.dp
@@ -166,8 +172,12 @@ fun HeaderButton(
 internal val SheetMargin = 6.dp
 
 @Composable
-internal fun Modifier.sheet(): Modifier =
-    clip(RoundedCornerShape(Radii.sheet)).background(SesameTheme.colors.sheet)
+internal fun Modifier.sheet(): Modifier {
+    val door = LocalDoor.current
+    return onGloballyPositioned { place -> door?.furnish(Rect(place.positionInRoot(), place.size.toSize())) }
+        .clip(RoundedCornerShape(Radii.sheet))
+        .background(SesameTheme.colors.sheet)
+}
 
 @Composable
 fun PageScreen(
@@ -409,6 +419,8 @@ fun PasswordField(
     val colors = SesameTheme.colors
     val style = MaterialTheme.typography.bodyMedium
     val density = LocalDensity.current
+    val door = LocalDoor.current
+    val scope = rememberCoroutineScope()
     FieldFrame(label, modifier) { _ ->
         FieldBox(focused, PaddingValues(0.dp), invalid) {
             AndroidView(
@@ -455,9 +467,12 @@ fun PasswordField(
                         )
                         input.afterWipe = { context.endAutofillSession() }
                         if (autoFocus) {
-                            post {
-                                requestFocus()
-                                context.getSystemService(InputMethodManager::class.java)?.showSoftInput(this, 0)
+                            scope.launch {
+                                door?.awaitShut()
+                                post {
+                                    requestFocus()
+                                    context.getSystemService(InputMethodManager::class.java)?.showSoftInput(this@apply, 0)
+                                }
                             }
                         }
                     }

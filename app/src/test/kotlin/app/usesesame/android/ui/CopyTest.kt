@@ -23,7 +23,7 @@ class CopyTest {
 
     @Test
     fun aNewerVaultAndAFailedUpgradeSayNothingChanged() {
-        assertTrue(Copy.errorMessage(VaultErrorKind.VaultNewerFormat).contains("Update Sesame"))
+        assertTrue(Copy.errorMessage(VaultErrorKind.VaultNewerFormat).contains("Update the app"))
         assertTrue(Copy.errorMessage(VaultErrorKind.UpgradeNotSaved).contains("nothing changed"))
     }
 
@@ -31,8 +31,8 @@ class CopyTest {
     fun aDamagedVaultSaysSoAndClaimsOnlyWhatSesameKnows() {
         val message = Copy.errorMessage(VaultErrorKind.VaultDamaged)
         assertEquals(Copy.VAULT_DAMAGED, message)
-        assertTrue(message.contains("damaged or in a form Sesame cannot use"))
-        assertTrue(message.contains("did not change the file"))
+        assertTrue(message.contains("can't open this vault file"))
+        assertTrue(message.contains("don't clear Sesame's storage"))
         assertFalse(message == Copy.errorMessage(VaultErrorKind.UnlockFailed))
         assertFalse(message.contains("with that password"))
         assertFalse(message.contains("no master password"))
@@ -46,8 +46,8 @@ class CopyTest {
     fun aVaultFileThatCannotBeReadSaysSoAndIsNotAWrongPassword() {
         val message = Copy.errorMessage(VaultErrorKind.VaultUnreadable)
         assertEquals(Copy.VAULT_UNREADABLE, message)
-        assertTrue(message.contains("could not read the vault file"))
-        assertTrue(message.contains("did not change the file"))
+        assertTrue(message.contains("couldn't read the vault file"))
+        assertTrue(message.contains("don't clear Sesame's storage"))
         assertFalse(message == Copy.errorMessage(VaultErrorKind.UnlockFailed))
         assertFalse(message == Copy.errorMessage(VaultErrorKind.VaultDamaged))
         assertFalse(message.contains("damaged"))
@@ -57,7 +57,7 @@ class CopyTest {
 
     @Test
     fun aMissingItemUsesKindNeutralWording() {
-        assertEquals("That item is no longer in the vault.", Copy.errorMessage(VaultErrorKind.ItemNotFound))
+        assertEquals("That item is gone.", Copy.errorMessage(VaultErrorKind.ItemNotFound))
     }
 
     @Test
@@ -130,7 +130,7 @@ class CopyTest {
     @Test
     fun theCopyNoticeNamesTheFieldAndTheClearTime() {
         assertEquals(
-            "Copied Password. Sesame clears it from the clipboard after 30 seconds.",
+            "Password copied. Clears in 30 seconds.",
             Copy.copied("Password"),
         )
         assertEquals(30_000L, CLIPBOARD_CLEAR_MS)
