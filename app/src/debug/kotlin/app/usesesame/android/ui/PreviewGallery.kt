@@ -47,6 +47,7 @@ import app.usesesame.android.vault.SafetyCopy
 import app.usesesame.android.vault.ItemDetail
 import app.usesesame.android.vault.ItemField
 import app.usesesame.android.vault.ItemKind
+import app.usesesame.android.vault.LoginPasskey
 import app.usesesame.android.vault.SecretSlot
 import app.usesesame.android.vault.ItemSummary
 import app.usesesame.android.vault.LoginSummary
@@ -308,6 +309,7 @@ private fun previewDetail(
     folderName: String? = "Travel desk",
     tags: List<String> = emptyList(),
     hasTotp: Boolean = false,
+    passkeys: List<LoginPasskey> = emptyList(),
 ) = ItemDetail(
     id = "preview",
     kind = kind,
@@ -322,6 +324,7 @@ private fun previewDetail(
     fields = fields,
     secrets = secrets,
     hasTotp = hasTotp,
+    passkeys = passkeys,
 )
 
 private fun detailField(key: String, value: String, label: String = "") = ItemField(key, label, value)
@@ -342,6 +345,10 @@ private val previewLoginDetail = previewDetail(
     secrets = listOf(detailSlot("password"), detailSlot("backupCodes")),
     tags = listOf("daily", "shared"),
     hasTotp = true,
+    passkeys = listOf(
+        LoginPasskey("river.otter", null, 1_780_000_000UL),
+        LoginPasskey("river@mailbox.example.test", "id.example.test", 1_780_000_000UL),
+    ),
 )
 
 private val previewCardDetail = previewDetail(

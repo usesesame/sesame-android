@@ -52,6 +52,12 @@ data class SecretSlot(
     val filled: Boolean,
 )
 
+data class LoginPasskey(
+    val username: String,
+    val otherSite: String?,
+    val createdAt: ULong,
+)
+
 data class ItemDetail(
     val id: String,
     val kind: ItemKind,
@@ -66,6 +72,7 @@ data class ItemDetail(
     val fields: List<ItemField>,
     val secrets: List<SecretSlot>,
     val hasTotp: Boolean,
+    val passkeys: List<LoginPasskey> = emptyList(),
 )
 
 data class CodeSummary(

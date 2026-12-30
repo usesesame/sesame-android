@@ -3,6 +3,7 @@ use crate::search::ItemKind;
 use crate::session::SessionCore;
 use crate::test_support::TestDir;
 use crate::write_support::*;
+use sesame_core::types::Passkey;
 
 fn login(title: &str) -> ItemDraft {
     ItemDraft::new(ItemKind::Login, title)
@@ -545,4 +546,62 @@ fn an_unknown_browser_filling_rule_is_refused() {
         refused,
         Some(MobileError::invalid(ValidationReason::Invalid, "matchRule"))
     );
+}
+
+const PASSKEY_PRIVATE_KEY: &str = "fictional-passkey-private-key";
+
+fn passkey(credential_id: &str, username: &str) -> Passkey {
+    let mut passkey = Passkey::default();
+    passkey.credential_id = credential_id.to_string();
+    passkey.rp_id = "mail.example.test".to_string();
+    passkey.user_handle = "fictional-handle".to_string();
+    passkey.username = username.to_string();
+    passkey.private_key = PASSKEY_PRIVATE_KEY.to_string();
+    passkey.created_at = OLD_CREATED;
+    passkey
+}
+
+fn assert_passkey_kept(core: &SessionCore, step: &str) {
+    let entry = stored_login(core, LOGIN_ID);
+    assert_eq!(entry.passkeys.len(), 1, "after {step}");
+    assert_eq!(entry.passkeys[0].credential_id, "passkey-a", "after {step}");
+    assert_eq!(
+        entry.passkeys[0].private_key, PASSKEY_PRIVATE_KEY,
+        "after {step}"
+    );
+}
+
+#[test]
+fn a_login_keeps_its_passkeys_through_every_change() {
+    let directory = TestDir::new();
+    let mut core = writable_core(&directory);
+    adjust(&mut core, |payload| {
+        payload.entries[0].passkeys = vec![passkey("passkey-a", "river")];
+    });
+    save(&mut core, edit(3).with_field("username", "river-two")).expect("edited");
+    assert_passkey_kept(&core, "an edit");
+    core.set_favourite(LOGIN_ID, false).expect("favourite");
+    assert_passkey_kept(&core, "a favourite change");
+    core.set_item_folder(LOGIN_ID, Some(SECOND_FOLDER_ID))
+        .expect("moved");
+    assert_passkey_kept(&core, "a move");
+    let revision = stored_login(&core, LOGIN_ID).revision;
+    core.delete_item(LOGIN_ID, revision).expect("trashed");
+    core.restore_item(LOGIN_ID).expect("restored");
+    assert_passkey_kept(&core, "Trash and back");
+    assert_passkey_kept(&reopened(&directory), "reopening");
+}
+
+#[test]
+fn restoring_a_version_from_before_the_passkey_keeps_the_passkey() {
+    let directory = TestDir::new();
+    let mut core = writable_core(&directory);
+    save(&mut core, edit(3).with_field("username", "river-two")).expect("edited");
+    adjust(&mut core, |payload| {
+        payload.entries[0].passkeys = vec![passkey("passkey-a", "river")];
+    });
+    let version = core.history(LOGIN_ID).expect("history")[0].version.clone();
+    core.restore_version(LOGIN_ID, &version).expect("restored");
+    assert_eq!(stored_login(&core, LOGIN_ID).username, "river");
+    assert_passkey_kept(&core, "an older version");
 }

@@ -411,6 +411,7 @@ private fun RustItemDetail.toDomain() = ItemDetail(
     fields = fields.map { ItemField(it.key, it.label, it.value) },
     secrets = secrets.map { SecretSlot(it.key, it.label, it.filled) },
     hasTotp = hasTotp,
+    passkeys = passkeys.map { LoginPasskey(it.username, it.otherSite, it.createdAt) },
 )
 
 internal inline fun <T> guarded(block: () -> T): T = try {

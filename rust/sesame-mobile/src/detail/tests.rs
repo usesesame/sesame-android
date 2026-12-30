@@ -11,7 +11,7 @@ use crate::fixtures::{
 };
 use crate::test_support::{unlocked_details_core, TestDir};
 use sesame_core::secret_fields::secret_keys;
-use sesame_core::types::VaultPayload;
+use sesame_core::types::{Passkey, VaultPayload};
 
 fn payload() -> VaultPayload {
     let mut payload = VaultPayload::default();
@@ -308,4 +308,50 @@ fn detail_needs_no_grant_and_refuses_deleted_unknown_and_locked() {
         core.item_detail(ALL_KINDS_LOGIN_ID),
         Err(MobileError::Locked)
     ));
+}
+
+#[test]
+fn a_login_lists_its_passkeys_without_the_private_key() {
+    let mut payload = payload();
+    let entry = payload
+        .entries
+        .iter_mut()
+        .find(|entry| entry.id == ALL_KINDS_LOGIN_ID)
+        .expect("login");
+    entry.url = "https://harbor.example.test/login".to_string();
+    entry.username = "river".to_string();
+    for (rp_id, username) in [
+        ("harbor.example.test", ""),
+        ("id.example.test", "river-two"),
+    ] {
+        let mut passkey = Passkey::default();
+        passkey.credential_id = "fictional-credential".to_string();
+        passkey.rp_id = rp_id.to_string();
+        passkey.username = username.to_string();
+        passkey.private_key = "fictional-passkey-private-key".to_string();
+        passkey.created_at = 1_780_000_000;
+        entry.passkeys.push(passkey);
+    }
+    let detail = detail_for(&payload, ALL_KINDS_LOGIN_ID);
+    assert_eq!(
+        detail.passkeys,
+        [
+            LoginPasskey {
+                username: "river".to_string(),
+                other_site: None,
+                created_at: 1_780_000_000,
+            },
+            LoginPasskey {
+                username: "river-two".to_string(),
+                other_site: Some("id.example.test".to_string()),
+                created_at: 1_780_000_000,
+            },
+        ]
+    );
+    let shown = format!("{detail:?}");
+    assert!(!shown.contains("fictional-passkey-private-key"));
+    assert!(!shown.contains("fictional-credential"));
+    assert!(!slot_keys(&detail)
+        .iter()
+        .any(|key| key.to_lowercase().contains("passkey")));
 }

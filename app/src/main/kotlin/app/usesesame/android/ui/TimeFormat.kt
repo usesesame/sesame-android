@@ -15,3 +15,13 @@ fun formatTimestamp(
     .withLocale(locale)
     .withZone(zone)
     .format(Instant.ofEpochSecond(seconds.toLong()))
+
+fun formatDay(
+    seconds: ULong,
+    zone: ZoneId = ZoneId.systemDefault(),
+    locale: Locale = Locale.getDefault(),
+): String = DateTimeFormatter
+    .ofLocalizedDate(FormatStyle.MEDIUM)
+    .withLocale(locale)
+    .withZone(zone)
+    .format(Instant.ofEpochSecond(seconds.toLong()))
