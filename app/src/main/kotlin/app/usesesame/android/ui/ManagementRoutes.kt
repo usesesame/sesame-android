@@ -18,20 +18,18 @@ fun ItemEditorRoute(model: ItemEditorViewModel, onDone: () -> Unit) {
 }
 
 @Composable
-fun TrashRoute(onBack: () -> Unit, onSelect: (Destination) -> Unit) {
+fun TrashRoute(onSelect: (Destination) -> Unit) {
     val sessions = LocalContext.current.sesame.sessions
     val model = remember { TrashViewModel(sessions, HandlerSearchScheduler()) }
     DisposableEffect(model) { onDispose { model.release() } }
     LaunchedEffect(model) { model.open() }
-    BackHandler(onBack = onBack)
-    MainFrame(destination = Destination.Settings, onSelect = onSelect) {
+    MainFrame(destination = Destination.Trash, onSelect = onSelect) {
         TrashScreen(
             content = model.content,
             notice = model.notice,
             failure = model.failure,
             restoringId = model.restoringId,
             onRestore = model::restore,
-            onBack = onBack,
         )
     }
 }
@@ -50,7 +48,7 @@ fun FoldersRoute(onBack: () -> Unit, onSelect: (Destination) -> Unit) {
             body = Copy.FOLDER_DELETE_BODY,
             error = model.failure?.message,
         ) {
-            PrimaryButton(Copy.DELETE, model::delete, enabled = !model.working)
+            DangerButton(Copy.DELETE, model::delete, enabled = !model.working)
             SecondaryButton(Copy.CANCEL, model::cancelDelete, enabled = !model.working)
         }
         return

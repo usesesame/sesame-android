@@ -2,8 +2,6 @@ package app.usesesame.android.ui
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -12,6 +10,7 @@ import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.style.TextAlign
 import app.usesesame.android.R
 import app.usesesame.android.theme.SesameTheme
 import app.usesesame.android.theme.Spacing
@@ -29,28 +28,45 @@ fun WelcomeScreen(
     onCreate: () -> Unit,
     onBringVault: () -> Unit,
 ) {
-    PageScreen(
-        header = {},
-        bottom = {
-            ErrorText(error)
-            Spacer(Modifier.height(Spacing.s2))
-            ButtonStack {
-                PrimaryButton(Copy.WELCOME_CREATE, onCreate)
-                SecondaryButton(Copy.WELCOME_HAVE_VAULT, onBringVault)
+    DoorScreen(Copy.WELCOME_TITLE) {
+        BodyText(Copy.WELCOME_BODY, textAlign = TextAlign.Center)
+        Column(Modifier.padding(vertical = Spacing.s3)) {
+            Copy.WELCOME_STEPS.forEachIndexed { index, step ->
+                IconLine(WelcomeStepIcons[index], step, order = index + 1)
             }
-        },
-    ) {
-        Spacer(Modifier.height(Spacing.s6))
-        SesameMark()
-        Spacer(Modifier.height(Spacing.s5))
-        PageHeader(Copy.WELCOME_TITLE, display = true)
-        Spacer(Modifier.height(Spacing.s1))
-        BodyText(Copy.WELCOME_BODY)
-        Spacer(Modifier.height(Spacing.s5))
-        Copy.WELCOME_STEPS.forEachIndexed { index, step ->
-            IconLine(WelcomeStepIcons[index], step, order = index + 1)
         }
-        Spacer(Modifier.height(Spacing.s4))
+        ErrorText(error, Modifier.padding(bottom = Spacing.s2))
+        ButtonStack {
+            PrimaryButton(Copy.WELCOME_CREATE, onCreate)
+            SecondaryButton(Copy.WELCOME_HAVE_VAULT, onBringVault)
+        }
+    }
+}
+
+@Composable
+fun UnlockScreen(
+    title: String,
+    body: String?,
+    password: PasswordInput,
+    error: String?,
+    busy: Boolean,
+    onUnlock: () -> Unit,
+    secondaryLabel: String,
+    onSecondary: () -> Unit,
+    fieldLabel: String = Copy.MASTER_PASSWORD,
+) {
+    DoorScreen(title, turning = busy) {
+        if (body != null) BodyText(body, Modifier.padding(bottom = Spacing.s2), textAlign = TextAlign.Center)
+        PasswordField(
+            input = password,
+            label = fieldLabel,
+            modifier = Modifier.shakeOn(error),
+            enabled = !busy,
+            onSubmit = { if (!busy) onUnlock() },
+        )
+        ErrorText(error, Modifier.fillMaxWidth().padding(top = Spacing.s2))
+        PrimaryButton(Copy.UNLOCK, onUnlock, Modifier.padding(top = Spacing.s3), enabled = !busy)
+        TextAction(secondaryLabel, onSecondary, Modifier.padding(top = Spacing.s1), enabled = !busy)
     }
 }
 
@@ -64,26 +80,15 @@ fun BringVaultScreen(
     BackHandler(onBack = onBack)
     PageScreen(header = { PageHeader(Copy.BRING_TITLE, onBack = onBack) }) {
         Spacer(Modifier.height(Spacing.s2))
-        NavigationRow(
-            label = Copy.BRING_COMPUTER,
-            onClick = onFromComputer,
-            detail = Copy.BRING_COMPUTER_DETAIL,
-            icon = R.drawable.ic_onboard_computer,
-        )
-        NavigationRow(
-            label = Copy.BRING_FILE,
-            onClick = onFromFile,
-            detail = Copy.BRING_FILE_DETAIL,
-            icon = R.drawable.ic_onboard_file,
-        )
-        if (onJoinSync != null) {
-            NavigationRow(
-                label = Copy.BRING_SYNC,
-                onClick = onJoinSync,
-                detail = Copy.BRING_SYNC_DETAIL,
-                icon = R.drawable.ic_onboard_sync,
-            )
-        }
+        CardList(
+            listOfNotNull<@Composable () -> Unit>(
+                { NavigationRow(Copy.BRING_COMPUTER, onFromComputer, Modifier, Copy.BRING_COMPUTER_DETAIL, R.drawable.ic_onboard_computer) },
+                { NavigationRow(Copy.BRING_FILE, onFromFile, Modifier, Copy.BRING_FILE_DETAIL, R.drawable.ic_onboard_file) },
+                onJoinSync?.let { join ->
+                    { NavigationRow(Copy.BRING_SYNC, join, Modifier, Copy.BRING_SYNC_DETAIL, R.drawable.ic_onboard_sync) }
+                },
+            ),
+        ) { row -> row() }
     }
 }
 
@@ -106,23 +111,19 @@ fun PasswordScreen(
 ) {
     PageScreen(
         header = {
-            if (header == null) {
-                PageHeader(title, onBack = onBack)
-            } else {
-                header()
+            Column {
+                if (header == null) {
+                    PageHeader(title, onBack = onBack)
+                } else {
+                    header()
+                }
+                subtitle?.let { MetaText(it, Modifier.padding(bottom = Spacing.s2)) }
             }
-            subtitle?.let { MetaText(it) }
         },
         bottom = {
             ButtonStack {
                 if (destructiveAction) {
-                    TextAction(
-                        actionLabel,
-                        onAction,
-                        Modifier.fillMaxWidth(),
-                        enabled = !busy,
-                        destructive = true,
-                    )
+                    DangerButton(actionLabel, onAction, enabled = !busy)
                 } else {
                     PrimaryButton(actionLabel, onAction, enabled = !busy)
                 }
@@ -139,6 +140,7 @@ fun PasswordScreen(
         PasswordField(
             input = password,
             label = fieldLabel,
+            modifier = Modifier.shakeOn(error),
             enabled = !busy,
             onSubmit = { if (!busy) onAction() },
         )
@@ -215,7 +217,7 @@ fun FillConfirmScreen(
             }
         },
     ) {
-        BodyText(Copy.confirmBody(login.title, packageName))
+        BodyText(Copy.confirmBody(packageName))
         Spacer(Modifier.height(Spacing.s2))
         ErrorText(error)
     }

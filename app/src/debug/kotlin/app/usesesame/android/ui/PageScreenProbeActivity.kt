@@ -55,7 +55,7 @@ private fun ProbePage(compact: Boolean) {
     var secretPending by remember { mutableStateOf(false) }
     CompositionLocalProvider(LocalDensity provides Density(density.density, PROBE_FONT_SCALE)) {
         SesameTheme {
-            Box(Modifier.fillMaxSize().background(SesameTheme.colors.bg)) {
+            Box(Modifier.fillMaxSize().background(SesameTheme.colors.sheet)) {
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()

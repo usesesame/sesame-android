@@ -75,14 +75,14 @@ class RecoveryJourneyTest {
             click(Copy.VERIFY_ACTION)
             await(PasswordChangeCopy.DONE_TITLE)
             click(PasswordChangeCopy.DONE_ACTION)
-            click(Copy.SETTINGS)
+            click(Copy.MORE)
             click(Copy.LOCK)
             field(Copy.MASTER_PASSWORD, MASTER_PASSWORD)
             click(Copy.UNLOCK)
             await(Copy.errorMessage(VaultErrorKind.UnlockFailed))
             field(Copy.MASTER_PASSWORD, NEW_PASSWORD)
             click(Copy.UNLOCK)
-            await(Copy.SETTINGS)
+            await(Copy.MORE)
             assertTrue(app.sessions.isUnlocked())
         }
     }
@@ -93,6 +93,7 @@ class RecoveryJourneyTest {
             assertTrue("The unlock screen did not open the keyboard", scenario.awaitKeyboard(TIMEOUT_MS))
             field(Copy.MASTER_PASSWORD, MASTER_PASSWORD)
             click(Copy.UNLOCK)
+            click(Copy.MORE)
             click(Copy.SETTINGS)
             click("Recovery kit")
             click("Request a new recovery kit")
@@ -108,7 +109,7 @@ class RecoveryJourneyTest {
             assertFalse(pending.ready)
             assertTrue(pending.secondsRemaining in 1uL..259201uL)
             click("Cancel request")
-            await("There is no recovery kit request.")
+            await("Request a new recovery kit")
             assertFalse(app.sessions.withSession { it.recoveryReplacementStatus() }.pending)
         }
     }

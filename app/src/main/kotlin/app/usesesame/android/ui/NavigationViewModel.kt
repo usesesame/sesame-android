@@ -20,8 +20,6 @@ sealed interface Screen {
 
     class FolderPicker(val item: ItemSummary) : Screen
 
-    data object Trash : Screen
-
     data object Folders : Screen
 }
 
@@ -53,8 +51,6 @@ class NavigationViewModel(
     fun openHistory(item: ItemSummary) = push(Screen.History(item))
 
     fun pickFolder(item: ItemSummary) = push(Screen.FolderPicker(item))
-
-    fun openTrash() = push(Screen.Trash)
 
     fun openFolders() = push(Screen.Folders)
 

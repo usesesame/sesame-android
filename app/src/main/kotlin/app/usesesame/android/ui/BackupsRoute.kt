@@ -12,14 +12,15 @@ import app.usesesame.android.vault.writeBackup
 import java.time.LocalDate
 
 @Composable
-fun BackupsRoute(model: BackupsViewModel, onClose: () -> Unit) {
+fun BackupsRoute(model: BackupsViewModel, onSelect: (Destination) -> Unit) {
     val resolver = LocalContext.current.contentResolver
     val password = rememberPasswordInput()
     LaunchedEffect(model) { model.open() }
-    val close = {
+    val leave: (Destination) -> Unit = {
         model.leave()
-        onClose()
+        onSelect(it)
     }
+    val close = { leave(Destination.Vault) }
     BackHandler { if (!model.back()) close() }
     val saver = rememberLauncherForActivityResult(
         ActivityResultContracts.CreateDocument(BACKUP_MIME_TYPE),
@@ -61,6 +62,7 @@ fun BackupsRoute(model: BackupsViewModel, onClose: () -> Unit) {
             onConfirmDelete = model::confirmDelete,
             onKeep = model::keepSafetyCopy,
         ),
+        onSelect = leave,
     )
 }
 

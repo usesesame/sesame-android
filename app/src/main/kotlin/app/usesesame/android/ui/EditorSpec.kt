@@ -56,18 +56,18 @@ const val MAX_CUSTOM_FIELDS = 50
 
 object EditorSpecs {
     fun parts(kind: ItemKind): List<EditorPart> {
-        val title = EditorPart.Text(TITLE_KEY, Copy.titleFieldLabel(kind), MAX_TITLE_LENGTH, Copy.titleFieldHint(kind))
+        val title = EditorPart.Text(TITLE_KEY, Copy.titleFieldLabel(kind), MAX_TITLE_LENGTH, null)
         val notes = EditorPart.Text(NOTES_FIELD_KEY, Copy.FIELD_NOTES, MAX_NOTE_LENGTH, multiline = true)
         return when (kind) {
             ItemKind.Login -> listOf(
                 title,
                 EditorPart.Section(Copy.CREDENTIALS, null),
-                EditorPart.Text("username", Copy.FIELD_USERNAME, 2_048, Copy.FIELD_USERNAME_HINT),
+                EditorPart.Text("username", Copy.FIELD_USERNAME, 2_048, null),
                 EditorPart.Text("email", Copy.FIELD_EMAIL, 2_048, Copy.FIELD_EMAIL_HINT, TextEntry.Email),
                 EditorPart.Secret(PASSWORD_SLOT, Copy.FIELD_PASSWORD, 8_192, generates = true),
                 EditorPart.Totp,
                 EditorPart.Section(Copy.WEBSITES, null),
-                EditorPart.Text("url", Copy.FIELD_WEBSITE, 2_048, Copy.FIELD_WEBSITE_HINT, TextEntry.Url),
+                EditorPart.Text("url", Copy.FIELD_WEBSITE, 2_048, null, TextEntry.Url),
                 EditorPart.Text(
                     URLS_KEY,
                     Copy.FIELD_MORE_WEBSITES,
@@ -77,7 +77,7 @@ object EditorSpecs {
                     multiline = true,
                 ),
                 EditorPart.Section(Copy.SECTION_RECOVERY, null),
-                EditorPart.Switch(RECOVERY_SWITCH_KEY, Copy.FIELD_NO_RECOVERY, Copy.FIELD_NO_RECOVERY_HINT),
+                EditorPart.Switch(RECOVERY_SWITCH_KEY, Copy.FIELD_NO_RECOVERY, null),
                 EditorPart.Secret(
                     BACKUP_CODES_SLOT,
                     Copy.FIELD_BACKUP_CODES,
@@ -135,7 +135,7 @@ object EditorSpecs {
                 EditorPart.Section(Copy.NETWORK, null),
                 EditorPart.Text("ssid", Copy.FIELD_SSID, 64),
                 EditorPart.Secret(PASSWORD_SLOT, Copy.FIELD_PASSWORD, 256),
-                EditorPart.Text("securityType", Copy.FIELD_SECURITY_TYPE, 32, Copy.FIELD_SECURITY_TYPE_HINT),
+                EditorPart.Text("securityType", Copy.FIELD_SECURITY_TYPE, 32, null),
                 notes,
                 EditorPart.Section(Copy.ORGANIZATION, null),
                 EditorPart.Tags,

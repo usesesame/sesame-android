@@ -509,7 +509,7 @@ class SyncViewModelTest {
         settle()
         val stage = model.stage as SyncStage.Problem
         assertEquals(SyncProblemKind.WaitingForNewKey, stage.kind)
-        assertEquals("Sesame will check again in 5 minutes.", stage.detail)
+        assertEquals("Checks again in 5 minutes.", stage.detail)
         assertEquals(SyncCopy.WAITING_FOR_NEW_KEY_TITLE, SyncCopy.problemTitle(stage.kind))
         assertEquals(SyncCopy.TRY_AGAIN, SyncCopy.problemAction(stage.kind))
     }
@@ -522,7 +522,7 @@ class SyncViewModelTest {
         settle()
         val stage = model.stage as SyncStage.Problem
         assertEquals(SyncProblemKind.TryLater, stage.kind)
-        assertEquals("Sesame will check again in 42 seconds.", stage.detail)
+        assertEquals("Checks again in 42 seconds.", stage.detail)
     }
 
     @Test

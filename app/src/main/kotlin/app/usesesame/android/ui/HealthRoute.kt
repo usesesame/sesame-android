@@ -1,6 +1,5 @@
 package app.usesesame.android.ui
 
-import androidx.activity.compose.BackHandler
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.LifecycleStartEffect
@@ -13,7 +12,7 @@ import app.usesesame.android.vault.HealthItem
 import app.usesesame.android.vault.ItemSummary
 
 @Composable
-fun HealthRoute(onBack: () -> Unit, onOpenItem: (ItemSummary) -> Unit) {
+fun HealthRoute(onOpenItem: (ItemSummary) -> Unit) {
     val sessions = LocalContext.current.sesame.sessions
     val model: HealthViewModel = viewModel(
         factory = viewModelFactory {
@@ -24,10 +23,8 @@ fun HealthRoute(onBack: () -> Unit, onOpenItem: (ItemSummary) -> Unit) {
         model.onShown()
         onStopOrDispose { model.onLeft() }
     }
-    BackHandler(onBack = onBack)
     HealthScreen(
         content = model.content,
-        onBack = onBack,
         onOpenItem = { onOpenItem(it.toSummary()) },
     )
 }

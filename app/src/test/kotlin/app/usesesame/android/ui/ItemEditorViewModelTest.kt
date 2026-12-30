@@ -297,7 +297,7 @@ class ItemEditorViewModelTest {
         assertFalse(model.saving)
         assertEquals("fictional-keep-me", password.text())
         assertEquals(
-            "Enter a valid http or https website address.",
+            "Enter a valid web address.",
             Copy.validationMessage(ValidationReason.Invalid, "url", "Website"),
         )
         model.set("url", "https://example.test")
@@ -316,7 +316,7 @@ class ItemEditorViewModelTest {
         assertEquals(ValidationReason.Invalid, model.errors["totp"])
         assertEquals("not a secret!", totp.text())
         assertEquals(
-            "The two-factor secret is not valid. Paste a base32 secret or an otpauth:// link.",
+            "Paste a valid setup key or otpauth:// link.",
             Copy.validationMessage(ValidationReason.Invalid, "totp", Copy.FIELD_TOTP),
         )
     }

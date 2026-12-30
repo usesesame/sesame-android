@@ -1,12 +1,18 @@
 package app.usesesame.android.ui
 
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.dp
 import app.usesesame.android.autofill.FillRefusal
 import app.usesesame.android.autofill.RefusalReason
 import app.usesesame.android.generator.PassphraseOptions
@@ -77,7 +83,9 @@ enum class PreviewScreen {
     ImportPassword,
     Unlock,
     Vault,
-    VaultAll,
+    VaultFavourites,
+    VaultFilter,
+    MoreMenu,
     VaultEmpty,
     VaultSearch,
     VaultKind,
@@ -283,10 +291,6 @@ private val previewItems = listOf(
 
 private val previewHome = VaultContent.Home(
     favourites = previewItems.filter { it.favourite },
-    recent = previewItems
-        .filter { it.lastUsedAt != null && !it.favourite }
-        .sortedByDescending { it.lastUsedAt }
-        .take(HOME_RECENT_LIMIT),
     allItems = previewItems.sortedBy { it.title.lowercase() },
 )
 
@@ -303,7 +307,7 @@ private fun previewDetail(
     kind = kind,
     revision = 1u,
     title = title,
-    favourite = false,
+    favourite = true,
     folderId = folderName?.let { "folder" },
     folderName = folderName,
     tags = tags,
@@ -604,14 +608,13 @@ fun PreviewGallery(screen: PreviewScreen, dark: Boolean = false, fontScale: Floa
                     onRefresh = {},
                     onClose = {},
                 )
-                PreviewScreen.RecoveryUnlock -> PasswordScreen(
+                PreviewScreen.RecoveryUnlock -> UnlockScreen(
                     title = "Use recovery kit",
-                    body = "Enter your recovery kit to open the vault and choose a new master password.",
-                    actionLabel = Copy.UNLOCK,
+                    body = "You'll choose a new master password next.",
                     password = password,
                     error = null,
                     busy = false,
-                    onAction = {},
+                    onUnlock = {},
                     secondaryLabel = "Use master password",
                     onSecondary = {},
                     fieldLabel = "Recovery kit",
@@ -627,29 +630,35 @@ fun PreviewGallery(screen: PreviewScreen, dark: Boolean = false, fontScale: Floa
                     secondaryLabel = Copy.IMPORT_CHOOSE_ANOTHER,
                     onSecondary = {},
                 )
-                PreviewScreen.Unlock -> PasswordScreen(
+                PreviewScreen.Unlock -> UnlockScreen(
                     title = Copy.UNLOCK_TITLE,
                     body = null,
-                    actionLabel = Copy.UNLOCK,
                     password = password,
                     error = null,
                     busy = false,
-                    onAction = {},
-                    secondaryLabel = null,
+                    onUnlock = {},
+                    secondaryLabel = "Use recovery kit",
                     onSecondary = {},
                 )
                 PreviewScreen.Vault -> PreviewFrame(Destination.Vault) {
-                    VaultScreen("Example vault", empty, null, previewHome, {}, {})
+                    VaultScreen(empty, null, null, previewHome, {}, {})
                 }
-                PreviewScreen.VaultAll -> PreviewFrame(Destination.Vault) {
-                    VaultScreen("Example vault", empty, null, VaultContent.Items(previewItems, false), {}, {})
+                PreviewScreen.VaultFavourites -> PreviewFrame(Destination.Vault) {
+                    VaultScreen(
+                        empty,
+                        null,
+                        VaultShelf.Favourites,
+                        VaultContent.Items(previewItems.filter { it.favourite }, false),
+                        {},
+                        {},
+                    )
                 }
                 PreviewScreen.VaultEmpty -> PreviewFrame(Destination.Vault) {
                     VaultScreen(
-                        "Example vault",
                         empty,
                         null,
-                        VaultContent.Home(emptyList(), emptyList(), emptyList()),
+                        null,
+                        VaultContent.Home(emptyList(), emptyList()),
                         {},
                         {},
                         autofillSelected = false,
@@ -657,8 +666,8 @@ fun PreviewGallery(screen: PreviewScreen, dark: Boolean = false, fontScale: Floa
                 }
                 PreviewScreen.VaultSearch -> PreviewFrame(Destination.Vault) {
                     VaultScreen(
-                        "Example vault",
                         search,
+                        null,
                         null,
                         VaultContent.Items(previewItems.filter { "${it.title} ${it.subtitle}".contains("river", ignoreCase = true) }, true),
                         {},
@@ -667,16 +676,32 @@ fun PreviewGallery(screen: PreviewScreen, dark: Boolean = false, fontScale: Floa
                 }
                 PreviewScreen.VaultKind -> PreviewFrame(Destination.Vault) {
                     VaultScreen(
-                        "Example vault",
                         empty,
                         ItemKind.Login,
+                        null,
                         VaultContent.Items(previewItems.filter { it.kind == ItemKind.Login }, false),
                         {},
                         {},
                     )
                 }
                 PreviewScreen.VaultNoResults -> PreviewFrame(Destination.Vault) {
-                    VaultScreen("Example vault", noResults, ItemKind.Card, VaultContent.Items(emptyList(), true), {}, {})
+                    VaultScreen(noResults, ItemKind.Card, null, VaultContent.Items(emptyList(), true), {}, {})
+                }
+                PreviewScreen.VaultFilter -> Box(Modifier.fillMaxSize()) {
+                    PreviewFrame(Destination.Vault) { VaultScreen(empty, null, null, previewHome, {}, {}) }
+                    MenuSurface(
+                        rises = false,
+                        width = 400.dp,
+                        modifier = Modifier.padding(start = 22.dp, top = 68.dp, end = 22.dp),
+                    ) { ShelfRows(null, null, {}, {}, {}) }
+                }
+                PreviewScreen.MoreMenu -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomEnd) {
+                    PreviewFrame(Destination.Settings) {
+                        SettingsScreen(autofillSelected = false, onOpenAutofillSettings = {})
+                    }
+                    MenuSurface(rises = true, width = 220.dp, modifier = Modifier.padding(end = 6.dp, bottom = 74.dp)) {
+                        MoreRows(Destination.Settings, remember { RootNav(Destination.Settings, {}, {}) }, {}, {})
+                    }
                 }
                 PreviewScreen.Codes -> PreviewFrame(Destination.Codes) {
                     CodesScreen(CodesContent.Loaded(previewCodeRows), null) {}
@@ -723,15 +748,13 @@ fun PreviewGallery(screen: PreviewScreen, dark: Boolean = false, fontScale: Floa
                 PreviewScreen.Settings -> PreviewFrame(Destination.Settings) {
                     SettingsScreen(
                         autofillSelected = false,
-                        onLock = {},
                         onOpenAutofillSettings = {},
                         syncDetail = SyncCopy.SUMMARY_JOINED,
                     )
                 }
-                PreviewScreen.Health -> PreviewFrame(Destination.Settings) {
+                PreviewScreen.Health -> PreviewFrame(Destination.Security) {
                     HealthScreen(
                         content = HealthContent.Loaded(previewHealth, healthLayout(previewHealth)),
-                        onBack = {},
                         onOpenItem = {},
                     )
                 }
@@ -748,16 +771,19 @@ fun PreviewGallery(screen: PreviewScreen, dark: Boolean = false, fontScale: Floa
                     backupsUi(notice = BackupCopy.SAVED),
                     password,
                     noBackupsActions,
+                    {},
                 )
                 PreviewScreen.BackupsUnknown -> BackupsScreen(
                     backupsUi(status = previewBackupUnknown),
                     password,
                     noBackupsActions,
+                    {},
                 )
                 PreviewScreen.BackupsSafetyCopies -> BackupsScreen(
                     backupsUi(deleteCandidate = previewSafetyCopies[1]),
                     password,
                     noBackupsActions,
+                    {},
                 )
                 PreviewScreen.BackupsPassword -> BackupsScreen(
                     backupsUi(
@@ -768,11 +794,13 @@ fun PreviewGallery(screen: PreviewScreen, dark: Boolean = false, fontScale: Floa
                     ),
                     password,
                     noBackupsActions,
+                    {},
                 )
                 PreviewScreen.BackupsReviewSame -> BackupsScreen(
                     backupsUi(BackupsStage.Review(previewInspection(ReplaceCase.SameVault, backupIsOlder = true))),
                     password,
                     noBackupsActions,
+                    {},
                 )
                 PreviewScreen.BackupsReviewFork -> BackupsScreen(
                     backupsUi(
@@ -782,13 +810,15 @@ fun PreviewGallery(screen: PreviewScreen, dark: Boolean = false, fontScale: Floa
                     ),
                     password,
                     noBackupsActions,
+                    {},
                 )
                 PreviewScreen.BackupsReviewDifferent -> BackupsScreen(
                     backupsUi(BackupsStage.Review(previewInspection(ReplaceCase.DifferentVault))),
                     password,
                     noBackupsActions,
+                    {},
                 )
-                PreviewScreen.Generator -> PreviewFrame(Destination.Vault) {
+                PreviewScreen.Generator -> PreviewFrame(Destination.Generator) {
                     GeneratorScreen(
                         mode = GeneratorMode.Password,
                         onSelectMode = {},
@@ -802,10 +832,9 @@ fun PreviewGallery(screen: PreviewScreen, dark: Boolean = false, fontScale: Floa
                         failed = false,
                         onRegenerate = {},
                         onCopy = {},
-                        onClose = {},
                     )
                 }
-                PreviewScreen.GeneratorPassphrase -> PreviewFrame(Destination.Vault) {
+                PreviewScreen.GeneratorPassphrase -> PreviewFrame(Destination.Generator) {
                     GeneratorScreen(
                         mode = GeneratorMode.Passphrase,
                         onSelectMode = {},
@@ -819,7 +848,6 @@ fun PreviewGallery(screen: PreviewScreen, dark: Boolean = false, fontScale: Floa
                         failed = false,
                         onRegenerate = {},
                         onCopy = {},
-                        onClose = {},
                     )
                 }
                 PreviewScreen.FillUnlock -> PasswordScreen(
@@ -859,14 +887,13 @@ fun PreviewGallery(screen: PreviewScreen, dark: Boolean = false, fontScale: Floa
                 PreviewScreen.KindChooser -> PreviewFrame(Destination.Vault) {
                     KindChooserScreen(onPick = {}, onClose = {})
                 }
-                PreviewScreen.Trash -> PreviewFrame(Destination.Settings) {
+                PreviewScreen.Trash -> PreviewFrame(Destination.Trash) {
                     TrashScreen(
                         content = ListContent.Loaded(previewTrash),
                         notice = null,
                         failure = null,
                         restoringId = null,
                         onRestore = {},
-                        onBack = {},
                     )
                 }
                 PreviewScreen.History -> PreviewFrame(Destination.Vault) {
@@ -923,7 +950,7 @@ fun PreviewGallery(screen: PreviewScreen, dark: Boolean = false, fontScale: Floa
                     body = Copy.FOLDER_DELETE_BODY,
                     error = Copy.errorMessage(VaultErrorKind.StorageFailed),
                 ) {
-                    PrimaryButton(Copy.DELETE, {})
+                    DangerButton(Copy.DELETE, {})
                     SecondaryButton(Copy.CANCEL, {})
                 }
                 PreviewScreen.FolderChoiceError -> FolderChoiceScreen(

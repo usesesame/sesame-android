@@ -3,12 +3,23 @@ package app.usesesame.android.ui
 import app.usesesame.android.vault.FindingKind
 
 object HealthCopy {
-    const val TITLE = "Checkup"
+    const val TITLE = "Security"
+    const val START = "Start fixing"
     const val NO_ISSUES = "No issues"
     const val NO_LOGINS = "This vault has no logins."
 
     fun summary(clean: Int, total: Int): String =
         if (total == 0) NO_LOGINS else "$clean of $total ${if (total == 1) "login" else "logins"} in good shape"
+
+    fun verdict(clean: Int, total: Int): String {
+        val affected = total - clean
+        return when {
+            total == 0 -> NO_LOGINS
+            affected == 0 -> "All logins look good"
+            affected == 1 -> "1 login needs a look"
+            else -> "$affected logins need a look"
+        }
+    }
 
     fun clearCount(count: Int) = "$count ${if (count == 1) "category" else "categories"} clear"
 
@@ -30,18 +41,18 @@ object HealthCopy {
     }
 
     fun activeText(kind: FindingKind): String = when (kind) {
-        FindingKind.Reused -> "One leaked account could expose another"
-        FindingKind.CompromisedPattern -> "Predictable sequences, repeated characters or account details"
-        FindingKind.Weak -> "Short or low-variety passwords to replace"
-        FindingKind.Common -> "Passwords attackers are likely to try first"
+        FindingKind.Reused -> "One leak could open the others"
+        FindingKind.CompromisedPattern -> "Sequences, repeats or your own details"
+        FindingKind.Weak -> "Short or simple"
+        FindingKind.Common -> "Easy for attackers to guess"
         FindingKind.Old -> "Not changed in over a year"
-        FindingKind.Duplicate -> "Logins with the same website and username"
-        FindingKind.MissingWebsite -> "Add a website to make this login easier to find"
-        FindingKind.MissingTwoFactor -> "Add a two-factor code if you use one"
-        FindingKind.MissingRecovery -> "Add recovery details or mark them not applicable"
-        FindingKind.ExpiredCard -> "These cards have passed their expiry date"
-        FindingKind.ExpiringCard -> "These cards expire within 30 days"
-        FindingKind.TwoFactorSite -> "The offline directory lists two-factor or passkey support for these sites"
+        FindingKind.Duplicate -> "Same website and username"
+        FindingKind.MissingWebsite -> "Add one so Sesame can fill it"
+        FindingKind.MissingTwoFactor -> "Add one if the site supports it"
+        FindingKind.MissingRecovery -> "Add them, or mark that there are none"
+        FindingKind.ExpiredCard -> "Past their expiry date"
+        FindingKind.ExpiringCard -> "Within 30 days"
+        FindingKind.TwoFactorSite -> "Turn it on at the site, then save the code here"
     }
 
     fun clearText(kind: FindingKind): String = when (kind) {
@@ -49,7 +60,7 @@ object HealthCopy {
         FindingKind.CompromisedPattern -> "No unsafe password patterns found"
         FindingKind.Weak -> "No weak passwords found"
         FindingKind.Common -> "No common passwords found"
-        FindingKind.Old -> "Every password was changed in the last year"
+        FindingKind.Old -> "No old passwords found"
         FindingKind.Duplicate -> "No duplicate logins found"
         FindingKind.MissingWebsite -> "Every login has a website"
         FindingKind.MissingTwoFactor -> "Every login has a two-factor code"

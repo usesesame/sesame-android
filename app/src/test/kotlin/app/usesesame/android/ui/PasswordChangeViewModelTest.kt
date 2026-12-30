@@ -223,7 +223,7 @@ class PasswordChangeViewModelTest {
         model.submit(first, second)
         scheduler.settle()
         assertEquals(PasswordChangeProblem.PasswordsDiffer, model.problem)
-        assertEquals("Those new passwords do not match.", PasswordChangeCopy.problem(model.problem!!))
+        assertEquals("The passwords don't match.", PasswordChangeCopy.problem(model.problem!!))
         assertWiped(first)
         assertWiped(second)
         assertTrue(session().changeCalls.isEmpty())
@@ -262,11 +262,11 @@ class PasswordChangeViewModelTest {
     @Test
     fun wrongCredentialsReturnToTheFirstStepWithTheirMessageAndEmptyTheSecrets() {
         val expected = mapOf(
-            VaultErrorKind.WrongRecoveryKit to "That recovery kit is not correct.",
-            VaultErrorKind.PasswordIncorrect to "Your current master password is not correct.",
+            VaultErrorKind.WrongRecoveryKit to "Wrong recovery kit.",
+            VaultErrorKind.PasswordIncorrect to "Wrong current password.",
             VaultErrorKind.PresenceCooldown to "Too many attempts. Wait a moment and try again.",
-            VaultErrorKind.RecoveryKitRequired to "Enter your recovery kit to change the master password.",
-            VaultErrorKind.CurrentPasswordRequired to "Enter your current master password to change it.",
+            VaultErrorKind.RecoveryKitRequired to "Enter your recovery kit.",
+            VaultErrorKind.CurrentPasswordRequired to "Enter your current master password.",
             VaultErrorKind.InvalidInput to PasswordChangeCopy.INPUT_UNREADABLE,
         )
         for ((kind, message) in expected) {
@@ -458,7 +458,7 @@ class PasswordChangeViewModelTest {
         confirmCorrectly()
         assertNull(model.safetyCopiesRemaining)
         assertEquals(
-            "Sesame could not check whether it removed the safety copies on this phone. Any remaining copies may still open with your old master password.",
+            "Sesame couldn't check the old safety copies. They may still open with your old password.",
             PasswordChangeCopy.leftoverCopies(model.safetyCopiesRemaining),
         )
     }
@@ -693,11 +693,9 @@ class PasswordChangeViewModelTest {
         val messages = problems.map(PasswordChangeCopy::problem) + listOfNotNull(
             PasswordChangeCopy.EXPLANATION,
             PasswordChangeCopy.CURRENT_PASSWORD_NOTE,
-            PasswordChangeCopy.RECOVERY_KIT_NOTE,
             PasswordChangeCopy.NEW_PASSWORD_HINT,
             PasswordChangeCopy.KIT_BODY,
             PasswordChangeCopy.DONE_BODY,
-            PasswordChangeCopy.EXPLANATION_IN_SYNC,
             PasswordChangeCopy.leftoverCopies(null),
             PasswordChangeCopy.leftoverCopies(1u),
             PasswordChangeCopy.leftoverCopies(3u),
@@ -707,53 +705,5 @@ class PasswordChangeViewModelTest {
             assertFalse(it, it.contains("!") || it.contains("—") || it.contains("–"))
             assertFalse(it, it.contains("(") || it.contains(")"))
         }
-    }
-
-    private fun modelInSync(inSync: () -> Boolean) = PasswordChangeViewModel(
-        VaultRepository(folder.root.resolve("vault"), engine),
-        sessions,
-        scheduler,
-        Random(1),
-        inSync,
-    )
-
-    @Test
-    fun aPhoneInSyncIsToldThatTheKeyStaysAndSyncKeepsRunning() {
-        val syncing = modelInSync { true }
-
-        assertTrue(syncing.keepsVaultKey())
-        val text = PasswordChangeCopy.explanation(syncing.keepsVaultKey())
-        assertTrue(text.contains("keeps its encryption key"))
-        assertTrue(text.contains("Sync keeps running"))
-        assertTrue(text.contains("old recovery kit stops working"))
-        assertFalse(text.contains("new encryption key"))
-        assertFalse(text.contains("pause"))
-    }
-
-    @Test
-    fun aPhoneNotInSyncIsToldThatTheVaultGetsANewKey() {
-        val text = PasswordChangeCopy.explanation(model.keepsVaultKey())
-
-        assertTrue(text.contains("new encryption key"))
-        assertFalse(text.contains("Sync"))
-    }
-
-    @Test
-    fun aPhoneNotInSyncGetsNoSyncWarning() {
-        assertFalse(modelInSync { false }.keepsVaultKey())
-        assertFalse(model.keepsVaultKey())
-    }
-
-    @Test
-    fun aSyncStatusThatCannotBeReadShowsNoWarningAndDoesNotCrash() {
-        assertFalse(modelInSync { error("status unreadable") }.keepsVaultKey())
-    }
-
-    @Test
-    fun aClosedModelShowsNoSyncWarning() {
-        val syncing = modelInSync { true }
-        syncing.release()
-
-        assertFalse(syncing.keepsVaultKey())
     }
 }

@@ -1,11 +1,20 @@
 package app.usesesame.android.ui
 
-import androidx.annotation.DrawableRes
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
@@ -14,6 +23,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.input.clearText
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -25,7 +36,13 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
@@ -33,38 +50,16 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
 import app.usesesame.android.R
-import app.usesesame.android.theme.ControlSize
+import app.usesesame.android.theme.Motion
+import app.usesesame.android.theme.Radii
 import app.usesesame.android.theme.SesameTheme
 import app.usesesame.android.theme.Spacing
 import app.usesesame.android.vault.FindingKind
 import app.usesesame.android.vault.HealthItem
-import app.usesesame.android.vault.VaultErrorKind
-
-private val CategoryIconSize = 24.dp
-private val ContentIndent = CategoryIconSize + Spacing.s2
-
-@DrawableRes
-private fun FindingKind.icon(): Int = when (this) {
-    FindingKind.Reused -> R.drawable.ic_health_link
-    FindingKind.CompromisedPattern -> R.drawable.ic_health_warning
-    FindingKind.Weak -> R.drawable.ic_health_strength
-    FindingKind.Common -> R.drawable.ic_health_common
-    FindingKind.Old -> R.drawable.ic_health_clock
-    FindingKind.Duplicate -> R.drawable.ic_health_copy
-    FindingKind.MissingWebsite -> R.drawable.ic_kind_login
-    FindingKind.MissingTwoFactor -> R.drawable.ic_health_key
-    FindingKind.MissingRecovery -> R.drawable.ic_health_recovery
-    FindingKind.ExpiredCard, FindingKind.ExpiringCard -> R.drawable.ic_kind_card
-    FindingKind.TwoFactorSite -> R.drawable.ic_codes
-}
 
 @Composable
-fun HealthScreen(
-    content: HealthContent,
-    onBack: () -> Unit,
-    onOpenItem: (HealthItem) -> Unit,
-) {
-    TabScreen(header = { PageHeader(HealthCopy.TITLE, onBack = onBack) }) {
+fun HealthScreen(content: HealthContent, onOpenItem: (HealthItem) -> Unit) {
+    TabScreen(header = { PageHeader(HealthCopy.TITLE, display = true) }) {
         when (content) {
             HealthContent.Loading -> MetaText(Copy.LOADING, Modifier.padding(vertical = Spacing.s4))
             is HealthContent.Failed -> ErrorText(
@@ -79,78 +74,118 @@ fun HealthScreen(
 @Composable
 private fun HealthList(content: HealthContent.Loaded, onOpenItem: (HealthItem) -> Unit) {
     val layout = content.layout
+    val report = content.report
     var clearOpen by rememberSaveable { mutableStateOf(false) }
-    LazyColumn(modifier = Modifier.fillMaxWidth()) {
+    LazyColumn(modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = Spacing.s5)) {
         item(key = "summary") {
-            MetaText(
-                HealthCopy.summary(content.report.cleanCount, content.report.loginCount),
-                Modifier.padding(top = Spacing.s1, bottom = Spacing.s2),
-            )
+            Verdict(
+                title = HealthCopy.verdict(report.cleanCount, report.loginCount),
+                detail = if (report.loginCount == 0) null else HealthCopy.summary(report.cleanCount, report.loginCount),
+                marked = if (report.loginCount == 0) {
+                    null
+                } else {
+                    marksNeedingCare(report.loginCount - report.cleanCount, report.loginCount)
+                },
+            ) {
+                val first = layout.sections.firstOrNull()?.groups?.firstOrNull()?.items?.firstOrNull()
+                if (first != null) {
+                    Key({ onOpenItem(first) }, goldKey(), Modifier.padding(top = Spacing.s4)) { ink ->
+                        KeyLabel(HealthCopy.START, ink)
+                    }
+                }
+            }
         }
         layout.sections.forEach { section ->
             item(key = "section-${section.kind}") { SectionHeader(section) }
+            val last = section.groups.lastIndex
             section.groups.forEachIndexed { index, group ->
                 if (group.heading != null) {
-                    item(key = "group-${section.kind}-$index") { GroupHeading(group.heading) }
+                    item(key = "group-${section.kind}-$index") {
+                        CardSlice(first = index == 0, last = false) { GroupHeading(group.heading) }
+                    }
                 }
                 itemsIndexed(
                     items = group.items,
                     key = { _, item -> "row-${section.kind}-${item.id}" },
-                ) { rowIndex, item ->
-                    HealthRow(
-                        item = item,
-                        showDivider = rowIndex < group.items.lastIndex,
-                        onClick = { onOpenItem(item) },
-                    )
+                ) { row, item ->
+                    CardSlice(
+                        first = index == 0 && row == 0 && group.heading == null,
+                        last = index == last && row == group.items.lastIndex,
+                    ) {
+                        if (row > 0) HorizontalDivider(color = SesameTheme.colors.borderSoft)
+                        HealthRow(item) { onOpenItem(item) }
+                    }
                 }
             }
         }
         if (layout.clear.isNotEmpty()) {
-            item(key = "clear-header") {
-                ClearHeader(layout.clear.size, clearOpen) { clearOpen = !clearOpen }
-            }
-            if (clearOpen) {
-                items(items = layout.clear, key = { "clear-${it}" }) { kind -> ClearRow(kind) }
+            item(key = "clear") {
+                Card(Modifier.padding(top = Spacing.s5)) {
+                    ClearHeader(layout.clear.size, clearOpen) { clearOpen = !clearOpen }
+                    AnimatedVisibility(
+                        visible = clearOpen,
+                        enter = expandVertically(tween(REVEAL_MS, easing = Motion.Glide)) + fadeIn(tween(Motion.MID)),
+                        exit = shrinkVertically(tween(REVEAL_MS, easing = Motion.Glide)) + fadeOut(tween(Motion.FAST)),
+                    ) {
+                        Column { layout.clear.forEach { ClearRow(it) } }
+                    }
+                }
             }
         }
     }
 }
 
+private const val REVEAL_MS = 420
+
 @Composable
-private fun SectionHeader(section: HealthSection) {
+private fun CardSlice(first: Boolean, last: Boolean, content: @Composable ColumnScope.() -> Unit) {
     val colors = SesameTheme.colors
-    Row(
-        verticalAlignment = Alignment.Top,
+    val top = if (first) Radii.card else 0.dp
+    val foot = if (last) Radii.card else 0.dp
+    Column(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(top = Spacing.s5)
+            .clip(RoundedCornerShape(top, top, foot, foot))
+            .background(colors.surface)
+            .drawBehind {
+                val line = 1.dp.toPx()
+                val hidden = Radii.card.toPx() * 2
+                val above = if (first) 0f else hidden
+                val below = if (last) 0f else hidden
+                drawRoundRect(
+                    color = colors.cardEdge,
+                    topLeft = Offset(line / 2, line / 2 - above),
+                    size = Size(size.width - line, size.height - line + above + below),
+                    cornerRadius = CornerRadius(Radii.card.toPx()),
+                    style = Stroke(line),
+                )
+            }
+            .padding(horizontal = Spacing.s4),
+        content = content,
+    )
+}
+
+@Composable
+private fun SectionHeader(section: HealthSection) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = Spacing.s5, bottom = Spacing.s3)
             .semantics(mergeDescendants = true) {
                 contentDescription = HealthCopy.sectionDescription(section.kind, section.count)
                 heading()
             },
     ) {
-        Icon(
-            painter = painterResource(section.kind.icon()),
-            contentDescription = null,
-            tint = colors.textMuted,
-            modifier = Modifier.size(CategoryIconSize),
-        )
-        Spacer(Modifier.width(Spacing.s2))
-        Column(modifier = Modifier.weight(1f)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(Spacing.s2)) {
             Text(
                 text = HealthCopy.categoryTitle(section.kind),
                 style = MaterialTheme.typography.titleMedium,
-                color = colors.textHeading,
+                color = SesameTheme.colors.text,
+                modifier = Modifier.weight(1f, fill = false).alignByBaseline(),
             )
-            MetaText(HealthCopy.activeText(section.kind), Modifier.padding(top = Spacing.s1))
+            MetaText(section.count.toString(), Modifier.alignByBaseline())
         }
-        Spacer(Modifier.width(Spacing.s3))
-        Text(
-            text = section.count.toString(),
-            style = MaterialTheme.typography.bodySmall,
-            color = colors.textMuted,
-            modifier = Modifier.padding(top = 2.dp),
-        )
+        MetaText(HealthCopy.activeText(section.kind), Modifier.padding(top = 2.dp))
     }
 }
 
@@ -160,90 +195,73 @@ private fun GroupHeading(text: String) {
         text = text,
         style = MaterialTheme.typography.labelMedium,
         color = SesameTheme.colors.textMuted,
-        modifier = Modifier.padding(start = ContentIndent, top = Spacing.s3),
+        modifier = Modifier.padding(top = Spacing.s3),
     )
 }
 
 @Composable
-private fun HealthRow(item: HealthItem, showDivider: Boolean, onClick: () -> Unit) {
-    val colors = SesameTheme.colors
-    Column(
+private fun HealthRow(item: HealthItem, onClick: () -> Unit) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(Spacing.s3),
         modifier = Modifier
             .fillMaxWidth()
-            .padding(start = ContentIndent),
+            .clickable(onClick = onClick)
+            .heightIn(min = 60.dp)
+            .padding(vertical = Spacing.s2),
     ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier
-                .fillMaxWidth()
-                .heightIn(min = ControlSize.lg)
-                .clickable(onClick = onClick)
-                .padding(vertical = Spacing.s2),
-        ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = item.title,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = colors.text,
-                )
-                if (item.subtitle.isNotEmpty()) MetaText(item.subtitle, Modifier.padding(top = 2.dp))
-            }
-            Spacer(Modifier.width(Spacing.s3))
-            Icon(
-                painter = painterResource(R.drawable.ic_chevron_right),
-                contentDescription = null,
-                tint = colors.textMuted,
-                modifier = Modifier.size(20.dp),
-            )
-        }
-        if (showDivider) HorizontalDivider(color = colors.borderSoft)
+        ItemAvatar(item.title, item.itemKind)
+        ItemTitle(item.title, item.subtitle, Modifier.weight(1f))
+        Icon(
+            painter = painterResource(R.drawable.ic_chevron_right),
+            contentDescription = null,
+            tint = SesameTheme.colors.textMuted,
+            modifier = Modifier.size(18.dp),
+        )
     }
 }
 
 @Composable
 private fun ClearHeader(count: Int, open: Boolean, onToggle: () -> Unit) {
-    val colors = SesameTheme.colors
+    val turn by animateFloatAsState(
+        targetValue = if (open) 180f else 0f,
+        animationSpec = tween(REVEAL_MS, easing = Motion.Glide),
+        label = "clear",
+    )
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier
             .fillMaxWidth()
-            .padding(top = Spacing.s5)
-            .heightIn(min = ControlSize.lg)
             .clickable(onClick = onToggle)
+            .heightIn(min = 60.dp)
+            .padding(vertical = Spacing.s2)
             .semantics { stateDescription = if (open) "Expanded" else "Collapsed" },
     ) {
-        Icon(
-            painter = painterResource(R.drawable.ic_chevron_right),
-            contentDescription = null,
-            tint = colors.textMuted,
-            modifier = Modifier
-                .size(20.dp)
-                .rotate(if (open) 90f else 0f),
-        )
-        Spacer(Modifier.width(Spacing.s2))
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = HealthCopy.NO_ISSUES,
-                style = MaterialTheme.typography.bodyMedium,
-                color = colors.textMuted,
+                style = MaterialTheme.typography.titleSmall,
+                color = SesameTheme.colors.text,
             )
             MetaText(HealthCopy.clearCount(count))
         }
+        Icon(
+            painter = painterResource(R.drawable.ic_chevron_down),
+            contentDescription = null,
+            tint = SesameTheme.colors.textMuted,
+            modifier = Modifier.size(18.dp).graphicsLayer { rotationZ = turn },
+        )
     }
 }
 
 @Composable
 private fun ClearRow(kind: FindingKind) {
-    Column(
-        verticalArrangement = Arrangement.Center,
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(start = Spacing.s5, top = Spacing.s2, bottom = Spacing.s2),
-    ) {
+    HorizontalDivider(color = SesameTheme.colors.borderSoft)
+    Column(Modifier.fillMaxWidth().padding(vertical = Spacing.s3)) {
         Text(
             text = HealthCopy.categoryTitle(kind),
-            style = MaterialTheme.typography.bodyMedium,
-            color = SesameTheme.colors.textMuted,
+            style = MaterialTheme.typography.titleSmall,
+            color = SesameTheme.colors.text,
         )
         MetaText(HealthCopy.clearText(kind))
     }

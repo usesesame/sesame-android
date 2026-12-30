@@ -2,6 +2,8 @@ package app.usesesame.android.ui
 
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
@@ -16,6 +18,7 @@ import androidx.compose.foundation.text.input.InputTransformation
 import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.maxLength
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -60,6 +63,7 @@ fun TextInputField(
     multiline: Boolean = false,
     monospace: Boolean = false,
     entry: TextEntry = TextEntry.Plain,
+    choices: List<String> = emptyList(),
 ) {
     var focused by remember { mutableStateOf(false) }
     val base = MaterialTheme.typography.bodyMedium
@@ -87,9 +91,18 @@ fun TextInputField(
                 decorator = { inner ->
                     FieldBox(
                         focused = focused,
-                        contentPadding = PaddingValues(horizontal = Spacing.s3, vertical = if (multiline) Spacing.s3 else 0.dp),
+                        contentPadding = PaddingValues(
+                            horizontal = if (choices.isEmpty()) Spacing.s3 else 0.dp,
+                            vertical = if (multiline) Spacing.s3 else 0.dp,
+                        ),
                         invalid = error != null,
-                    ) { inner() }
+                    ) {
+                        if (choices.isEmpty()) {
+                            inner()
+                        } else {
+                            ChoiceField(state, label, choices, inner)
+                        }
+                    }
                 },
                 modifier = semanticsModifier
                     .fillMaxWidth()
@@ -99,6 +112,34 @@ fun TextInputField(
         }
         ErrorText(error)
         if (hint != null) MetaText(hint)
+    }
+}
+
+@Composable
+private fun ChoiceField(
+    state: TextFieldState,
+    label: String,
+    choices: List<String>,
+    inner: @Composable () -> Unit,
+) {
+    var open by remember { mutableStateOf(false) }
+    BoxWithConstraints {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.weight(1f).padding(start = Spacing.s3)) { inner() }
+            IconKey(R.drawable.ic_chevron_down, Copy.chooseAction(label), { open = true })
+        }
+        Menu(open, MenuPlace.BelowStart, onDismiss = { open = false }, width = maxWidth) {
+            choices.forEach { choice ->
+                MenuRow(
+                    label = choice,
+                    onClick = {
+                        state.setTextAndPlaceCursorAtEnd(choice)
+                        open = false
+                    },
+                    chosen = state.text.toString() == choice,
+                )
+            }
+        }
     }
 }
 

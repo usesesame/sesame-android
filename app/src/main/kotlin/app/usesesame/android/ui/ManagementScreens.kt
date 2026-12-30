@@ -3,6 +3,7 @@ package app.usesesame.android.ui
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -13,9 +14,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -23,9 +24,11 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import app.usesesame.android.R
 import app.usesesame.android.theme.SesameTheme
 import app.usesesame.android.theme.Spacing
 import app.usesesame.android.vault.Folder
@@ -53,24 +56,21 @@ fun ConfirmFrame(
 
 @Composable
 fun ChoiceListRow(label: String, current: Boolean, onClick: () -> Unit) {
-    Column(modifier = Modifier.fillMaxWidth()) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier
-                .fillMaxWidth()
-                .heightIn(min = 56.dp)
-                .clickable(onClick = onClick)
-                .padding(vertical = Spacing.s3),
-        ) {
-            Text(
-                text = label,
-                style = MaterialTheme.typography.titleSmall,
-                color = SesameTheme.colors.text,
-                modifier = Modifier.weight(1f),
-            )
-            if (current) MetaText(Copy.CURRENT)
-        }
-        HorizontalDivider(color = SesameTheme.colors.borderSoft)
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier
+            .fillMaxWidth()
+            .selectable(selected = current, role = Role.RadioButton, onClick = onClick)
+            .heightIn(min = 56.dp)
+            .padding(vertical = Spacing.s3),
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.titleSmall,
+            color = SesameTheme.colors.text,
+            modifier = Modifier.weight(1f),
+        )
+        if (current) CheckMark(checked = true, round = true)
     }
 }
 
@@ -80,40 +80,36 @@ fun KindChooserScreen(onPick: (ItemKind) -> Unit, onClose: () -> Unit) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .verticalScroll(rememberScrollState()),
+                .verticalScroll(rememberScrollState())
+                .padding(top = Spacing.s2, bottom = Spacing.s5),
         ) {
-            HorizontalDivider(color = SesameTheme.colors.borderSoft)
-            kindFilterOrder.forEach { kind -> KindRow(kind) { onPick(kind) } }
-            Spacer(Modifier.height(Spacing.s5))
+            CardList(kindFilterOrder) { kind -> KindRow(kind) { onPick(kind) } }
         }
     }
 }
 
 @Composable
 private fun KindRow(kind: ItemKind, onClick: () -> Unit) {
-    Column(modifier = Modifier.fillMaxWidth()) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier
-                .fillMaxWidth()
-                .heightIn(min = 56.dp)
-                .clickable(onClick = onClick)
-                .padding(vertical = Spacing.s3),
-        ) {
-            Icon(
-                painter = painterResource(kindIcon(kind)),
-                contentDescription = null,
-                tint = SesameTheme.colors.textMuted,
-                modifier = Modifier.size(20.dp),
-            )
-            Spacer(Modifier.width(Spacing.s3))
-            Text(
-                text = Copy.kindLabel(kind),
-                style = MaterialTheme.typography.titleSmall,
-                color = SesameTheme.colors.text,
-            )
-        }
-        HorizontalDivider(color = SesameTheme.colors.borderSoft)
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .heightIn(min = 56.dp)
+            .padding(vertical = Spacing.s3),
+    ) {
+        Icon(
+            painter = painterResource(kindIcon(kind)),
+            contentDescription = null,
+            tint = SesameTheme.colors.textMuted,
+            modifier = Modifier.size(20.dp),
+        )
+        Spacer(Modifier.width(Spacing.s3))
+        Text(
+            text = Copy.kindLabel(kind),
+            style = MaterialTheme.typography.titleSmall,
+            color = SesameTheme.colors.text,
+        )
     }
 }
 
@@ -124,62 +120,64 @@ fun TrashScreen(
     failure: VaultErrorKind?,
     restoringId: String?,
     onRestore: (TrashEntry) -> Unit,
-    onBack: () -> Unit,
 ) {
-    TabScreen(header = { PageHeader(Copy.TRASH, onBack = onBack) }) {
+    TabScreen(
+        header = { PageHeader(Copy.TRASH, display = true) },
+        toast = { NoticeToast(notice, rememberToasts()) },
+    ) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .verticalScroll(rememberScrollState()),
+                .verticalScroll(rememberScrollState())
+                .padding(bottom = Spacing.s5),
         ) {
             MetaText(Copy.TRASH_BODY)
             ErrorText(failure?.let(Copy::errorMessage), Modifier.padding(top = Spacing.s2))
-            notice?.let { MetaText(it, Modifier.padding(top = Spacing.s2)) }
-            Spacer(Modifier.height(Spacing.s3))
-            HorizontalDivider(color = SesameTheme.colors.borderSoft)
-            when (content) {
-                ListContent.Loading -> MetaText(Copy.LOADING, Modifier.padding(vertical = Spacing.s4))
-                is ListContent.Failed -> ErrorText(Copy.errorMessage(content.kind), Modifier.padding(vertical = Spacing.s4))
-                is ListContent.Loaded -> {
-                    if (content.items.isEmpty()) MetaText(Copy.TRASH_EMPTY, Modifier.padding(vertical = Spacing.s4))
-                    content.items.forEach { entry -> TrashRow(entry, restoringId == null, onRestore) }
-                }
-            }
-            Spacer(Modifier.height(Spacing.s5))
+            Spacer(Modifier.height(Spacing.s4))
+            ListCard(content, Copy.TRASH_EMPTY) { entry -> TrashRow(entry, restoringId == null, onRestore) }
+        }
+    }
+}
+
+@Composable
+private fun <T> ListCard(content: ListContent<T>, empty: String, row: @Composable (T) -> Unit) {
+    when (content) {
+        ListContent.Loading -> MetaText(Copy.LOADING, Modifier.padding(vertical = Spacing.s4))
+        is ListContent.Failed -> ErrorText(Copy.errorMessage(content.kind), Modifier.padding(vertical = Spacing.s4))
+        is ListContent.Loaded -> if (content.items.isEmpty()) {
+            MetaText(empty, Modifier.padding(vertical = Spacing.s4))
+        } else {
+            CardList(content.items, row = row)
         }
     }
 }
 
 @Composable
 private fun TrashRow(entry: TrashEntry, enabled: Boolean, onRestore: (TrashEntry) -> Unit) {
-    Column(modifier = Modifier.fillMaxWidth()) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier
-                .fillMaxWidth()
-                .heightIn(min = 56.dp)
-                .padding(vertical = Spacing.s2),
-        ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = entry.item.title,
-                    style = MaterialTheme.typography.titleSmall,
-                    color = SesameTheme.colors.text,
-                )
-                MetaText(
-                    "${Copy.kindLabel(entry.item.kind)}, ${Copy.deletedAt(formatTimestamp(entry.deletedAt))}",
-                    Modifier.padding(top = 2.dp),
-                )
-            }
-            TextAction(
-                Copy.RESTORE,
-                { onRestore(entry) },
-                Modifier.semantics { contentDescription = "${Copy.RESTORE} ${entry.item.title}" },
-                enabled = enabled,
-            )
-        }
-        HorizontalDivider(color = SesameTheme.colors.borderSoft)
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(Spacing.s3),
+        modifier = Modifier.fillMaxWidth().heightIn(min = 64.dp).padding(vertical = Spacing.s2),
+    ) {
+        ItemAvatar(entry.item.title, entry.item.kind)
+        ItemTitle(
+            title = entry.item.title,
+            subtitle = Copy.deletedAt(formatTimestamp(entry.deletedAt)),
+            modifier = Modifier.weight(1f),
+        )
+        RestoreKey("${Copy.RESTORE} ${entry.item.title}", enabled) { onRestore(entry) }
     }
+}
+
+@Composable
+private fun RestoreKey(description: String, enabled: Boolean, onClick: () -> Unit) {
+    Key(
+        onClick = onClick,
+        colors = softKey(),
+        modifier = Modifier.semantics { contentDescription = description },
+        enabled = enabled,
+        contentPadding = PaddingValues(horizontal = 14.dp),
+    ) { ink -> KeyLabel(Copy.RESTORE, ink) }
 }
 
 @Composable
@@ -194,51 +192,34 @@ fun HistoryScreen(
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .verticalScroll(rememberScrollState()),
+                .verticalScroll(rememberScrollState())
+                .padding(bottom = Spacing.s5),
         ) {
             MetaText(itemTitle)
             ErrorText(failure?.let(Copy::errorMessage), Modifier.padding(top = Spacing.s2))
-            Spacer(Modifier.height(Spacing.s3))
-            HorizontalDivider(color = SesameTheme.colors.borderSoft)
-            when (content) {
-                ListContent.Loading -> MetaText(Copy.LOADING, Modifier.padding(vertical = Spacing.s4))
-                is ListContent.Failed -> ErrorText(Copy.errorMessage(content.kind), Modifier.padding(vertical = Spacing.s4))
-                is ListContent.Loaded -> {
-                    if (content.items.isEmpty()) MetaText(Copy.HISTORY_EMPTY, Modifier.padding(vertical = Spacing.s4))
-                    content.items.forEach { entry -> HistoryRow(entry, onRestore) }
-                }
-            }
-            Spacer(Modifier.height(Spacing.s5))
+            Spacer(Modifier.height(Spacing.s4))
+            ListCard(content, Copy.HISTORY_EMPTY) { entry -> HistoryRow(entry, onRestore) }
         }
     }
 }
 
 @Composable
 private fun HistoryRow(entry: HistoryEntry, onRestore: (HistoryEntry) -> Unit) {
-    val when_ = formatTimestamp(entry.capturedAt)
-    Column(modifier = Modifier.fillMaxWidth()) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier
-                .fillMaxWidth()
-                .heightIn(min = 56.dp)
-                .padding(vertical = Spacing.s2),
-        ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = Copy.historyChange(entry.changed),
-                    style = MaterialTheme.typography.titleSmall,
-                    color = SesameTheme.colors.text,
-                )
-                MetaText(when_, Modifier.padding(top = 2.dp))
-            }
-            TextAction(
-                Copy.RESTORE,
-                { onRestore(entry) },
-                Modifier.semantics { contentDescription = "${Copy.RESTORE} $when_" },
+    val changedAt = formatTimestamp(entry.capturedAt)
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(Spacing.s3),
+        modifier = Modifier.fillMaxWidth().heightIn(min = 64.dp).padding(vertical = Spacing.s2),
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = Copy.historyChange(entry.changed),
+                style = MaterialTheme.typography.titleSmall,
+                color = SesameTheme.colors.text,
             )
+            MetaText(changedAt, Modifier.padding(top = 2.dp))
         }
-        HorizontalDivider(color = SesameTheme.colors.borderSoft)
+        RestoreKey("${Copy.RESTORE} $changedAt", enabled = true) { onRestore(entry) }
     }
 }
 
@@ -267,19 +248,11 @@ fun FoldersScreen(
             Spacer(Modifier.height(Spacing.s3))
             PrimaryButton(Copy.FOLDER_CREATE, onCreate, enabled = !working)
             Spacer(Modifier.height(Spacing.s4))
-            HorizontalDivider(color = SesameTheme.colors.borderSoft)
-            when (content) {
-                ListContent.Loading -> MetaText(Copy.LOADING, Modifier.padding(vertical = Spacing.s4))
-                is ListContent.Failed -> ErrorText(Copy.errorMessage(content.kind), Modifier.padding(vertical = Spacing.s4))
-                is ListContent.Loaded -> {
-                    if (content.items.isEmpty()) MetaText(Copy.FOLDERS_EMPTY, Modifier.padding(vertical = Spacing.s4))
-                    content.items.forEach { folder ->
-                        if (renaming?.id == folder.id) {
-                            RenameRow(renameName, failure, working, onSaveRename, onCancelRename)
-                        } else {
-                            FolderRow(folder, !working, onStartRename, onDelete)
-                        }
-                    }
+            ListCard(content, Copy.FOLDERS_EMPTY) { folder ->
+                if (renaming?.id == folder.id) {
+                    RenameRow(renameName, failure, working, onSaveRename, onCancelRename)
+                } else {
+                    FolderRow(folder, !working, onStartRename, onDelete)
                 }
             }
             Spacer(Modifier.height(Spacing.s5))
@@ -296,36 +269,18 @@ private fun FolderRow(
     onRename: (Folder) -> Unit,
     onDelete: (Folder) -> Unit,
 ) {
-    Column(modifier = Modifier.fillMaxWidth()) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(Spacing.s1),
-            modifier = Modifier
-                .fillMaxWidth()
-                .heightIn(min = 56.dp)
-                .padding(vertical = Spacing.s2),
-        ) {
-            Text(
-                text = folder.name,
-                style = MaterialTheme.typography.titleSmall,
-                color = SesameTheme.colors.text,
-                modifier = Modifier.weight(1f),
-            )
-            TextAction(
-                Copy.FOLDER_RENAME,
-                { onRename(folder) },
-                Modifier.semantics { contentDescription = Copy.renameFolderAction(folder.name) },
-                enabled = enabled,
-            )
-            TextAction(
-                Copy.DELETE,
-                { onDelete(folder) },
-                Modifier.semantics { contentDescription = Copy.deleteFolderAction(folder.name) },
-                enabled = enabled,
-                destructive = true,
-            )
-        }
-        HorizontalDivider(color = SesameTheme.colors.borderSoft)
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(vertical = Spacing.s1),
+    ) {
+        Text(
+            text = folder.name,
+            style = MaterialTheme.typography.titleSmall,
+            color = SesameTheme.colors.text,
+            modifier = Modifier.weight(1f),
+        )
+        IconKey(R.drawable.ic_edit, Copy.renameFolderAction(folder.name), { onRename(folder) }, enabled = enabled)
+        IconKey(R.drawable.ic_trash, Copy.deleteFolderAction(folder.name), { onDelete(folder) }, enabled = enabled)
     }
 }
 
@@ -344,5 +299,4 @@ private fun RenameRow(
             TextAction(Copy.CANCEL, onCancel, enabled = !working)
         }
     }
-    HorizontalDivider(color = SesameTheme.colors.borderSoft)
 }

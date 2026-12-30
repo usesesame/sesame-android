@@ -178,6 +178,9 @@ class HealthViewModelTest {
 
     @Test
     fun theSummaryUsesTheSingularForOneLogin() {
+        assertEquals("All logins look good", HealthCopy.verdict(9, 9))
+        assertEquals("1 login needs a look", HealthCopy.verdict(8, 9))
+        assertEquals("5 logins need a look", HealthCopy.verdict(4, 9))
         assertEquals("1 of 1 login in good shape", HealthCopy.summary(1, 1))
         assertEquals("4 of 9 logins in good shape", HealthCopy.summary(4, 9))
         assertEquals("This vault has no logins.", HealthCopy.summary(0, 0))

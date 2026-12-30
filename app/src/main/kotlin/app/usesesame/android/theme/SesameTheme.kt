@@ -1,5 +1,6 @@
 package app.usesesame.android.theme
 
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Typography
@@ -45,8 +46,8 @@ object SesameFonts {
     val display: FontFamily = variableFamily(
         R.font.fraunces,
         listOf(Weights.REGULAR),
-        FontVariation.Setting("opsz", TypeSize.title.value),
-        FontVariation.Setting("SOFT", 60f),
+        FontVariation.Setting("opsz", TypeSize.page.value),
+        FontVariation.Setting("SOFT", 40f),
         FontVariation.Setting("WONK", 0f),
     )
     val code: FontFamily = variableFamily(
@@ -75,19 +76,22 @@ private fun style(
 )
 
 val SesameTypography = Typography(
-    displaySmall = style(TypeSize.display, 36.sp, Weights.REGULAR, SesameFonts.display),
-    headlineMedium = style(TypeSize.display, 36.sp, Weights.REGULAR, SesameFonts.display),
-    headlineSmall = style(TypeSize.title, 30.sp, Weights.REGULAR, SesameFonts.display),
-    titleLarge = style(TypeSize.title, 30.sp, Weights.REGULAR, SesameFonts.display),
-    titleMedium = style(TypeSize.heading, 24.sp, Weights.MEDIUM),
+    displaySmall = style(TypeSize.display, 39.sp, Weights.REGULAR, SesameFonts.display),
+    headlineMedium = style(TypeSize.page, 32.sp, Weights.REGULAR, SesameFonts.display),
+    headlineSmall = style(TypeSize.page, 32.sp, Weights.REGULAR, SesameFonts.display),
+    titleLarge = style(TypeSize.title, 28.sp, Weights.REGULAR, SesameFonts.display),
+    titleMedium = style(TypeSize.heading, 22.sp, Weights.BOLD),
     titleSmall = style(TypeSize.body, 22.sp, Weights.MEDIUM),
     bodyLarge = style(TypeSize.body, 22.sp, Weights.REGULAR),
     bodyMedium = style(TypeSize.body, 22.sp, Weights.REGULAR),
     bodySmall = style(TypeSize.meta, 18.sp, Weights.REGULAR),
-    labelLarge = style(TypeSize.body, 20.sp, Weights.MEDIUM),
+    labelLarge = style(TypeSize.body, 20.sp, Weights.BOLD),
     labelMedium = style(TypeSize.meta, 18.sp, Weights.MEDIUM),
     labelSmall = style(TypeSize.label, 16.sp, Weights.MEDIUM),
 )
+
+private fun rowFeel(colors: SesameColors) =
+    PressFeel(0.985f, colors.fieldRing, colors.wash, Radii.key, Spacing.s2)
 
 @Composable
 fun SesameTheme(
@@ -99,9 +103,9 @@ fun SesameTheme(
         darkColorScheme(
             primary = colors.accent,
             onPrimary = colors.onAccent,
-            secondary = colors.secondaryButton,
+            secondary = colors.soft,
             onSecondary = colors.text,
-            background = colors.bg,
+            background = colors.sheet,
             onBackground = colors.text,
             surface = colors.surface,
             onSurface = colors.text,
@@ -116,9 +120,9 @@ fun SesameTheme(
         lightColorScheme(
             primary = colors.accent,
             onPrimary = colors.onAccent,
-            secondary = colors.secondaryButton,
+            secondary = colors.soft,
             onSecondary = colors.text,
-            background = colors.bg,
+            background = colors.sheet,
             onBackground = colors.text,
             surface = colors.surface,
             onSurface = colors.text,
@@ -131,6 +135,8 @@ fun SesameTheme(
         )
     }
     CompositionLocalProvider(LocalSesameColors provides colors) {
-        MaterialTheme(colorScheme = scheme, typography = SesameTypography, content = content)
+        MaterialTheme(colorScheme = scheme, typography = SesameTypography) {
+            CompositionLocalProvider(LocalIndication provides rowFeel(colors), content = content)
+        }
     }
 }

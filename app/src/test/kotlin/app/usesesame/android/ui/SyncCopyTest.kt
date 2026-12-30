@@ -44,13 +44,13 @@ class SyncCopyTest {
 
     @Test
     fun theNewFailuresKeepTheVaultAndSayWhatToDo() {
-        assertTrue(SyncCopy.TRY_LATER_BODY.contains("nothing on this phone changed"))
+        assertTrue(SyncCopy.TRY_LATER_BODY.contains("nothing changed"))
         assertTrue(SyncCopy.TOO_LARGE_BODY.contains("Remove large attachments"))
-        assertTrue(SyncCopy.LINK_ENDED_BODY.contains("new one-time code"))
+        assertTrue(SyncCopy.LINK_ENDED_BODY.contains("new code"))
         assertEquals(null, SyncCopy.retryIn(null))
-        assertEquals("Sesame will check again in 1 second.", SyncCopy.retryIn(1UL))
-        assertEquals("Sesame will check again in 30 seconds.", SyncCopy.retryIn(30UL))
-        assertEquals("Sesame will check again in 5 minutes.", SyncCopy.retryIn(300UL))
+        assertEquals("Checks again in 1 second.", SyncCopy.retryIn(1UL))
+        assertEquals("Checks again in 30 seconds.", SyncCopy.retryIn(30UL))
+        assertEquals("Checks again in 5 minutes.", SyncCopy.retryIn(300UL))
         listOf(1UL, 30UL, 119UL, 120UL, 300UL).forEach { plain(SyncCopy.retryIn(it)!!) }
     }
 
@@ -65,19 +65,18 @@ class SyncCopyTest {
     }
 
     @Test
-    fun aVaultWithAnotherKeySaysNothingWasSentAndHowToKeepItsItems() {
+    fun aVaultWithAnotherKeySaysHowToSyncAgainAndWhereItsCopyGoes() {
         assertEquals(SyncCopy.RESET_SYNC, SyncCopy.problemAction(SyncProblemKind.OtherKey))
         assertEquals(SyncCopy.OTHER_KEY_TITLE, SyncCopy.problemTitle(SyncProblemKind.OtherKey))
         assertEquals(SyncCopy.OTHER_KEY_BODY, SyncCopy.problemBody(SyncProblemKind.OtherKey))
-        assertTrue(SyncCopy.OTHER_KEY_BODY.contains("sent nothing"))
-        assertTrue(SyncCopy.OTHER_KEY_BODY.contains(SyncCopy.RESET_SYNC))
-        assertTrue(SyncCopy.OTHER_KEY_BODY.contains("Safety copies in Backups"))
+        assertTrue(SyncCopy.OTHER_KEY_BODY.contains("remove Sync and join again"))
+        assertTrue(SyncCopy.OTHER_KEY_BODY.contains("stays in ${BackupCopy.TITLE}"))
         assertEquals(SyncCopy.OTHER_KEY_BODY, SyncCopy.errorMessage(uniffi.sesame_mobile.SyncFailure.OtherKey()))
         plain(SyncCopy.OTHER_KEY_BODY)
     }
 
     @Test
-    fun anUnfinishedKeyChangeSaysTheKitWasKeptAndHowToSeeIt() {
+    fun anUnfinishedKeyChangeSaysHowToFinishAndSeeTheKit() {
         assertEquals(
             SyncErrorKind.KeyChangeUnfinished,
             uniffi.sesame_mobile.SyncFailure.KeyChangeUnfinished().toSyncErrorKind(),
@@ -86,20 +85,19 @@ class SyncCopyTest {
             SyncCopy.KEY_UNFINISHED_BODY,
             SyncCopy.errorMessage(uniffi.sesame_mobile.SyncFailure.KeyChangeUnfinished()),
         )
-        assertTrue(SyncCopy.KEY_UNFINISHED_BODY.contains("kept the kit"))
+        assertTrue(SyncCopy.KEY_UNFINISHED_BODY.contains("new recovery kit"))
         assertTrue(SyncCopy.KEY_UNFINISHED_BODY.contains("master password"))
         plain(SyncCopy.KEY_UNFINISHED_BODY)
         withoutForbiddenPunctuation(SyncCopy.KEY_UNFINISHED_TITLE)
     }
 
     @Test
-    fun aPausedPhoneSaysNothingWasSentAndHowToSyncAgain() {
+    fun aPausedPhoneSaysHowToSyncAgain() {
         assertEquals(SyncCopy.RESET_SYNC, SyncCopy.problemAction(SyncProblemKind.OtherVault))
-        assertTrue(SyncCopy.OTHER_VAULT_BODY.contains("sent nothing"))
         assertTrue(SyncCopy.OTHER_VAULT_BODY.contains("Remove Sync and join again"))
         assertEquals(SyncCopy.OTHER_VAULT_BODY, SyncCopy.errorMessage(uniffi.sesame_mobile.SyncFailure.OtherVault()))
         plain(SyncCopy.OTHER_VAULT_BODY)
-        assertTrue(BackupCopy.DIFFERENT_VAULT.contains("Sync pauses on this phone"))
+        assertTrue(BackupCopy.DIFFERENT_VAULT.contains("Sync pauses until you join again"))
         plain(BackupCopy.DIFFERENT_VAULT)
     }
 
@@ -109,19 +107,18 @@ class SyncCopyTest {
         assertEquals(SyncErrorKind.SyncedDataUnopenable, failure.toSyncErrorKind())
         val message = SyncCopy.errorMessage(failure)
         assertEquals(SyncCopy.SYNCED_DATA_UNOPENABLE, message)
-        assertTrue(message.contains("could not open the synced data"))
-        assertTrue(message.contains("did not change the vault"))
+        assertTrue(message.contains("couldn't open the synced data"))
+        assertTrue(message.contains("nothing changed"))
         assertFalse(message == SyncCopy.errorMessage(uniffi.sesame_mobile.SyncFailure.StorageFailed()))
         assertFalse(message.contains("save", ignoreCase = true))
         plain(message)
     }
 
     @Test
-    fun aLinkThatWasNotSavedSaysTheCodeIsUsedAndNothingWasKept() {
+    fun aLinkThatWasNotSavedAsksForANewCode() {
         val message = SyncCopy.errorMessage(uniffi.sesame_mobile.SyncFailure.LinkNotSaved())
         assertEquals(SyncCopy.LINK_NOT_SAVED, message)
-        assertTrue(message.contains("accepted the one-time code"))
-        assertTrue(message.contains("nothing was kept"))
+        assertTrue(message.contains("Get a new code"))
         assertFalse(message.contains("remove Sync", ignoreCase = true))
         plain(message)
     }
@@ -129,7 +126,7 @@ class SyncCopyTest {
     @Test
     fun theLastCheckIsNeverCalledSyncedOrUpToDate() {
         val never = SyncCopy.lastCheck(null)
-        assertTrue(never.contains("has not completed"))
+        assertTrue(never.contains("Not checked"))
         assertFalse(never.contains("Synced", ignoreCase = true))
         assertFalse(never.contains("Up to date", ignoreCase = true))
 
@@ -173,7 +170,7 @@ class SyncCopyTest {
         val side = SyncConflictSide("This device", 7UL, "", 4UL)
         val text = SyncCopy.conflictSide(side, ZoneOffset.UTC, Locale.US)
         assertFalse(text.contains("Changed"))
-        assertEquals("This device has 4 items.", text)
+        assertEquals("This device, 4 items.", text)
     }
 
     @Test
@@ -202,12 +199,11 @@ class SyncCopyTest {
     @Test
     fun theJoinWarningSaysWhatIsReplacedAndWhereTheCopyIs() {
         val one = SyncCopy.joinWarning(1)!!
-        assertTrue(one.startsWith("Joining replaces the 1 item on this phone with the synced vault."))
+        assertTrue(one.startsWith("The synced vault replaces the 1 item on this phone."))
         val many = SyncCopy.joinWarning(3)!!
-        assertTrue(many.startsWith("Joining replaces the 3 items on this phone with the synced vault."))
+        assertTrue(many.startsWith("The synced vault replaces the 3 items on this phone."))
         listOf(one, many, SyncCopy.JOIN_REPLACES_UNKNOWN).forEach { text ->
-            assertTrue(text.contains("in ${BackupCopy.TITLE} under ${BackupCopy.SAFETY_HEADING}"))
-            assertTrue(text.contains("master password"))
+            assertTrue(text.contains("safety copy in ${BackupCopy.TITLE}"))
             plain(text)
         }
         assertNull(SyncCopy.joinWarning(0))
@@ -221,9 +217,7 @@ class SyncCopyTest {
             SyncCopy.errorMessage(SyncException(SyncErrorKind.OtherKey)),
         ).forEach { text ->
             plain(text)
-            assertTrue(text, text.contains("replaces the whole vault on this phone"))
-            assertTrue(text, text.contains("does not add its items to the joined vault"))
-            assertTrue(text, text.contains("replaces the vault on the other devices"))
+            assertTrue(text, text.contains("restoring it replaces the vault on every device"))
             assertFalse(text, text.contains("brings its items back"))
         }
     }
@@ -231,7 +225,7 @@ class SyncCopyTest {
     @Test
     fun theUnconfirmedKitMessageIsPlainAndSaysTheKitComesBack() {
         plain(SyncCopy.KIT_NOT_CONFIRMED)
-        assertTrue(SyncCopy.KIT_NOT_CONFIRMED.contains("shows it again"))
+        assertTrue(SyncCopy.KIT_NOT_CONFIRMED.contains("next time you open Sync"))
     }
 
     @Test
@@ -257,11 +251,10 @@ class SyncCopyTest {
     }
 
     @Test
-    fun unusableKeysAndMissingHistorySayNothingWasAppliedAndHowToStartAgain() {
+    fun unusableKeysAndMissingHistorySayHowToStartAgain() {
         for (kind in listOf(SyncProblemKind.KeysUnusable, SyncProblemKind.HistoryNotKept)) {
             assertEquals(SyncCopy.RESET_SYNC, SyncCopy.problemAction(kind))
-            assertTrue(SyncCopy.problemBody(kind).contains("stopped syncing"))
-            assertTrue(SyncCopy.problemBody(kind).contains("join with a new code"))
+            assertTrue(SyncCopy.problemBody(kind).contains("join again with a new code"))
         }
         assertFalse(SyncCopy.problemBody(SyncProblemKind.HistoryNotKept).contains("disagree"))
         assertEquals(SyncCopy.STOP_JOINING, SyncCopy.problemAction(SyncProblemKind.JoinOvertaken))
@@ -275,9 +268,8 @@ class SyncCopyTest {
     }
 
     @Test
-    fun theRecoveryCopiesTextSaysWhenCopiesAreKeptAndHowMany() {
-        assertTrue(SyncCopy.BACKUPS_BODY.contains("before a Sync download replaces it"))
-        assertTrue(SyncCopy.BACKUPS_BODY.contains("both copies from a conflict"))
+    fun theRecoveryCopiesTextSaysHowManyAreKeptAndWhatRestoringReplaces() {
+        assertTrue(SyncCopy.BACKUPS_BODY.contains("on other devices"))
         assertTrue(SyncCopy.BACKUPS_BODY.contains("newest 12"))
     }
 }

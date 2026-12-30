@@ -43,7 +43,7 @@ class PcLinkCopyTest {
     @Test
     fun lastRetrievedIsSeparateFromUpToDate() {
         val never = PcLinkCopy.lastRetrieved(null)
-        assertTrue(never.contains("not authenticated"))
+        assertEquals("None yet", never)
         val at = PcLinkCopy.lastRetrieved(1_793_880_000_000L, ZoneOffset.UTC, Locale.US)
         assertTrue(at.isNotEmpty())
         assertFalse(at.contains("Synced", ignoreCase = true))

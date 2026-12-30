@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.material3.HorizontalDivider
@@ -184,18 +185,15 @@ private fun Linked(loaded: PcLinkLoad.Linked, ui: PcLinkUi, actions: PcLinkActio
     Spacer(Modifier.height(Spacing.s3))
     MetaText(PcLinkCopy.LAST_RETRIEVED)
     BodyText(PcLinkCopy.lastRetrieved(record.lastRetrievedAt), Modifier.padding(top = 2.dp))
-    MetaText(PcLinkCopy.LAST_RETRIEVED_HINT, Modifier.padding(top = 2.dp))
     Spacer(Modifier.height(Spacing.s5))
     PrimaryButton(PcLinkCopy.GET_LATEST, actions.onGetLatest)
     Spacer(Modifier.height(Spacing.s2))
     SecondaryButton(PcLinkCopy.CHANGE_ADDRESS, actions.onChangeAddress)
     Spacer(Modifier.height(Spacing.s4))
-    MetaText(PcLinkCopy.DOWNLOAD_ONLY)
-    Spacer(Modifier.height(Spacing.s4))
-    TextAction(PcLinkCopy.FORGET, actions.onForget, destructive = true)
-    TextAction(PcLinkCopy.REVOKE_AND_FORGET, actions.onRevokeAndForget, destructive = true)
-    MetaText(PcLinkCopy.FORGET_BODY, Modifier.padding(top = Spacing.s2))
-    MetaText(PcLinkCopy.REVOKE_BODY, Modifier.padding(top = Spacing.s2))
+    TextAction(PcLinkCopy.FORGET, actions.onForget, Modifier.offset(x = -Spacing.s3), destructive = true)
+    MetaText(PcLinkCopy.FORGET_BODY, Modifier.padding(bottom = Spacing.s2))
+    TextAction(PcLinkCopy.REVOKE_AND_FORGET, actions.onRevokeAndForget, Modifier.offset(x = -Spacing.s3), destructive = true)
+    MetaText(PcLinkCopy.REVOKE_BODY)
 }
 
 @Composable
@@ -206,17 +204,17 @@ private fun PendingSummary(loaded: PcLinkLoad.Linked, actions: PcLinkActions) {
     MetaText("${PcLinkCopy.LINKED_VAULT}: ${loaded.record.vaultName}")
     Spacer(Modifier.height(Spacing.s4))
     PrimaryButton(PcLinkCopy.FINISH_LINKING, actions.onRetryCommit)
-    TextAction(PcLinkCopy.DISCARD_LINK, actions.onDiscardPending, destructive = true)
+    TextAction(PcLinkCopy.DISCARD_LINK, actions.onDiscardPending, Modifier.offset(x = -Spacing.s3), destructive = true)
 }
 
 @Composable
 private fun Broken(loaded: PcLinkLoad.Broken, ui: PcLinkUi, actions: PcLinkActions) {
     Spacer(Modifier.height(Spacing.s3))
     SectionLabel(PcLinkCopy.BROKEN_TITLE)
-    BodyText(PcLinkCopy.BROKEN_BODY, Modifier.padding(top = Spacing.s1))
-    BodyText(PcLinkCopy.broken(loaded.reason), Modifier.padding(top = Spacing.s2))
+    BodyText(PcLinkCopy.broken(loaded.reason), Modifier.padding(top = Spacing.s1))
+    BodyText(PcLinkCopy.BROKEN_BODY, Modifier.padding(top = Spacing.s2))
     Spacer(Modifier.height(Spacing.s4))
-    TextAction(PcLinkCopy.BROKEN_FORGET, actions.onForgetBroken, destructive = true)
+    TextAction(PcLinkCopy.BROKEN_FORGET, actions.onForgetBroken, Modifier.offset(x = -Spacing.s3), destructive = true)
     if (ui.error != null) ErrorText(ui.error, Modifier.padding(top = Spacing.s2))
 }
 
@@ -307,7 +305,7 @@ private fun PcPending(ui: PcLinkUi, stage: PcLinkStage.PendingCommit, actions: P
             actions.onRetryCommit,
             enabled = !stage.retrying,
         )
-        TextAction(PcLinkCopy.DISCARD_LINK, actions.onDiscardPending, destructive = true)
+        TextAction(PcLinkCopy.DISCARD_LINK, actions.onDiscardPending, Modifier.offset(x = -Spacing.s3), destructive = true)
         ErrorText(ui.error, Modifier.padding(top = Spacing.s3))
     }
 }
@@ -315,7 +313,7 @@ private fun PcPending(ui: PcLinkUi, stage: PcLinkStage.PendingCommit, actions: P
 @Composable
 private fun PcRetrieving(ui: PcLinkUi, actions: PcLinkActions) {
     PageScreen(header = { PageHeader(PcLinkCopy.GETTING_LATEST) }) {
-        BodyText(PcLinkCopy.DOWNLOAD_ONLY)
+        BodyText(PcLinkCopy.LINKED_BODY)
         Spacer(Modifier.height(Spacing.s4))
         SecondaryButton(PcLinkCopy.CANCEL, actions.onCancelRetrieval)
         ErrorText(ui.error, Modifier.padding(top = Spacing.s3))
@@ -333,7 +331,7 @@ private fun PcCandidatePassword(
     val import = firstImport || stage.firstImport
     PasswordScreen(
         title = if (import) PcLinkCopy.SNAPSHOT_FIRST_TITLE else PcLinkCopy.SNAPSHOT_TITLE,
-        body = if (import) PcLinkCopy.SNAPSHOT_FIRST_BODY else PcLinkCopy.SNAPSHOT_BODY,
+        body = PcLinkCopy.SNAPSHOT_BODY,
         actionLabel = if (import) {
             if (stage.checking) PcLinkCopy.IMPORTING else PcLinkCopy.IMPORT_FIRST
         } else {
@@ -387,8 +385,6 @@ private fun PcReview(ui: PcLinkUi, stage: PcLinkStage.Review, actions: PcLinkAct
         }
         Spacer(Modifier.height(Spacing.s3))
         MetaText(BackupCopy.AFTER_REPLACE)
-        Spacer(Modifier.height(Spacing.s2))
-        MetaText(PcLinkCopy.DOWNLOAD_ONLY)
         if (ui.notice != null) {
             Spacer(Modifier.height(Spacing.s2))
             MetaText(ui.notice)

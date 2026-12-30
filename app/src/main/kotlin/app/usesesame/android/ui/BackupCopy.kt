@@ -15,58 +15,47 @@ import java.util.Locale
 
 object BackupCopy {
     const val TITLE = "Backups"
-    const val OPEN_ACTION = "Backups"
     const val STORED_HEADING = "Stored on this phone"
-    const val NO_RECORD =
-        "Sesame has no record of when this copy was imported, created or last replaced."
+    const val NO_RECORD = "No record of when this copy was saved."
     const val CHANGES_HEADING = "Changes on this phone"
-    const val CHANGED = "This vault has changed on this phone since then."
-    const val UNCHANGED = "This vault has not changed on this phone since then."
-    const val UNKNOWN_CHANGES =
-        "Sesame cannot tell whether this vault changed since then, so it treats it as changed."
-    const val CREATE_HEADING = "Create encrypted backup"
-    const val CREATE_BODY =
-        "The file is encrypted with your master password and holds the whole vault. Keep it somewhere you control."
-    const val CREATE_ACTION = "Create encrypted backup"
+    const val CHANGED = "Changed since then"
+    const val UNCHANGED = "Nothing since then"
+    const val UNKNOWN_CHANGES = "Sesame can't tell, so it counts as changed."
+    const val CREATE_HEADING = "Back up your vault"
+    const val CREATE_BODY = "Your whole vault in one encrypted file."
+    const val CREATE_ACTION = "Create backup"
     const val CREATING = "Creating backup"
     const val SAVED = "Backup saved."
-    const val SAVE_FAILED =
-        "Sesame could not write the backup file. If the file was created, delete it and try again."
+    const val SAVE_FAILED = "Sesame couldn't write the file. Delete it if it exists and try again."
     const val REPLACE_HEADING = "Replace from backup"
-    const val REPLACE_BODY =
-        "Choose a Sesame backup to replace the vault on this phone. Sesame reads the file in memory and checks it before anything changes."
-    const val REPLACE_ACTION = "Replace from backup"
+    const val REPLACE_BODY = "Sesame checks the file before anything changes."
+    const val CHOOSE_ACTION = "Choose a backup"
     const val OPENING = "Opening backup"
     const val PASSWORD_TITLE = "Open this backup"
-    const val PASSWORD_BODY =
-        "Enter the master password for this backup. The backup's recovery kit works too."
-    const val SAFETY_PASSWORD_BODY =
-        "Enter the master password for this safety copy. Its recovery kit works too."
+    const val PASSWORD_BODY = "Use its master password or recovery kit."
     const val CHECK_ACTION = "Check backup"
     const val REVIEW_TITLE = "Check this backup"
     const val REPLACE_CONFIRM = "Replace this phone's vault"
     const val REPLACING = "Replacing the vault"
     const val CANCEL = "Cancel"
-    const val SETUP_UNFINISHED =
-        "This backup's recovery kit setup is not finished. Sesame will ask you to finish it after you unlock."
+    const val SETUP_UNFINISHED = "You'll finish its recovery kit after you unlock."
     const val AFTER_REPLACE =
-        "Sesame locks when the vault is replaced. Unlock it with the backup's master password. If this phone syncs this vault and the backup was made under an older Sync key, Sesame keeps this phone's master password and recovery kit, so unlock with this phone's master password instead."
-    const val SAME_VAULT = "This backup is of this vault, and this phone has no changes since its copy was stored."
-    const val OLDER = "The backup is older than the phone's copy, so replacing goes back to an earlier state."
-    const val SAME_REVISION = "It matches the phone's copy."
+        "Next, unlock with the backup's master password. If that fails on a synced phone, use this phone's."
+    const val SAME_VAULT = "This is a backup of this vault."
+    const val OLDER = "It's older than the copy on this phone."
+    const val SAME_REVISION = "It matches this phone."
     const val CHANGED_ON_PHONE =
-        "This backup may be a fork of this vault. Both copies changed, and replacing drops the phone's changes from the vault. Sesame keeps the phone's copy as a safety copy."
+        "Both copies changed. Replacing drops this phone's changes, but Sesame keeps a safety copy."
     const val DIFFERENT_VAULT =
-        "This is a different vault. Replacing swaps the whole vault on this phone, and Sesame keeps the phone's copy as a safety copy. If this phone syncs a vault, Sync pauses on this phone and sends nothing until you remove Sync and join again."
+        "This is a different vault, and it replaces everything here. Sesame keeps a safety copy, and Sync pauses until you join again."
     const val SAFETY_HEADING = "Safety copies"
-    const val SAFETY_BODY =
-        "Sesame keeps a copy of the vault here before it is replaced or imported over. Restore one to go back to it."
-    const val NO_SAFETY_COPIES = "There are no safety copies on this phone."
+    const val SAFETY_BODY = "Saved before your vault is replaced or imported into."
+    const val NO_SAFETY_COPIES = "None yet."
     const val RESTORE = "Restore"
     const val DELETE = "Delete"
     const val KEEP = "Keep"
-    const val DELETE_QUESTION = "Delete this safety copy? You cannot get it back."
-    const val TOO_LARGE = "That file is larger than 64 MiB, so it cannot be a Sesame backup."
+    const val DELETE_QUESTION = "Delete this copy? You can't undo this."
+    const val TOO_LARGE = "That file is over 64 MiB, so it isn't a Sesame backup."
     const val FILE_PREFIX = "Sesame backup "
     const val FILE_EXTENSION = ".sesame"
 
@@ -83,7 +72,7 @@ object BackupCopy {
     ): String {
         val at = status.baselineSetAt
         if (!status.baselineKnown || at == null) return NO_RECORD
-        return "Imported, created or last replaced on ${dateTime(at, zone, locale)}."
+        return "On this phone since ${dateTime(at, zone, locale)}"
     }
 
     fun changes(status: BackupStatus): String = when {
@@ -105,9 +94,9 @@ object BackupCopy {
     }
 
     fun reasonLabel(reason: String): String = when (reason) {
-        "restore" -> "Before replacing from a backup"
+        "restore" -> "Before replacing"
         "import" -> "Before an import"
-        "upgrade" -> "Before the vault format upgrade"
+        "upgrade" -> "Before an update"
         "join" -> "Before joining Sync"
         else -> "Before a change"
     }
@@ -119,8 +108,6 @@ object BackupCopy {
         zone: ZoneId = ZoneId.systemDefault(),
         locale: Locale = Locale.getDefault(),
     ) = dateTime(copy.createdAt, zone, locale)
-
-    fun passwordBody(safetyCopy: Boolean) = if (safetyCopy) SAFETY_PASSWORD_BODY else PASSWORD_BODY
 
     fun reviewHeading(inspection: BackupInspection) = inspection.vaultName
 
