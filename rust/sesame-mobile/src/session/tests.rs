@@ -1121,7 +1121,10 @@ fn an_app_target_lists_every_login() {
     let directory = TestDir::new();
     let core = unlocked_core(&directory);
     let all = login_ids(core.logins().expect("logins"));
-    assert_eq!(login_ids(core.logins_for(&app()).expect("for app")), all);
+    assert_eq!(
+        login_ids(core.logins_for(&app(), "").expect("for app")),
+        all
+    );
 }
 
 #[test]
@@ -1130,7 +1133,7 @@ fn a_web_target_lists_only_logins_saved_for_that_origin() {
     let core = unlocked_core(&directory);
     assert_eq!(
         login_ids(
-            core.logins_for(&browser("https://login.example.test"))
+            core.logins_for(&browser("https://login.example.test"), "")
                 .expect("for site")
         ),
         vec![first_id()]
@@ -1143,7 +1146,7 @@ fn a_web_target_lists_only_logins_saved_for_that_origin() {
         "https://192.0.2.10",
     ] {
         assert!(
-            core.logins_for(&browser(origin))
+            core.logins_for(&browser(origin), "")
                 .expect("for site")
                 .is_empty(),
             "{origin}"
@@ -1177,7 +1180,7 @@ fn web_matches_list_exact_addresses_before_www_aliases_and_skip_unusable_logins(
     });
     assert_eq!(
         login_ids(
-            core.logins_for(&browser("https://northwind.test"))
+            core.logins_for(&browser("https://northwind.test"), "")
                 .expect("matches")
         ),
         vec!["id-exact".to_string(), "id-alias".to_string()]
@@ -1199,7 +1202,7 @@ fn web_matches_are_capped() {
         }
     });
     let matches = core
-        .logins_for(&browser("https://northwind.test"))
+        .logins_for(&browser("https://northwind.test"), "")
         .expect("matches");
     assert_eq!(matches.len(), MAX_MATCHING_LOGINS);
 }
@@ -1214,7 +1217,7 @@ fn a_malformed_web_target_is_refused() {
         "https://login.example.test/",
     ] {
         assert!(matches!(
-            core.logins_for(&browser(origin)),
+            core.logins_for(&browser(origin), ""),
             Err(MobileError::InvalidInput)
         ));
         assert!(matches!(
@@ -1316,14 +1319,14 @@ fn a_web_target_lists_a_login_saved_with_a_matching_extra_address() {
     );
     assert_eq!(
         login_ids(
-            core.logins_for(&browser("https://accounts.northwind-id.test"))
+            core.logins_for(&browser("https://accounts.northwind-id.test"), "")
                 .expect("for extra address")
         ),
         vec![first_id()]
     );
     assert_eq!(
         login_ids(
-            core.logins_for(&browser("https://sso.northwind-id.test"))
+            core.logins_for(&browser("https://sso.northwind-id.test"), "")
                 .expect("for the same site")
         ),
         vec![first_id()]
@@ -1334,7 +1337,7 @@ fn a_web_target_lists_a_login_saved_with_a_matching_extra_address() {
         "https://plain.example.net",
     ] {
         assert!(
-            core.logins_for(&browser(origin))
+            core.logins_for(&browser(origin), "")
                 .expect("for site")
                 .is_empty(),
             "{origin}"
@@ -1342,7 +1345,7 @@ fn a_web_target_lists_a_login_saved_with_a_matching_extra_address() {
     }
     assert_eq!(
         login_ids(
-            core.logins_for(&browser("https://login.example.test"))
+            core.logins_for(&browser("https://login.example.test"), "")
                 .expect("for main address")
         ),
         vec![first_id()]
@@ -1356,13 +1359,13 @@ fn a_never_login_is_not_listed_or_released_for_an_extra_address() {
     with_extra_addresses(&mut core, &["https://accounts.northwind-id.test"]);
     let page = browser("https://accounts.northwind-id.test");
     assert_eq!(
-        login_ids(core.logins_for(&page).expect("listed")),
+        login_ids(core.logins_for(&page, "").expect("listed")),
         vec![first_id()]
     );
     edit_payload(&mut core, |payload| {
         payload.entries[0].match_rule = MatchRule::Never;
     });
-    assert!(core.logins_for(&page).expect("listed").is_empty());
+    assert!(core.logins_for(&page, "").expect("listed").is_empty());
     assert!(matches!(
         core.begin_release(Instant::now(), &first_id(), &page),
         Err(MobileError::ReleaseRefused)
@@ -1376,13 +1379,13 @@ fn an_exact_rule_login_is_not_listed_or_released_for_an_extra_address() {
     with_extra_addresses(&mut core, &["https://accounts.northwind-id.test"]);
     let page = browser("https://accounts.northwind-id.test");
     assert_eq!(
-        login_ids(core.logins_for(&page).expect("listed")),
+        login_ids(core.logins_for(&page, "").expect("listed")),
         vec![first_id()]
     );
     edit_payload(&mut core, |payload| {
         payload.entries[0].match_rule = MatchRule::Exact;
     });
-    assert!(core.logins_for(&page).expect("listed").is_empty());
+    assert!(core.logins_for(&page, "").expect("listed").is_empty());
     assert!(matches!(
         core.begin_release(Instant::now(), &first_id(), &page),
         Err(MobileError::ReleaseRefused)
@@ -1465,7 +1468,7 @@ fn the_session_lists_logins_for_a_web_target() {
     assert_eq!(
         login_ids(
             session
-                .logins_for(browser("https://login.example.test"))
+                .logins_for(browser("https://login.example.test"), String::new())
                 .expect("matches")
         ),
         vec![first_id()]
@@ -1483,7 +1486,7 @@ fn a_never_fill_login_is_not_listed_for_an_app_target() {
     let directory = TestDir::new();
     let mut core = unlocked_core(&directory);
     set_never_fill(&mut core);
-    let listed = login_ids(core.logins_for(&app()).expect("for app"));
+    let listed = login_ids(core.logins_for(&app(), "").expect("for app"));
     assert!(
         !listed.contains(&first_id()),
         "the login set to Never fill was offered to an app: {listed:?}"
@@ -1526,7 +1529,7 @@ fn a_login_is_not_released_to_an_ip_page_through_an_extra_address() {
     let mut core = unlocked_core(&directory);
     with_extra_addresses(&mut core, &["https://192.0.2.10/login"]);
     let page = browser("https://192.0.2.10");
-    let listed = login_ids(core.logins_for(&page).expect("for ip page"));
+    let listed = login_ids(core.logins_for(&page, "").expect("for ip page"));
     assert!(
         listed.is_empty(),
         "a login was offered on an IP page through an extra address: {listed:?}"
@@ -1544,7 +1547,7 @@ fn a_login_is_listed_for_a_loopback_page_only_through_its_main_address() {
     let mut core = unlocked_core(&directory);
     with_extra_addresses(&mut core, &["http://localhost"]);
     assert!(core
-        .logins_for(&browser("http://localhost"))
+        .logins_for(&browser("http://localhost"), "")
         .expect("for loopback page")
         .is_empty());
     edit_payload(&mut core, |payload| {
@@ -1552,7 +1555,7 @@ fn a_login_is_listed_for_a_loopback_page_only_through_its_main_address() {
     });
     assert_eq!(
         login_ids(
-            core.logins_for(&browser("http://localhost"))
+            core.logins_for(&browser("http://localhost"), "")
                 .expect("for loopback page")
         ),
         vec![first_id()]
@@ -1581,7 +1584,7 @@ fn site_matches_are_listed_after_exact_and_alias_matches() {
     });
     assert_eq!(
         login_ids(
-            core.logins_for(&browser("https://www.login.northwind.test"))
+            core.logins_for(&browser("https://www.login.northwind.test"), "")
                 .expect("matches")
         ),
         vec![
@@ -1601,7 +1604,7 @@ fn an_exact_rule_login_is_not_listed_for_a_sibling_host() {
         payload.entries[0].match_rule = MatchRule::Exact;
     });
     assert!(core
-        .logins_for(&browser("https://evil.northwind.test"))
+        .logins_for(&browser("https://evil.northwind.test"), "")
         .expect("for sibling")
         .is_empty());
     let now = Instant::now();
@@ -1620,7 +1623,7 @@ fn a_site_rule_login_is_listed_and_released_for_a_sibling_host() {
     });
     let sibling = browser("https://login.northwind.test");
     assert_eq!(
-        login_ids(core.logins_for(&sibling).expect("for sibling")),
+        login_ids(core.logins_for(&sibling, "").expect("for sibling")),
         vec![first_id()]
     );
     let now = Instant::now();
@@ -1628,4 +1631,131 @@ fn a_site_rule_login_is_listed_and_released_for_a_sibling_host() {
         .begin_release(now, &first_id(), &sibling)
         .expect("ticket");
     assert!(core.redeem(now, &ticket, &sibling).is_ok());
+}
+
+fn app_login(id: &str, title: &str, url: &str, last_used_at: Option<u64>) -> VaultEntry {
+    let mut entry = web_login(id, title, url);
+    entry.last_used_at = last_used_at;
+    entry
+}
+
+#[test]
+fn an_app_lists_its_likely_logins_first_and_keeps_every_other_login() {
+    let directory = TestDir::new();
+    let mut core = unlocked_core(&directory);
+    edit_payload(&mut core, |payload| {
+        let mut never = app_login("id-never", "Northwind", "https://northwind.test", None);
+        never.match_rule = MatchRule::Never;
+        payload.entries = vec![
+            app_login("id-other", "Alpha", "https://alpha.test", Some(90)),
+            app_login("id-name", "Northwind work", "https://sso.test", Some(80)),
+            app_login("id-old", "Mail", "https://mail.northwind.test", Some(10)),
+            app_login("id-new", "Shop", "https://shop.northwind.test", Some(20)),
+            never,
+        ];
+    });
+    let northwind = target("test.northwind.mobile", &[digest('a')]);
+    let listed = core.logins_for(&northwind, "Northwind").expect("for app");
+    let rows: Vec<(&str, bool)> = listed
+        .iter()
+        .map(|login| (login.id.as_str(), login.likely))
+        .collect();
+    assert_eq!(
+        rows,
+        vec![
+            ("id-new", true),
+            ("id-old", true),
+            ("id-name", true),
+            ("id-other", false),
+        ]
+    );
+}
+
+#[test]
+fn an_app_name_that_looks_right_never_changes_what_a_website_may_use() {
+    let directory = TestDir::new();
+    let mut core = unlocked_core(&directory);
+    edit_payload(&mut core, |payload| {
+        payload.entries = vec![web_login("id-a", "Northwind", "https://northwind.test")];
+    });
+    let page = browser("https://northwind.evil.test");
+    assert!(core
+        .logins_for(&page, "Northwind")
+        .expect("for site")
+        .is_empty());
+}
+
+#[test]
+fn the_login_used_last_comes_first_among_equal_website_matches() {
+    let directory = TestDir::new();
+    let mut core = unlocked_core(&directory);
+    edit_payload(&mut core, |payload| {
+        payload.entries = vec![
+            app_login("id-old", "A", "https://northwind.test", Some(10)),
+            app_login("id-new", "B", "https://northwind.test", Some(20)),
+            app_login("id-alias", "C", "https://www.northwind.test", Some(30)),
+        ];
+    });
+    let page = browser("https://northwind.test");
+    assert_eq!(
+        login_ids(core.logins_for(&page, "").expect("for site")),
+        ["id-new", "id-old", "id-alias"]
+    );
+}
+
+#[test]
+fn a_login_kept_to_another_address_of_the_site_is_named_but_never_released() {
+    let directory = TestDir::new();
+    let mut core = unlocked_core(&directory);
+    edit_payload(&mut core, |payload| {
+        let mut extra = web_login("id-extra", "Extra", "https://other.test");
+        extra.urls = vec!["https://login.northwind.test".to_string()];
+        let mut never = web_login("id-never", "Never", "https://northwind.test");
+        never.match_rule = MatchRule::Never;
+        let mut empty = web_login("id-empty", "Empty", "https://northwind.test");
+        empty.password.clear();
+        payload.entries = vec![
+            web_login("id-near", "Near", "https://northwind.test"),
+            extra,
+            never,
+            empty,
+            web_login("id-far", "Far", "https://northwind.example"),
+        ];
+    });
+    let page = browser("https://login.northwind.test");
+    assert!(core.logins_for(&page, "").expect("for site").is_empty());
+    let named = login_ids(core.logins_kept_to_one_address(&page).expect("named"));
+    assert_eq!(named, ["id-extra", "id-near"]);
+    for id in named {
+        assert!(matches!(
+            core.begin_release(Instant::now(), &id, &page),
+            Err(MobileError::ReleaseRefused)
+        ));
+    }
+    let own_page = browser("https://northwind.test");
+    assert_eq!(
+        login_ids(core.logins_kept_to_one_address(&own_page).expect("named")),
+        ["id-extra"]
+    );
+    assert!(core
+        .logins_kept_to_one_address(&app())
+        .expect("for app")
+        .is_empty());
+}
+
+#[test]
+fn a_login_with_only_an_email_shows_and_fills_the_email() {
+    let directory = TestDir::new();
+    let mut core = unlocked_core(&directory);
+    edit_payload(&mut core, |payload| {
+        payload.entries[0].username = String::new();
+        payload.entries[0].email = "river.otter@example.test".to_string();
+    });
+    let now = Instant::now();
+    let site = browser("https://login.example.test");
+    let listed = core.logins_for(&site, "").expect("for site");
+    assert_eq!(listed[0].username, "river.otter@example.test");
+    let ticket = core.begin_release(now, &first_id(), &site).expect("ticket");
+    let released = core.redeem(now, &ticket, &site).expect("released");
+    assert_eq!(released.username, b"river.otter@example.test");
 }

@@ -50,8 +50,8 @@ class ReleaseFlowTest {
     fun theLoginListIsAskedForTheExactTarget() {
         holder.unlock("/v", "correct horse".toByteArray())
         val web = FillTarget("com.android.chrome", listOf("ab12"), "https://login.example.test")
-        holder.withSession { it.loginsFor(web) }
-        holder.withSession { it.loginsFor(target) }
+        holder.withSession { it.loginsFor(web, "Example") }
+        holder.withSession { it.loginsFor(target, "Example") }
         assertEquals(listOf(web, target), engine.sessions.single().loginsForTargets)
     }
 

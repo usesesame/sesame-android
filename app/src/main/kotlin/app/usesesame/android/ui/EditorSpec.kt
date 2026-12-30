@@ -34,9 +34,17 @@ sealed interface EditorPart {
 
     data object Totp : EditorPart
 
+    data object BrowserFillingChoice : EditorPart
+
     data object NoteContent : EditorPart
 
     data object CustomFields : EditorPart
+}
+
+enum class BrowserFilling(val key: String) {
+    Exact("exact"),
+    Site("site"),
+    Never("never"),
 }
 
 const val TITLE_KEY = "title"
@@ -47,6 +55,7 @@ const val RECOVERY_SWITCH_KEY = "recoveryNotApplicable"
 const val BACKUP_CODES_SLOT = "backupCodes"
 const val PASSWORD_SLOT = "password"
 const val URLS_KEY = "urls"
+const val MATCH_RULE_KEY = "matchRule"
 const val MAX_TITLE_LENGTH = 160
 const val MAX_TAGS_LENGTH = 500
 const val MAX_NOTE_LENGTH = 4_000
@@ -66,7 +75,7 @@ object EditorSpecs {
                 EditorPart.Text("email", Copy.FIELD_EMAIL, 2_048, Copy.FIELD_EMAIL_HINT, TextEntry.Email),
                 EditorPart.Secret(PASSWORD_SLOT, Copy.FIELD_PASSWORD, 8_192, generates = true),
                 EditorPart.Totp,
-                EditorPart.Section(Copy.WEBSITES, null),
+                EditorPart.Section(Copy.WHERE_IT_FILLS, null),
                 EditorPart.Text("url", Copy.FIELD_WEBSITE, 2_048, null, TextEntry.Url),
                 EditorPart.Text(
                     URLS_KEY,
@@ -76,6 +85,7 @@ object EditorSpecs {
                     TextEntry.Url,
                     multiline = true,
                 ),
+                EditorPart.BrowserFillingChoice,
                 EditorPart.Section(Copy.SECTION_RECOVERY, null),
                 EditorPart.Switch(RECOVERY_SWITCH_KEY, Copy.FIELD_NO_RECOVERY, null),
                 EditorPart.Secret(

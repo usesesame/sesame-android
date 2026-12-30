@@ -148,7 +148,7 @@ pub(crate) fn origin_match_kind(
     base.contains('.').then_some(OriginMatchKind::WwwAlias)
 }
 
-fn registrable_domain(hostname: &str) -> Option<&str> {
+pub(crate) fn registrable_domain(hostname: &str) -> Option<&str> {
     if !hostname.contains('.') || hostname.contains(':') {
         return None;
     }
@@ -178,14 +178,31 @@ pub(crate) fn login_match(
     {
         return Some(kind);
     }
-    if entry.match_rule != MatchRule::Site {
-        return None;
-    }
+    (entry.match_rule == MatchRule::Site && saved_on_site(entry, requested))
+        .then_some(OriginMatchKind::Site)
+}
+
+pub(crate) fn whole_site_would_match(entry: &VaultEntry, requested: &NormalizedOrigin) -> bool {
+    entry.match_rule == MatchRule::Exact
+        && credential_fields_valid(entry)
+        && login_match(entry, requested).is_none()
+        && saved_on_site(entry, requested)
+}
+
+fn saved_origins(entry: &VaultEntry) -> impl Iterator<Item = NormalizedOrigin> + '_ {
     std::iter::once(&entry.url)
         .chain(entry.urls.iter())
         .filter_map(|url| NormalizedOrigin::from_saved_url(url))
-        .any(|saved| same_site(&saved, requested))
-        .then_some(OriginMatchKind::Site)
+}
+
+fn saved_on_site(entry: &VaultEntry, requested: &NormalizedOrigin) -> bool {
+    saved_origins(entry).any(|saved| same_site(&saved, requested))
+}
+
+pub(crate) fn saved_sites(entry: &VaultEntry) -> Vec<String> {
+    saved_origins(entry)
+        .filter_map(|saved| registrable_domain(&saved.hostname).map(str::to_string))
+        .collect()
 }
 
 fn credential_fields_valid(entry: &VaultEntry) -> bool {

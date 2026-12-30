@@ -326,7 +326,9 @@ class FakeSession(
 
     val loginsForTargets = mutableListOf<FillTarget>()
 
-    override fun loginsFor(target: FillTarget): List<LoginSummary> {
+    override fun loginsKeptToOneAddress(target: FillTarget): List<LoginSummary> = emptyList()
+
+    override fun loginsFor(target: FillTarget, appLabel: String): List<LoginSummary> {
         check(!locked && !closed)
         loginsForTargets.add(target)
         return if (target.webOrigin == null) logins else logins.filter { "https://${it.site}" == target.webOrigin }

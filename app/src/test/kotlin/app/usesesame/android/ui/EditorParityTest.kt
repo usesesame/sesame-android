@@ -17,6 +17,7 @@ class EditorParityTest {
             EditorPart.Totp -> TOTP_KEY
             EditorPart.NoteContent -> CONTENT_KEY
             EditorPart.CustomFields -> "customFields"
+            EditorPart.BrowserFillingChoice -> MATCH_RULE_KEY
             is EditorPart.Section -> null
         }
     }
@@ -40,6 +41,7 @@ class EditorParityTest {
                 TOTP_KEY,
                 "url",
                 URLS_KEY,
+                MATCH_RULE_KEY,
                 RECOVERY_SWITCH_KEY,
                 BACKUP_CODES_SLOT,
                 "recoveryEmail",

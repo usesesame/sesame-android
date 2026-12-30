@@ -2,6 +2,7 @@ package app.usesesame.android.ui
 
 import androidx.annotation.DrawableRes
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -123,6 +124,7 @@ fun ItemRow(
     showFavourite: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    onHold: (() -> Unit)? = null,
 ) {
     Row(
         verticalAlignment = Alignment.CenterVertically,
@@ -130,7 +132,7 @@ fun ItemRow(
         modifier = modifier
             .fillMaxWidth()
             .heightIn(min = 56.dp)
-            .clickable(onClick = onClick)
+            .combinedClickable(onLongClickLabel = Copy.COPY, onLongClick = onHold, onClick = onClick)
             .padding(vertical = Spacing.s2),
     ) {
         ItemAvatar(item.title, item.kind)

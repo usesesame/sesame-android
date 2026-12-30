@@ -3,6 +3,7 @@ use sesame_core::UnlockedVault;
 use zeroize::Zeroizing;
 
 use crate::error::MobileError;
+use crate::logins::{match_rule_key, MATCH_RULE};
 use crate::search::{kind_of, ItemKind};
 
 const SECRET_FIELD_KIND: &str = "secret";
@@ -124,6 +125,9 @@ fn collect(item: &TaggedItem) -> Collected {
             found.field("email", &entry.email);
             found.field("url", &entry.url);
             found.field("urls", &entry.urls.join("\n"));
+            if !entry.match_rule.is_exact() {
+                found.field(MATCH_RULE, match_rule_key(entry.match_rule));
+            }
             found.field(
                 "recoveryEmail",
                 entry.recovery_email.as_deref().unwrap_or(""),

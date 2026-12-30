@@ -129,7 +129,7 @@ fn an_unreadable_safety_copy_folder_reports_an_unknown_count() {
 }
 
 #[test]
-fn a_change_ends_the_reveal_grant() {
+fn a_change_ends_the_presence_grant() {
     let directory = TestDir::new();
     let mut ready = ready(&directory);
     let now = Instant::now();
@@ -141,7 +141,7 @@ fn a_change_ends_the_reveal_grant() {
     change(&mut ready, None, Some(&kit), NEW_PASSWORD).expect("changed");
     assert!(ready
         .core
-        .reveal_field(now, "missing", crate::search::ItemKind::Login, "password")
+        .require_presence(now)
         .is_err_and(|error| matches!(error, MobileError::PresenceRequired)));
 }
 

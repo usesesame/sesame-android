@@ -11,6 +11,7 @@ data class LoginSummary(
     val title: String,
     val username: String,
     val site: String,
+    val likely: Boolean = false,
 )
 
 enum class ItemKind {
@@ -235,7 +236,8 @@ interface VaultSessionHandle : AutoCloseable, ImportOps, BackupOps, AttachmentOp
     fun resumeRecoverySetup(): ByteArray
     fun completeRecoverySetup(kit: ByteArray)
     fun logins(): List<LoginSummary>
-    fun loginsFor(target: FillTarget): List<LoginSummary>
+    fun loginsFor(target: FillTarget, appLabel: String): List<LoginSummary>
+    fun loginsKeptToOneAddress(target: FillTarget): List<LoginSummary>
     fun items(kind: ItemKind?): List<ItemSummary>
     fun home(): VaultHome
     fun search(query: String, kind: ItemKind?, limit: Int): List<ItemSummary>

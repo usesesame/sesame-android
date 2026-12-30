@@ -66,7 +66,11 @@ internal class NotifyingVaultSession(
 
     override fun logins(): List<LoginSummary> = delegate.logins()
 
-    override fun loginsFor(target: FillTarget): List<LoginSummary> = delegate.loginsFor(target)
+    override fun loginsFor(target: FillTarget, appLabel: String): List<LoginSummary> =
+        delegate.loginsFor(target, appLabel)
+
+    override fun loginsKeptToOneAddress(target: FillTarget): List<LoginSummary> =
+        delegate.loginsKeptToOneAddress(target)
 
     override fun items(kind: ItemKind?): List<ItemSummary> = delegate.items(kind)
 

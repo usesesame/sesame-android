@@ -3,6 +3,7 @@
     deny(clippy::unwrap_used, clippy::expect_used, clippy::panic)
 )]
 
+mod app_match;
 mod attachments;
 mod backups;
 mod codes;
