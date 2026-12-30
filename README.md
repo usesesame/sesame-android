@@ -38,7 +38,8 @@ repositories.
 
 ## What is missing
 
-- It has no passkeys, no PIN unlock and no check for breached passwords.
+- It shows passkeys you made on the desktop, but it can't create or use them yet.
+- It has no PIN unlock and no check for breached passwords.
 - PC link, which copies a vault over your home network, is in the app but no
   desktop release supports it yet.
 - The tests run on an emulator. Fingerprint unlock and filling have not been
