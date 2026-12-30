@@ -1,4 +1,5 @@
 use sesame_core::types::{CustomFieldEntry, Folder, LegacyField, TaggedItem};
+use sesame_core::util::domain_from_url;
 use sesame_core::UnlockedVault;
 use zeroize::Zeroizing;
 
@@ -24,6 +25,13 @@ pub struct SecretSlot {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
+pub struct LoginPasskey {
+    pub username: String,
+    pub other_site: Option<String>,
+    pub created_at: u64,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
 pub struct ItemDetail {
     pub id: String,
     pub kind: ItemKind,
@@ -38,6 +46,7 @@ pub struct ItemDetail {
     pub fields: Vec<ItemField>,
     pub secrets: Vec<SecretSlot>,
     pub has_totp: bool,
+    pub passkeys: Vec<LoginPasskey>,
 }
 
 struct Slot {
@@ -249,6 +258,26 @@ fn has_totp(item: &TaggedItem) -> bool {
     }
 }
 
+fn passkeys_of(item: &TaggedItem) -> Vec<LoginPasskey> {
+    let TaggedItem::Login(entry) = item else {
+        return Vec::new();
+    };
+    let site = domain_from_url(&entry.url);
+    entry
+        .passkeys
+        .iter()
+        .map(|passkey| LoginPasskey {
+            username: if passkey.username.is_empty() {
+                entry.username.clone()
+            } else {
+                passkey.username.clone()
+            },
+            other_site: (passkey.rp_id != site).then(|| passkey.rp_id.clone()),
+            created_at: passkey.created_at,
+        })
+        .collect()
+}
+
 fn folder_name(item: &TaggedItem, folders: &[Folder]) -> Option<String> {
     let named = item
         .metadata()
@@ -288,6 +317,7 @@ pub(crate) fn detail_of(item: &TaggedItem, folders: &[Folder]) -> ItemDetail {
             })
             .collect(),
         has_totp: has_totp(item),
+        passkeys: passkeys_of(item),
     }
 }
 
