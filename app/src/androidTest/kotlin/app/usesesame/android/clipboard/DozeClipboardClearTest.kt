@@ -3,7 +3,6 @@ package app.usesesame.android.clipboard
 import android.app.ActivityManager
 import android.content.ClipboardManager
 import android.content.Context
-import android.content.Intent
 import android.os.ParcelFileDescriptor
 import android.os.Process
 import android.os.SystemClock
@@ -85,8 +84,7 @@ class DozeClipboardClearTest {
     }
 
     private fun copyInProbeProcessAndKillIt() {
-        context.sendBroadcast(Intent(context, ClipboardProbeReceiver::class.java))
-        assertTrue("The probe process did not copy.", waitUntil(UI_WAIT_MS) { record.exists() })
+        assertTrue("The probe process did not copy.", copyInProbeProcess(context))
         val pid = probePid()
         assertNotNull("The probe process is not running.", pid)
         Process.killProcess(pid!!)
