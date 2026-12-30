@@ -33,10 +33,10 @@ use sesame_sync::request::KeyPackageV3;
 use sesame_sync::state::{payload_digest, SyncState};
 use sesame_sync::wire::{
     encode, headers_path, pairing_answer_path, parse, Accepted, ApproveBody, BeginPairingBody,
-    CreateVaultBody, DevicesView, Entries, Headers, MessageBody, PairingRecord, PairingStatus,
-    RemoveBody, ServedSnapshot, StateView, UploadBody, PATH_DEVICES, PATH_DEVICES_REMOVE,
-    PATH_DEVICE_LIST, PATH_PAIRINGS, PATH_PAIRING_CONFIRM, PATH_PAIRING_MINE, PATH_SNAPSHOT,
-    PATH_SNAPSHOTS, PATH_STATE,
+    CreateVaultBody, DevicesView, Entries, Headers, MessageBody, PackageBody, PairingRecord,
+    PairingStatus, RemoveBody, ServedSnapshot, StateView, UploadBody, PATH_DEVICES,
+    PATH_DEVICES_REMOVE, PATH_DEVICE_LIST, PATH_KEY_PACKAGE, PATH_PAIRINGS, PATH_PAIRING_CONFIRM,
+    PATH_PAIRING_MINE, PATH_SNAPSHOT, PATH_SNAPSHOTS, PATH_STATE,
 };
 
 const PASSWORD: &str = "fictional-otter-meadow-42";
@@ -50,6 +50,7 @@ const DESKTOP_SECOND_EDIT: &str = "Harbor Mail (edited twice on desktop)";
 const TOKEN_A: &str = "fictional-desktop-token";
 const TOKEN_B: &str = "fictional-android-token";
 const TOKEN_C: &str = "fictional-tablet-token";
+const TOKEN_D: &str = "fictional-laptop-token";
 
 fn split_origin(url: &str) -> (String, String) {
     let rest = url
@@ -1068,4 +1069,99 @@ fn the_android_sync_client_round_trips_with_the_desktop_against_the_real_service
         .current()
         .iter()
         .any(|member| member.device_id == tablet_identity.device_id));
+
+    phone_service
+        .sync_acknowledge_recovery_kit(Arc::clone(&phone_session))
+        .expect("the phone confirms its kit");
+    let laptop_identity = DeviceIdentity::generate().expect("the laptop identity");
+    let laptop_client = DesktopClient {
+        origin,
+        token: TOKEN_D.to_string(),
+        instance_key,
+    };
+    let laptop_code = pake::generate_code().expect("a laptop pairing code");
+    let laptop_offer = begin_newcomer(
+        &laptop_identity,
+        &laptop_client,
+        &laptop_code,
+        "Fictional Laptop",
+    );
+    let laptop_offered = desktop.wait_for_offered();
+    let (laptop_answered, laptop_newcomer) = desktop.answer(&laptop_offered, &laptop_code);
+    let laptop_confirmation = finish_newcomer(laptop_offer, &laptop_identity, &laptop_client);
+    desktop.approve_newcomer(
+        &laptop_offered,
+        &laptop_newcomer,
+        &URL_SAFE_NO_PAD.encode(&laptop_confirmation),
+        laptop_answered,
+        desktop.state.head_revision(),
+    );
+
+    let list = DeviceList::verify(&desktop.state.entries).expect("the desktop list");
+    let departure = remove_entry(&desktop.identity, &list, &desktop.identity.device_id)
+        .expect("the desktop leaves");
+    let departed_key = [0x5cu8; 32];
+    let departure_packages: Vec<KeyPackageV3> = [&phone_offered, &laptop_offered]
+        .into_iter()
+        .map(|member| {
+            let recipient = URL_SAFE_NO_PAD
+                .decode(&member.package_key)
+                .expect("the package key");
+            let sealed =
+                seal_for_recipient(&departed_key, &recipient, &vault_id, departure.epoch_after)
+                    .expect("the departed key package");
+            desktop.identity.sign_key_package(KeyPackageV3 {
+                vault_id: vault_id.clone(),
+                sender_device_id: desktop.identity.device_id.clone(),
+                recipient_device_id: member.device_id.clone(),
+                vault_epoch: departure.epoch_after,
+                entry_digest: departure.digest(),
+                ciphertext: URL_SAFE_NO_PAD.encode(sealed),
+                signature: String::new(),
+            })
+        })
+        .collect();
+    desktop
+        .client
+        .remove(&desktop.identity, &departure, &departure_packages);
+
+    let asks_for_a_new_key = phone_service
+        .sync_now(Arc::clone(&phone_session))
+        .expect("the phone learns that the desktop left");
+    assert_eq!(asks_for_a_new_key.outcome, SyncOutcome::NeedsNewKey);
+    let replaced = phone_service
+        .sync_take_new_key(Arc::clone(&phone_session), PASSWORD.as_bytes().to_vec())
+        .expect("the phone replaces the departed key");
+    assert_eq!(replaced.vault_epoch, 4);
+    phone_service
+        .sync_acknowledge_recovery_kit(Arc::clone(&phone_session))
+        .expect("the phone confirms its newest kit");
+    let published = phone_service
+        .sync_now(Arc::clone(&phone_session))
+        .expect("the phone publishes under its own key");
+    assert_eq!(published.outcome, SyncOutcome::Pushed);
+    assert_eq!(published.device_count, 2);
+    assert_eq!(published.vault_epoch, 4);
+
+    let served: PackageBody =
+        serde_json::from_slice(&laptop_client.get(PATH_KEY_PACKAGE)).expect("the laptop package");
+    let sealed = URL_SAFE_NO_PAD
+        .decode(&served.package.ciphertext)
+        .expect("the laptop ciphertext");
+    let laptop_key: [u8; 32] = laptop_identity
+        .open_key_package(&sealed, &vault_id, 4)
+        .expect("the laptop opens the replacement")
+        .as_slice()
+        .try_into()
+        .expect("a vault key");
+    let newest = laptop_client.snapshot();
+    let blob = CipherBlob {
+        nonce: newest.header.nonce.clone(),
+        ciphertext: newest.ciphertext.clone(),
+    };
+    let opens_with = |key: &[u8; 32]| {
+        VaultLoader::open_snapshot(newest.header.version, key, &blob, &newest.header.aad()).is_ok()
+    };
+    assert!(opens_with(&laptop_key));
+    assert!(!opens_with(&departed_key));
 }

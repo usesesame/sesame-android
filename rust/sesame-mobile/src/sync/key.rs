@@ -4,14 +4,15 @@ use std::sync::Arc;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use base64::Engine;
 use sesame_core::crypto::bytes_match;
-use sesame_core::{generate_recovery_kit, unix_timestamp};
-use sesame_sync::devicelist::DeviceList;
-use sesame_sync::engine::verify_package_for_removal;
+use sesame_core::{fill_secret, generate_recovery_kit, unix_timestamp};
+use sesame_sync::devicelist::{DeviceList, DeviceListEntry};
+use sesame_sync::engine::{rotate_entry, verify_package_for_removal};
 use sesame_sync::identity::DeviceIdentity;
 use sesame_sync::rekey_journal::{Journal, Outcome, Purpose};
 use sesame_sync::request::KeyPackageV3;
 use sesame_sync::wire::{
-    ActivateBody, PackageBody, MAX_RESPONSE_BYTES, PATH_ACTIVATE, PATH_KEY_PACKAGE,
+    ActivateBody, PackageBody, RemoveBody, MAX_RESPONSE_BYTES, PATH_ACTIVATE, PATH_DEVICES_ROTATE,
+    PATH_KEY_PACKAGE,
 };
 use zeroize::{Zeroize, Zeroizing};
 
@@ -19,16 +20,50 @@ use crate::error::MobileError;
 use crate::password::password_text;
 use crate::presence::verify_master_password;
 use crate::session::VaultSession;
+use crate::sync::conflict::session_epoch;
 use crate::sync::files::{self, journal_path, remove_journal};
 use crate::sync::join::{install_adopted_vault, recovery_for};
+use crate::sync::leave::survivor_packages;
 use crate::sync::link::connect;
 use crate::sync::protector::{require_key, KeyUse, ProtectionAdapter};
 use crate::sync::sealing::session_key;
 use crate::sync::transfer::{
-    digest_after_commit, load_state, refresh_history, run_failure, save_state, session_failure,
-    Refreshed,
+    digest_after_commit, download_before_a_key_change, load_state, refresh_history, run_failure,
+    save_state, session_failure, Refreshed,
 };
 use crate::sync::{Inner, SyncFailure, SyncTakeKeyResult};
+
+fn served_package(
+    inner: &Inner,
+    client: &crate::sync::http::Call,
+) -> Result<KeyPackageV3, SyncFailure> {
+    let raw = client
+        .get(PATH_KEY_PACKAGE, MAX_RESPONSE_BYTES as i64)
+        .map_err(|problem| inner.refused_to_failure(problem))?;
+    serde_json::from_slice::<PackageBody>(&raw)
+        .map(|body| body.package)
+        .map_err(|_| SyncFailure::ServerRefused)
+}
+
+fn activate(
+    inner: &Inner,
+    client: &crate::sync::http::Call,
+    identity: &DeviceIdentity,
+    package_digest: &str,
+) -> Result<(), SyncFailure> {
+    let body =
+        serde_json::to_vec(&ActivateBody { package_digest }).map_err(|_| SyncFailure::Internal)?;
+    client
+        .signed(
+            identity,
+            "POST",
+            PATH_ACTIVATE,
+            Some(body),
+            MAX_RESPONSE_BYTES as i64,
+        )
+        .map(|_| ())
+        .map_err(|problem| inner.refused_to_failure(problem))
+}
 
 fn package_for(
     inner: &Inner,
@@ -38,11 +73,7 @@ fn package_for(
     refreshed: &Refreshed,
 ) -> Result<KeyPackageV3, SyncFailure> {
     let epoch = refreshed.update.list.epoch();
-    let raw = client
-        .get(PATH_KEY_PACKAGE, MAX_RESPONSE_BYTES as i64)
-        .map_err(|problem| inner.refused_to_failure(problem))?;
-    let body: PackageBody = serde_json::from_slice(&raw).map_err(|_| SyncFailure::ServerRefused)?;
-    let package = body.package;
+    let package = served_package(inner, client)?;
     let sender = refreshed
         .update
         .list
@@ -79,11 +110,9 @@ fn pending_adoption(
         remove_journal(&inner.dir)?;
         return Ok(None);
     };
-    let usable = journal.purpose == Purpose::Adoption
+    let usable = brings_a_new_kit(&journal)
         && journal.vault_id == vault_id
-        && journal.recovery_kit().is_some()
         && journal.recovery.is_some()
-        && journal.package_digest.is_some()
         && journal.outcome(list) == Outcome::Adopt;
     if usable {
         return Ok(Some(journal));
@@ -94,10 +123,19 @@ fn pending_adoption(
     Ok(None)
 }
 
+fn brings_a_new_kit(journal: &Journal) -> bool {
+    journal.purpose != Purpose::Join && journal.recovery_kit().is_some()
+}
+
+fn kit_mark(journal: &Journal) -> &str {
+    journal
+        .package_digest
+        .as_deref()
+        .unwrap_or(&journal.entry_digest)
+}
+
 fn kit_waits_in_the_vault(session: &VaultSession, journal: &Journal) -> bool {
-    journal.purpose == Purpose::Adoption
-        && journal.recovery_kit().is_some()
-        && vault_holds_key(session, journal.key()).unwrap_or(true)
+    brings_a_new_kit(journal) && vault_holds_key(session, journal.key()).unwrap_or(true)
 }
 
 pub(crate) fn vault_holds_key(session: &VaultSession, key: &[u8; 32]) -> Result<bool, SyncFailure> {
@@ -123,7 +161,7 @@ fn journal_holding_a_kit(inner: &Inner, key: &[u8; 32]) -> Result<Option<Journal
     let adapter = ProtectionAdapter::new(Arc::clone(&inner.protector));
     Ok(Journal::load_sealed_with(&path, &adapter, key)
         .ok()
-        .filter(|journal| journal.purpose == Purpose::Adoption && journal.recovery_kit().is_some()))
+        .filter(brings_a_new_kit))
 }
 
 fn journal_kit_in_the_vault(
@@ -244,17 +282,18 @@ pub(crate) fn refuse_while_kit_unseen(inner: &Inner) -> Result<(), SyncFailure> 
 struct JournalFacts {
     #[serde(default)]
     purpose: Option<String>,
+    entry_digest: String,
     #[serde(default)]
     package_digest: Option<String>,
 }
 
 impl JournalFacts {
     fn kit_is_in_the_vault_file(&self, inner: &Inner) -> bool {
-        self.purpose.as_deref() == Some("adoption")
-            && self
-                .package_digest
-                .as_deref()
-                .is_some_and(|digest| files::kit_written(&inner.dir, digest))
+        self.purpose.as_deref() != Some("join")
+            && files::kit_written(
+                &inner.dir,
+                self.package_digest.as_deref().unwrap_or(&self.entry_digest),
+            )
     }
 }
 
@@ -416,6 +455,54 @@ fn install_journal_key(
         .map_err(session_failure)
 }
 
+fn replace_departed_key(
+    inner: &Inner,
+    client: &crate::sync::http::Call,
+    session: &VaultSession,
+    identity: &DeviceIdentity,
+    state: &sesame_sync::state::SyncState,
+    refreshed: &Refreshed,
+    expected_epoch: u64,
+) -> Result<(Journal, DeviceListEntry), SyncFailure> {
+    let list = &refreshed.update.list;
+    if refreshed.server.activated_epoch < list.epoch() {
+        let departed = served_package(inner, client)?;
+        activate(inner, client, identity, &departed.digest())?;
+    }
+    let mut key = Zeroizing::new([0u8; 32]);
+    fill_secret(&mut *key).map_err(|_| SyncFailure::Internal)?;
+    let kit = Zeroizing::new(generate_recovery_kit().map_err(|_| SyncFailure::Internal)?);
+    let recovery = recovery_for(&key, &kit).map_err(|_| SyncFailure::Internal)?;
+    let entry = rotate_entry(identity, list).map_err(|_| SyncFailure::ServerRefused)?;
+    let packages = survivor_packages(
+        identity,
+        list,
+        &state.vault_id,
+        &key,
+        entry.epoch_after,
+        &entry.digest(),
+    )?;
+    let mut journal = Journal::new(&entry, list.head_digest(), &key, recovery, unix_timestamp())
+        .with_unseen_kit(Some(kit.as_str()));
+    journal.prospective_payload_digest = kept_digest(inner, session, state, expected_epoch)?;
+    save_journal(inner, &journal, &*session_key(session)?)?;
+    let body = serde_json::to_vec(&RemoveBody {
+        entry: &entry,
+        packages: &packages,
+    })
+    .map_err(|_| SyncFailure::Internal)?;
+    client
+        .signed(
+            identity,
+            "POST",
+            PATH_DEVICES_ROTATE,
+            Some(body),
+            MAX_RESPONSE_BYTES as i64,
+        )
+        .map_err(|problem| inner.refused_to_failure(problem))?;
+    Ok((journal, entry))
+}
+
 pub(crate) fn take_new_key(
     inner: &Inner,
     session: &VaultSession,
@@ -437,13 +524,32 @@ pub(crate) fn take_new_key(
     }
     let list = &refreshed.update.list;
     let epoch = list.epoch();
-    let expected_epoch = verified_epoch(session, &state.vault_id, secret)?;
+    let mut expected_epoch = verified_epoch(session, &state.vault_id, secret)?;
+    let mut entries = refreshed.update.entries.clone();
     let journal = match pending_adoption(inner, session, &session_key, list, &state.vault_id)? {
         Some(journal) => journal,
-        None => {
-            if journal_kit_in_the_vault(inner, session)?.is_some() {
-                return Err(SyncFailure::KeyChangeUnfinished);
+        None if journal_kit_in_the_vault(inner, session)?.is_some() => {
+            return Err(SyncFailure::KeyChangeUnfinished);
+        }
+        None if list.key_maker_left() => {
+            if state.is_at_epoch_of(list) {
+                download_before_a_key_change(inner, &client, session, &mut state, &refreshed)
+                    .map_err(run_failure)?;
+                expected_epoch = session_epoch(session)?;
             }
+            let (journal, entry) = replace_departed_key(
+                inner,
+                &client,
+                session,
+                &identity,
+                &state,
+                &refreshed,
+                expected_epoch,
+            )?;
+            entries.push(entry);
+            journal
+        }
+        None => {
             if state.activated_epoch >= epoch {
                 return Err(SyncFailure::ServerRefused);
             }
@@ -452,32 +558,16 @@ pub(crate) fn take_new_key(
             prepare_adoption(inner, session, &state, list, &package, &key, expected_epoch)?
         }
     };
-    if refreshed.server.activated_epoch < journal.epoch_after {
-        let package_digest = journal
-            .package_digest
-            .as_deref()
-            .ok_or(SyncFailure::Internal)?;
-        let activation = serde_json::to_vec(&ActivateBody { package_digest })
-            .map_err(|_| SyncFailure::Internal)?;
-        client
-            .signed(
-                &identity,
-                "POST",
-                PATH_ACTIVATE,
-                Some(activation),
-                MAX_RESPONSE_BYTES as i64,
-            )
-            .map_err(|problem| inner.refused_to_failure(problem))?;
+    if let Some(package_digest) = journal.package_digest.as_deref() {
+        if refreshed.server.activated_epoch < journal.epoch_after {
+            activate(inner, &client, &identity, package_digest)?;
+        }
     }
-    let package_digest = journal
-        .package_digest
-        .as_deref()
-        .ok_or(SyncFailure::Internal)?;
     let _marks = inner
         .kit_marks
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner());
-    files::mark_kit_written(inner, package_digest)?;
+    files::mark_kit_written(inner, kit_mark(&journal))?;
     let rewriting = Cell::new(false);
     if let Err(failure) =
         install_journal_key(inner, session, &journal, secret, expected_epoch, &rewriting)
@@ -491,7 +581,7 @@ pub(crate) fn take_new_key(
     }
     let _ = crate::sync::join_kit::forget(&inner.dir);
     crate::sync::key_check::record(inner, &journal.vault_id, journal.epoch_after, journal.key())?;
-    state.entries = refreshed.update.entries.clone();
+    state.entries = entries;
     state.activated_epoch = journal.epoch_after;
     if let [_, Some(digest)] = journal.adoption_digests() {
         state.payload_digest = digest.to_string();

@@ -498,7 +498,7 @@ pub(crate) fn require_active(
             ))
         }
     }
-    if state.activated_epoch != refreshed.update.list.epoch() {
+    if !state.holds_key_for(&refreshed.update.list) {
         return Err(not_activated());
     }
     require_no_key_change(inner, vault_key, state.activated_epoch)
@@ -854,7 +854,7 @@ pub(crate) fn upload(
     refreshed: &Refreshed,
     base: UploadBase<'_>,
 ) -> Result<u64, RunError> {
-    if state.activated_epoch != refreshed.update.list.epoch() {
+    if !state.holds_key_for(&refreshed.update.list) {
         return Err(not_activated());
     }
     let joined = JoinedVault::load(inner, state);
@@ -936,6 +936,39 @@ struct Pull<'a> {
     replaces_changes: bool,
 }
 
+pub(crate) fn download_before_a_key_change(
+    inner: &Inner,
+    client: &Call,
+    session: &VaultSession,
+    state: &mut sesame_sync::state::SyncState,
+    refreshed: &Refreshed,
+) -> Result<(), RunError> {
+    let newer_under_held_key = refreshed.update.head.as_ref().is_some_and(|newest| {
+        newest.vault_epoch == state.activated_epoch && newest.revision > state.head_revision()
+    });
+    if !newer_under_held_key {
+        return Ok(());
+    }
+    let local = local_changes(inner, session, state)?;
+    if local.changed {
+        return Ok(());
+    }
+    let remote = fetch_remote(client, refreshed)?;
+    let (_bytes, payload) = decrypt_remote(session, &remote)?;
+    pull_remote(
+        inner,
+        session,
+        state,
+        refreshed,
+        Pull {
+            remote: &remote,
+            payload,
+            replaces_changes: true,
+        },
+        local.epoch,
+    )
+}
+
 fn pull_remote(
     inner: &Inner,
     session: &VaultSession,
@@ -971,7 +1004,7 @@ pub(crate) fn post_checkpoint(
     let Ok(list) = state.list() else {
         return false;
     };
-    if state.activated_epoch != list.epoch() {
+    if !state.holds_key_for(&list) {
         return false;
     }
     let head = state.head.as_ref();
@@ -1405,7 +1438,7 @@ pub(crate) fn leave_evidence(inner: &Inner, client: &Call, identity: &DeviceIden
     let Ok(list) = saved.list() else {
         return;
     };
-    if saved.activated_epoch != list.epoch() || server.vault_epoch != list.epoch() {
+    if !saved.holds_key_for(&list) || server.vault_epoch != list.epoch() {
         return;
     }
     let now = unix_timestamp();

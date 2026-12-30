@@ -20,7 +20,7 @@ fn failure(inner: &Inner, problem: CallProblem) -> SyncFailure {
     inner.refused_to_failure(problem)
 }
 
-fn survivor_packages(
+pub(crate) fn survivor_packages(
     identity: &sesame_sync::identity::DeviceIdentity,
     list: &sesame_sync::devicelist::DeviceList,
     vault_id: &str,

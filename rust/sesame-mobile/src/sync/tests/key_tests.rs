@@ -33,6 +33,12 @@ struct ActivateRequest {
     package_digest: String,
 }
 
+#[derive(Deserialize)]
+struct RotateRequest {
+    entry: DeviceListEntry,
+    packages: Vec<KeyPackageV3>,
+}
+
 struct KeyWorld {
     keys: FakeKeys,
     phone: DeviceIdentity,
@@ -53,6 +59,7 @@ struct KeyWorld {
     hide_entries_from_once: Option<u64>,
     conflict_next_upload: bool,
     winner_next_upload: Option<(Header, String)>,
+    rotated_packages: Vec<KeyPackageV3>,
 }
 
 impl KeyWorld {
@@ -132,6 +139,7 @@ impl KeyWorld {
             hide_entries_from_once: None,
             conflict_next_upload: false,
             winner_next_upload: None,
+            rotated_packages: Vec::new(),
         }))
     }
 
@@ -172,6 +180,23 @@ impl KeyWorld {
         assert_eq!(body.package_digest, self.package.digest());
         self.activation_digests.push(body.package_digest);
         self.activated = true;
+        FakeReply::empty(204)
+    }
+
+    fn rotate(&mut self, request: &super::fake::Recorded) -> FakeReply {
+        let body: RotateRequest = serde_json::from_slice(&request.body).expect("rotate");
+        assert!(
+            self.activated,
+            "the server refuses a device that did not activate"
+        );
+        assert_eq!(body.entry.kind, sesame_sync::devicelist::ENTRY_ROTATE);
+        let mut list = DeviceList::verify(&self.entries).expect("list");
+        list.extend(&body.entry)
+            .expect("the rotation follows the list");
+        self.reported_activated = Some(body.entry.epoch_after);
+        self.reported_vault_epoch = Some(body.entry.epoch_after);
+        self.entries.push(body.entry);
+        self.rotated_packages = body.packages;
         FakeReply::empty(204)
     }
 
@@ -216,6 +241,7 @@ impl KeyWorld {
                 assert_eq!(entry.subject_device_id, self.phone.device_id);
                 FakeReply::empty(204)
             }
+            ("POST", "/v1/sync/devices/rotate") => self.rotate(request),
             ("GET", "/v1/sync/state") => self.state(),
             ("GET", "/v1/sync/device-list") => {
                 let after = query_number(request.endpoint(), "after");
@@ -2343,3 +2369,6 @@ fn a_key_change_whose_vault_write_fails_leaves_the_device_keys_on_the_old_key() 
 
 #[path = "epoch_tests.rs"]
 mod epoch_tests;
+
+#[path = "departed_tests.rs"]
+mod departed_tests;
