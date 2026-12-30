@@ -72,7 +72,7 @@ The first build downloads its own Rust toolchain and compiles the vault code, so
 it takes several minutes. Use a trial vault with made-up data, because removing
 the app deletes its vault.
 
-## How it fits together
+## Project structure
 
 - `app/` is the Android app, written in Kotlin with Jetpack Compose.
 - `rust/sesame-mobile/` holds the vault, import and Sync code. It builds on
