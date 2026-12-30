@@ -10,6 +10,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import app.usesesame.android.biometric.BiometricSensor
 import app.usesesame.android.theme.Spacing
 
 @Composable
@@ -26,6 +27,10 @@ fun SettingsScreen(
     onOpenSync: () -> Unit = {},
     syncDetail: String? = null,
     onOpenAppSettings: () -> Unit = {},
+    biometricSensor: BiometricSensor = BiometricSensor.Missing,
+    biometricOn: Boolean = false,
+    onBiometric: (Boolean) -> Unit = {},
+    onEnrollBiometric: () -> Unit = {},
     onRemoveVault: () -> Unit = {},
 ) {
     TabScreen(
@@ -48,6 +53,7 @@ fun SettingsScreen(
             )
             SettingsGroup(
                 Copy.SECTION_SECURITY,
+                *biometricRow(biometricSensor, biometricOn, onBiometric, onEnrollBiometric),
                 { NavigationRow(Copy.RECOVERY_KIT, onOpenRecovery) },
                 { NavigationRow(PasswordChangeCopy.TITLE, onOpenPasswordChange) },
                 {
@@ -68,6 +74,18 @@ fun SettingsScreen(
             Spacer(Modifier.height(Spacing.s5))
         }
     }
+}
+
+private fun biometricRow(
+    sensor: BiometricSensor,
+    on: Boolean,
+    onChange: (Boolean) -> Unit,
+    onEnroll: () -> Unit,
+): Array<@Composable () -> Unit> = when (sensor) {
+    BiometricSensor.Ready -> arrayOf({ ToggleRow(BiometricCopy.TITLE, null, on, enabled = true, onChange = onChange) })
+    BiometricSensor.NothingEnrolled ->
+        arrayOf({ NavigationRow(BiometricCopy.TITLE, onEnroll, detail = BiometricCopy.NOTHING_ENROLLED) })
+    BiometricSensor.Missing -> emptyArray()
 }
 
 @Composable

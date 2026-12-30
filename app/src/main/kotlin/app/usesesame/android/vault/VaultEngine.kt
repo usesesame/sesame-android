@@ -173,6 +173,7 @@ enum class VaultErrorKind {
     PresenceRequired,
     PresenceCooldown,
     PasswordIncorrect,
+    DeviceKeyStale,
     WrongKind,
     UnknownSlot,
     EmptySlot,
@@ -244,6 +245,7 @@ interface VaultSessionHandle : AutoCloseable, ImportOps, BackupOps, AttachmentOp
     fun cancelRecoveryReplacement()
     fun completeRecoveryReplacement(masterPassword: ByteArray): ChangedMasterPassword
     fun grantPresence(masterPassword: ByteArray)
+    fun deviceUnlockKey(masterPassword: ByteArray): ByteArray
     fun changeMasterPassword(
         currentPassword: ByteArray?,
         recoveryKit: ByteArray?,
@@ -293,6 +295,8 @@ interface VaultEngine {
     fun unlock(path: String, masterPassword: ByteArray): VaultSessionHandle
 
     fun unlockRecovery(path: String, recoveryKit: ByteArray): VaultSessionHandle
+
+    fun unlockWithDeviceKey(path: String, unlockKey: ByteArray): VaultSessionHandle
 
     fun passwordStrength(password: ByteArray): PasswordStrength
 

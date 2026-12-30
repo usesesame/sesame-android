@@ -81,6 +81,10 @@ class RustVaultEngine(
         }
     }
 
+    override fun unlockWithDeviceKey(path: String, unlockKey: ByteArray): VaultSessionHandle = guarded {
+        RustSession(VaultSession.unlockWithDeviceKey(path, unlockKey, syncService()), syncService)
+    }
+
     override fun passwordStrength(password: ByteArray): PasswordStrength = guarded {
         val strength = rustPasswordStrength(password)
         PasswordStrength(strength.score.toInt(), strength.kinds.map { it.toDomain() })
@@ -181,6 +185,10 @@ private class RustSession(
 
     override fun grantPresence(masterPassword: ByteArray) = guarded {
         session.grantPresence(masterPassword)
+    }
+
+    override fun deviceUnlockKey(masterPassword: ByteArray): ByteArray = guarded {
+        session.deviceUnlockKey(masterPassword)
     }
 
     override fun changeMasterPassword(
@@ -425,6 +433,7 @@ private fun MobileException.toKind(): VaultErrorKind = when (this) {
     is MobileException.PresenceRequired -> VaultErrorKind.PresenceRequired
     is MobileException.PresenceCooldown -> VaultErrorKind.PresenceCooldown
     is MobileException.PasswordIncorrect -> VaultErrorKind.PasswordIncorrect
+    is MobileException.DeviceKeyStale -> VaultErrorKind.DeviceKeyStale
     is MobileException.WrongKind -> VaultErrorKind.WrongKind
     is MobileException.UnknownSlot -> VaultErrorKind.UnknownSlot
     is MobileException.EmptySlot -> VaultErrorKind.EmptySlot

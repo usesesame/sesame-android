@@ -1484,3 +1484,75 @@ fun MoreMenuDark() {
 fun MoreMenuLarge() {
     PreviewGallery(PreviewScreen.MoreMenu, dark = false, fontScale = 2f)
 }
+
+@Preview
+@Composable
+fun UnlockBiometricLight() {
+    PreviewGallery(PreviewScreen.UnlockBiometric, dark = false, fontScale = 1f)
+}
+
+@Preview
+@Composable
+fun UnlockBiometricDark() {
+    PreviewGallery(PreviewScreen.UnlockBiometric, dark = true, fontScale = 1f)
+}
+
+@Preview
+@Composable
+fun UnlockBiometricLarge() {
+    PreviewGallery(PreviewScreen.UnlockBiometric, dark = false, fontScale = 2f)
+}
+
+@Preview
+@Composable
+fun SettingsNothingEnrolledLight() {
+    PreviewGallery(PreviewScreen.SettingsNothingEnrolled, dark = false, fontScale = 1f)
+}
+
+@Preview
+@Composable
+fun SettingsNothingEnrolledDark() {
+    PreviewGallery(PreviewScreen.SettingsNothingEnrolled, dark = true, fontScale = 1f)
+}
+
+@Preview
+@Composable
+fun SettingsNothingEnrolledLarge() {
+    PreviewGallery(PreviewScreen.SettingsNothingEnrolled, dark = false, fontScale = 2f)
+}
+
+@Preview
+@Composable
+fun BiometricPasswordLight() {
+    PreviewGallery(PreviewScreen.BiometricPassword, dark = false, fontScale = 1f)
+}
+
+@Preview
+@Composable
+fun BiometricPasswordDark() {
+    PreviewGallery(PreviewScreen.BiometricPassword, dark = true, fontScale = 1f)
+}
+
+@Preview
+@Composable
+fun BiometricPasswordLarge() {
+    PreviewGallery(PreviewScreen.BiometricPassword, dark = false, fontScale = 2f)
+}
+
+@Preview
+@Composable
+fun FillUnlockBiometricLight() {
+    PreviewGallery(PreviewScreen.FillUnlockBiometric, dark = false, fontScale = 1f)
+}
+
+@Preview
+@Composable
+fun FillUnlockBiometricDark() {
+    PreviewGallery(PreviewScreen.FillUnlockBiometric, dark = true, fontScale = 1f)
+}
+
+@Preview
+@Composable
+fun FillUnlockBiometricLarge() {
+    PreviewGallery(PreviewScreen.FillUnlockBiometric, dark = false, fontScale = 2f)
+}

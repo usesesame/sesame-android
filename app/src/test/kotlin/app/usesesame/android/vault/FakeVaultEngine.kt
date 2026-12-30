@@ -99,6 +99,7 @@ class FakeVaultEngine : VaultEngine {
         return FakeSession(logins, items).also {
             it.masterPassword = correctPassword.copyOf()
             it.setupComplete = unlockedSetupComplete
+            it.deviceUnlockKey = deviceUnlockKey
             it.details = details
             it.secrets = secrets
             it.codeList = codeList
@@ -111,6 +112,15 @@ class FakeVaultEngine : VaultEngine {
     override fun unlockRecovery(path: String, recoveryKit: ByteArray): VaultSessionHandle {
         if (!recoveryKit.contentEquals(SETUP_KIT.toByteArray())) throw VaultException(VaultErrorKind.WrongRecoveryKit)
         return unlock(path, correctPassword.copyOf()).also { (it as FakeSession).presenceGranted = false }
+    }
+
+    var deviceUnlockKey = "fictional-device-unlock-key".toByteArray()
+    val deviceUnlockCalls = mutableListOf<ByteArray>()
+
+    override fun unlockWithDeviceKey(path: String, unlockKey: ByteArray): VaultSessionHandle {
+        deviceUnlockCalls.add(unlockKey)
+        if (!unlockKey.contentEquals(deviceUnlockKey)) throw VaultException(VaultErrorKind.DeviceKeyStale)
+        return unlock(path, correctPassword.copyOf())
     }
 
     override fun passwordStrength(password: ByteArray): PasswordStrength {
@@ -570,6 +580,14 @@ class FakeSession(
         attachmentFailure?.let { throw VaultException(it) }
         if (!presenceGranted) throw VaultException(VaultErrorKind.PresenceRequired)
         return attachmentRead.copyOf().also { attachmentOutputs.add(it) }
+    }
+
+    var deviceUnlockKey = ByteArray(0)
+    val issuedDeviceUnlockKeys = mutableListOf<ByteArray>()
+
+    override fun deviceUnlockKey(masterPassword: ByteArray): ByteArray {
+        grantPresence(masterPassword)
+        return deviceUnlockKey.copyOf().also { issuedDeviceUnlockKeys.add(it) }
     }
 
     override fun grantPresence(masterPassword: ByteArray) {

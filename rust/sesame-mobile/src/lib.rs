@@ -7,6 +7,7 @@ mod attachments;
 mod backups;
 mod codes;
 mod detail;
+mod device_unlock;
 mod drafts;
 mod error;
 #[cfg(any(test, feature = "fixtures"))]
