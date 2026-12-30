@@ -1,0 +1,7 @@
+contact_links:
+  - name: Security problem
+    url: https://github.com/usesesame/sesame-android/security/advisories/new
+    about: Report it privately. Do not open a public issue.
+  - name: Account or Sync help
+    url: https://usesesame.app/support
+    about: Never send a vault, a password, a recovery kit or a code.

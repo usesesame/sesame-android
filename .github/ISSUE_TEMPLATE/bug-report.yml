@@ -1,0 +1,51 @@
+name: Bug report
+description: Report a problem without sharing vault data.
+labels:
+  - bug
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Use made-up data. Never attach a vault, an export, a password, a recovery kit, a backup code or a screenshot that shows one. Report security problems through the Security tab instead.
+  - type: textarea
+    id: behaviour
+    attributes:
+      label: What happened?
+      description: Say what you saw and what you expected.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Create a test vault
+        2. Open...
+        3. Tap...
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version or commit
+    validations:
+      required: true
+  - type: input
+    id: device
+    attributes:
+      label: Phone and Android version
+      placeholder: Pixel 10, Android 16
+    validations:
+      required: true
+  - type: input
+    id: app
+    attributes:
+      label: App or browser you were filling
+      description: Only for autofill problems.
+  - type: checkboxes
+    id: safety
+    attributes:
+      label: Secret check
+      options:
+        - label: This report holds no vault, password, recovery kit, code, token or personal data.
+          required: true
