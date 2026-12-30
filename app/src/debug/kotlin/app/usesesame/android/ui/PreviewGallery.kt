@@ -15,6 +15,7 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import app.usesesame.android.autofill.FillRefusal
 import app.usesesame.android.autofill.RefusalReason
+import app.usesesame.android.biometric.BiometricSensor
 import app.usesesame.android.generator.PassphraseOptions
 import app.usesesame.android.generator.PasswordOptions
 import app.usesesame.android.sync.SyncBlocker
@@ -82,6 +83,7 @@ enum class PreviewScreen {
     ReplacementReady,
     ImportPassword,
     Unlock,
+    UnlockBiometric,
     Vault,
     VaultFavourites,
     VaultFilter,
@@ -97,6 +99,8 @@ enum class PreviewScreen {
     DetailCustomRecord,
     GrantPrompt,
     Settings,
+    SettingsNothingEnrolled,
+    BiometricPassword,
     Health,
     ImportChoose,
     ImportReview,
@@ -111,6 +115,7 @@ enum class PreviewScreen {
     Generator,
     GeneratorPassphrase,
     FillUnlock,
+    FillUnlockBiometric,
     FillPick,
     FillConfirm,
     FillRefused,
@@ -640,6 +645,17 @@ fun PreviewGallery(screen: PreviewScreen, dark: Boolean = false, fontScale: Floa
                     secondaryLabel = "Use recovery kit",
                     onSecondary = {},
                 )
+                PreviewScreen.UnlockBiometric -> UnlockScreen(
+                    title = Copy.UNLOCK_TITLE,
+                    body = null,
+                    password = password,
+                    error = null,
+                    busy = false,
+                    onUnlock = {},
+                    secondaryLabel = "Use recovery kit",
+                    onSecondary = {},
+                    onBiometric = {},
+                )
                 PreviewScreen.Vault -> PreviewFrame(Destination.Vault) {
                     VaultScreen(empty, null, null, previewHome, {}, {})
                 }
@@ -750,8 +766,24 @@ fun PreviewGallery(screen: PreviewScreen, dark: Boolean = false, fontScale: Floa
                         autofillSelected = false,
                         onOpenAutofillSettings = {},
                         syncDetail = SyncCopy.SUMMARY_JOINED,
+                        biometricSensor = BiometricSensor.Ready,
+                        biometricOn = true,
                     )
                 }
+                PreviewScreen.SettingsNothingEnrolled -> PreviewFrame(Destination.Settings) {
+                    SettingsScreen(
+                        autofillSelected = true,
+                        onOpenAutofillSettings = {},
+                        biometricSensor = BiometricSensor.NothingEnrolled,
+                    )
+                }
+                PreviewScreen.BiometricPassword -> BiometricPasswordScreen(
+                    password = password,
+                    error = null,
+                    busy = false,
+                    onTurnOn = {},
+                    onBack = {},
+                )
                 PreviewScreen.Health -> PreviewFrame(Destination.Security) {
                     HealthScreen(
                         content = HealthContent.Loaded(previewHealth, healthLayout(previewHealth)),
@@ -861,6 +893,19 @@ fun PreviewGallery(screen: PreviewScreen, dark: Boolean = false, fontScale: Floa
                     secondaryLabel = Copy.CANCEL,
                     onSecondary = {},
                     header = { FillHeader("Example Login", "app.usesesame.android.filltarget") },
+                )
+                PreviewScreen.FillUnlockBiometric -> PasswordScreen(
+                    title = Copy.fillTitle("Example Login"),
+                    body = null,
+                    actionLabel = Copy.UNLOCK,
+                    password = password,
+                    error = null,
+                    busy = false,
+                    onAction = {},
+                    secondaryLabel = BiometricCopy.USE,
+                    onSecondary = {},
+                    header = { FillHeader("Example Login", "app.usesesame.android.filltarget", onBack = {}) },
+                    autoFocus = false,
                 )
                 PreviewScreen.FillPick -> FillPickScreen(
                     appLabel = "Example Login",

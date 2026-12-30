@@ -545,6 +545,7 @@ object Copy {
         VaultErrorKind.PresenceRequired -> "Enter your master password to continue."
         VaultErrorKind.PresenceCooldown -> "Too many attempts. Wait a moment and try again."
         VaultErrorKind.PasswordIncorrect -> "Wrong master password."
+        VaultErrorKind.DeviceKeyStale -> "Enter your master password to unlock."
         VaultErrorKind.WrongKind, VaultErrorKind.UnknownSlot -> "Sesame can't show that field."
         VaultErrorKind.EmptySlot -> "Nothing is saved in that field."
         VaultErrorKind.CodeUnavailable -> CODE_UNAVAILABLE

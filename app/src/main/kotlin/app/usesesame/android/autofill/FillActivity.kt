@@ -24,9 +24,15 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
+import app.usesesame.android.biometric.BiometricAnswer
+import app.usesesame.android.biometric.BiometricOutcome
+import app.usesesame.android.biometric.askBiometric
 import app.usesesame.android.session.ReleaseFlow
 import app.usesesame.android.sesame
 import app.usesesame.android.ui.SesameAppTheme
+import app.usesesame.android.ui.BiometricCopy
 import app.usesesame.android.ui.Copy
 import app.usesesame.android.ui.FillConfirmScreen
 import app.usesesame.android.ui.FillHeader
@@ -168,6 +174,35 @@ class FillActivity : ComponentActivity() {
         var error by remember { mutableStateOf<String?>(null) }
         var busy by remember { mutableStateOf(false) }
         val password = rememberPasswordInput()
+        val biometricOn = remember { app.biometric.isOn }
+        var askingBiometric by remember { mutableStateOf(false) }
+        var offerBiometric by remember { mutableStateOf(biometricOn && !unlocked) }
+
+        fun unlockWithBiometric() {
+            if (busy || askingBiometric) return
+            askingBiometric = true
+            error = null
+            scope.launch {
+                try {
+                    val outcome = app.biometric.unlock { cipher ->
+                        askBiometric(BiometricCopy.PROMPT_TITLE, BiometricCopy.PROMPT_DISMISS, cipher)
+                            .also { busy = it is BiometricAnswer.Confirmed }
+                    }
+                    if (outcome == BiometricOutcome.Done) unlocked = true
+                    error = BiometricCopy.message(outcome)
+                } catch (failure: VaultException) {
+                    error = Copy.errorMessage(failure.kind)
+                } finally {
+                    askingBiometric = false
+                    busy = false
+                }
+            }
+        }
+
+        LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+            if (offerBiometric) unlockWithBiometric()
+            offerBiometric = false
+        }
         val filter = rememberFilterState()
 
         DisposableEffect(app) {
@@ -220,8 +255,9 @@ class FillActivity : ComponentActivity() {
                         }
                     }
                 },
-                secondaryLabel = null,
-                onSecondary = { cancelAndFinish() },
+                secondaryLabel = if (biometricOn) BiometricCopy.USE else null,
+                onSecondary = { unlockWithBiometric() },
+                autoFocus = !biometricOn,
                 onBack = if (busy) null else ({ cancelAndFinish() }),
                 header = {
                     FillHeader(

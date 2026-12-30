@@ -54,6 +54,7 @@ fun UnlockScreen(
     secondaryLabel: String,
     onSecondary: () -> Unit,
     fieldLabel: String = Copy.MASTER_PASSWORD,
+    onBiometric: (() -> Unit)? = null,
 ) {
     DoorScreen(title, turning = busy) {
         if (body != null) BodyText(body, Modifier.padding(bottom = Spacing.s2), textAlign = TextAlign.Center)
@@ -62,10 +63,14 @@ fun UnlockScreen(
             label = fieldLabel,
             modifier = Modifier.shakeOn(error),
             enabled = !busy,
+            autoFocus = onBiometric == null,
             onSubmit = { if (!busy) onUnlock() },
         )
         ErrorText(error, Modifier.fillMaxWidth().padding(top = Spacing.s2))
         PrimaryButton(Copy.UNLOCK, onUnlock, Modifier.padding(top = Spacing.s3), enabled = !busy)
+        if (onBiometric != null) {
+            SecondaryButton(BiometricCopy.USE, onBiometric, Modifier.padding(top = Spacing.s2), enabled = !busy)
+        }
         TextAction(secondaryLabel, onSecondary, Modifier.padding(top = Spacing.s1), enabled = !busy)
     }
 }
@@ -108,6 +113,7 @@ fun PasswordScreen(
     onBack: (() -> Unit)? = null,
     subtitle: String? = null,
     destructiveAction: Boolean = false,
+    autoFocus: Boolean = true,
 ) {
     PageScreen(
         header = {
@@ -142,6 +148,7 @@ fun PasswordScreen(
             label = fieldLabel,
             modifier = Modifier.shakeOn(error),
             enabled = !busy,
+            autoFocus = autoFocus,
             onSubmit = { if (!busy) onAction() },
         )
         Spacer(Modifier.height(Spacing.s2))

@@ -7,6 +7,8 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.os.SystemClock
 import androidx.core.content.ContextCompat
+import app.usesesame.android.biometric.AndroidBiometricKeys
+import app.usesesame.android.biometric.BiometricUnlock
 import app.usesesame.android.clipboard.SensitiveClipboard
 import app.usesesame.android.clipboard.createSensitiveClipboard
 import app.usesesame.android.generator.GeneratorEngine
@@ -43,6 +45,8 @@ class SesameApp : Application() {
     lateinit var theme: ThemeSettings
         private set
     lateinit var repository: VaultRepository
+        private set
+    lateinit var biometric: BiometricUnlock
         private set
     lateinit var generator: GeneratorEngine
         private set
@@ -87,8 +91,14 @@ class SesameApp : Application() {
             HandlerIdleScheduler(),
             settings.choice.milliseconds,
             onVaultWrite = { sync.onVaultSaved() },
+            onUnlockRetired = { biometric.turnOff() },
         )
         repository = VaultRepository(File(filesDir, "vault"), engine)
+        biometric = BiometricUnlock(
+            File(noBackupFilesDir, "biometric-unlock.bin"),
+            AndroidBiometricKeys(),
+            sessions,
+        ) { repository.vaultPath }
         generator = createGeneratorEngine()
         clipboard = createSensitiveClipboard(this)
         clipboard.settle()

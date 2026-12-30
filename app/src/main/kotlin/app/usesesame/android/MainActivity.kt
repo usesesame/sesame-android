@@ -2,6 +2,7 @@ package app.usesesame.android
 
 import android.content.ActivityNotFoundException
 import android.content.Intent
+import android.hardware.biometrics.BiometricManager
 import android.net.Uri
 import android.os.Bundle
 import android.provider.Settings
@@ -31,6 +32,13 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import app.usesesame.android.biometric.BiometricAnswer
+import app.usesesame.android.biometric.BiometricOutcome
+import app.usesesame.android.biometric.BiometricSensor
+import app.usesesame.android.biometric.askBiometric
+import app.usesesame.android.biometric.biometricSensor
+import app.usesesame.android.ui.BiometricCopy
+import app.usesesame.android.ui.BiometricRoute
 import app.usesesame.android.ui.DoorFrame
 import app.usesesame.android.ui.LocalDoor
 import app.usesesame.android.ui.LocalRootNav
@@ -156,6 +164,10 @@ private fun MainRoot() {
     var settingsError by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
     var recoveryUnlock by remember { mutableStateOf(false) }
+    var biometricOn by remember { mutableStateOf(app.biometric.isOn) }
+    var biometricSensor by remember { mutableStateOf(BiometricSensor.Missing) }
+    var askingBiometric by remember { mutableStateOf(false) }
+    var offerBiometric by remember { mutableStateOf(true) }
     val password = rememberPasswordInput()
     val setup: SetupViewModel = viewModel(
         factory = viewModelFactory {
@@ -187,6 +199,8 @@ private fun MainRoot() {
         hasVault = app.repository.hasVault()
         val manager = context.getSystemService(AutofillManager::class.java)
         autofillSelected = manager?.hasEnabledAutofillServices() == true
+        biometricOn = app.biometric.isOn
+        biometricSensor = context.biometricSensor()
     }
 
     fun openAutofillSettings() {
@@ -202,8 +216,23 @@ private fun MainRoot() {
         }
     }
 
+    fun openBiometricEnrollment() {
+        val intent = Intent(Settings.ACTION_BIOMETRIC_ENROLL).putExtra(
+            Settings.EXTRA_BIOMETRIC_AUTHENTICATORS_ALLOWED,
+            BiometricManager.Authenticators.BIOMETRIC_STRONG,
+        )
+        try {
+            context.startActivity(intent)
+            settingsError = null
+        } catch (_: ActivityNotFoundException) {
+            settingsError = BiometricCopy.ENROLL_UNAVAILABLE
+        }
+    }
+
     DisposableEffect(app) {
         val remove = app.sessions.addLockListener {
+            biometricOn = app.biometric.isOn
+            offerBiometric = !lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
             unlocked = false
             hasVault = app.repository.hasVault()
             recoveryUnlock = false
@@ -216,7 +245,6 @@ private fun MainRoot() {
         }
         onDispose { remove() }
     }
-    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { refreshStatus() }
     LaunchedEffect(setup.step) { refreshStatus() }
     LaunchedEffect(unlocked, setup.step) {
         if (unlocked && setup.step == null) setup.inspect()
@@ -272,6 +300,38 @@ private fun MainRoot() {
                 busy = false
             }
         }
+    }
+
+    fun unlockWithBiometric() {
+        if (busy || askingBiometric) return
+        askingBiometric = true
+        error = null
+        scope.launch {
+            try {
+                val outcome = app.biometric.unlock { cipher ->
+                    context.askBiometric(BiometricCopy.PROMPT_TITLE, BiometricCopy.PROMPT_DISMISS, cipher)
+                        .also { busy = it is BiometricAnswer.Confirmed }
+                }
+                if (outcome == BiometricOutcome.Done) {
+                    unlocked = true
+                    door?.open()
+                }
+                error = BiometricCopy.message(outcome)
+            } catch (failure: VaultException) {
+                error = Copy.errorMessage(failure.kind)
+            } finally {
+                biometricOn = app.biometric.isOn
+                askingBiometric = false
+                busy = false
+            }
+        }
+    }
+
+    LifecycleEventEffect(Lifecycle.Event.ON_STOP) { offerBiometric = true }
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+        refreshStatus()
+        if (offerBiometric && biometricOn && hasVault && !unlocked && !recoveryUnlock) unlockWithBiometric()
+        offerBiometric = false
     }
 
     fun unlockWithRecovery(bytes: ByteArray) {
@@ -355,6 +415,10 @@ private fun MainRoot() {
                 removeVault = removeVault,
                 onVaultRemoved = { refreshStatus() },
                 onOpenAutofillSettings = { openAutofillSettings() },
+                biometricSensor = biometricSensor,
+                biometricOn = biometricOn,
+                onEnrollBiometric = { openBiometricEnrollment() },
+                onBiometricChanged = { biometricOn = app.biometric.isOn },
             )
         }
 
@@ -433,6 +497,7 @@ private fun MainRoot() {
             secondaryLabel = if (recoveryUnlock) "Use master password" else "Use recovery kit",
             onSecondary = { password.clear(); error = null; recoveryUnlock = !recoveryUnlock },
             fieldLabel = if (recoveryUnlock) Copy.RECOVERY_KIT else Copy.MASTER_PASSWORD,
+            onBiometric = if (biometricOn && !recoveryUnlock) ({ unlockWithBiometric() }) else null,
         )
     }
 }
@@ -454,10 +519,15 @@ private fun UnlockedRoot(
     removeVault: RemoveVaultViewModel,
     onVaultRemoved: () -> Unit,
     onOpenAutofillSettings: () -> Unit,
+    biometricSensor: BiometricSensor,
+    biometricOn: Boolean,
+    onEnrollBiometric: () -> Unit,
+    onBiometricChanged: () -> Unit,
 ) {
     val app = LocalContext.current.sesame
     val sessions = app.sessions
     var appSettingsOpen by remember { mutableStateOf(false) }
+    var biometricOpen by remember { mutableStateOf(false) }
     var pcLinkOpen by rememberSaveable { mutableStateOf(false) }
     var removeVaultOpen by remember { mutableStateOf(false) }
     val sync: SyncViewModel = viewModel(
@@ -465,6 +535,13 @@ private fun UnlockedRoot(
             initializer { SyncViewModel(app.sync, app.sessions, HandlerSearchScheduler()) }
         },
     )
+    if (biometricOpen) {
+        BiometricRoute(app.biometric) {
+            biometricOpen = false
+            onBiometricChanged()
+        }
+        return
+    }
     if (appSettingsOpen) {
         AppSettingsRoute { appSettingsOpen = false }
         return
@@ -591,6 +668,7 @@ private fun UnlockedRoot(
                             LaunchedEffect(Unit) {
                                 pcLink.open()
                                 sync.open()
+                                onBiometricChanged()
                             }
                             SettingsScreen(
                                 autofillSelected = autofillSelected,
@@ -605,6 +683,13 @@ private fun UnlockedRoot(
                                 onOpenSync = { onSetSyncOpen(true) },
                                 syncDetail = sync.summary,
                                 onOpenAppSettings = { appSettingsOpen = true },
+                                biometricSensor = biometricSensor,
+                                biometricOn = biometricOn,
+                                onBiometric = { on ->
+                                    if (on) biometricOpen = true else app.biometric.turnOff()
+                                    onBiometricChanged()
+                                },
+                                onEnrollBiometric = onEnrollBiometric,
                                 onRemoveVault = {
                                     removeVault.open()
                                     removeVaultOpen = true

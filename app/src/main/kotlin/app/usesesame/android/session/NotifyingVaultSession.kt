@@ -27,12 +27,14 @@ import app.usesesame.android.vault.SafetyCopy
 import app.usesesame.android.vault.SyncSessionSource
 import app.usesesame.android.vault.TrashEntry
 import app.usesesame.android.vault.VaultHome
+import app.usesesame.android.vault.VaultRemoval
 import app.usesesame.android.vault.VaultSessionHandle
 import uniffi.sesame_mobile.VaultSession
 
 internal class NotifyingVaultSession(
     private val delegate: VaultSessionHandle,
     private val onWrite: () -> Unit,
+    private val onUnlockRetired: () -> Unit,
 ) : VaultSessionHandle,
     ImportOps by delegate,
     BackupOps by delegate,
@@ -47,7 +49,10 @@ internal class NotifyingVaultSession(
     override fun vaultId(): String? = delegate.vaultId()
 
     override fun deleteLocalVault(masterPassword: ByteArray): RemovalResult =
-        delegate.deleteLocalVault(masterPassword).also { onWrite() }
+        delegate.deleteLocalVault(masterPassword).also {
+            onWrite()
+            if (it.vault == VaultRemoval.Removed || it.vault == VaultRemoval.LeftoverFiles) onUnlockRetired()
+        }
 
     override fun setupComplete(): Boolean = delegate.setupComplete()
 
@@ -81,16 +86,24 @@ internal class NotifyingVaultSession(
     override fun cancelRecoveryReplacement() = delegate.cancelRecoveryReplacement()
 
     override fun completeRecoveryReplacement(masterPassword: ByteArray): ChangedMasterPassword =
-        delegate.completeRecoveryReplacement(masterPassword).also { onWrite() }
+        delegate.completeRecoveryReplacement(masterPassword).also {
+            onWrite()
+            onUnlockRetired()
+        }
 
     override fun grantPresence(masterPassword: ByteArray) = delegate.grantPresence(masterPassword)
+
+    override fun deviceUnlockKey(masterPassword: ByteArray): ByteArray = delegate.deviceUnlockKey(masterPassword)
 
     override fun changeMasterPassword(
         currentPassword: ByteArray?,
         recoveryKit: ByteArray?,
         newPassword: ByteArray,
     ): ChangedMasterPassword =
-        delegate.changeMasterPassword(currentPassword, recoveryKit, newPassword).also { onWrite() }
+        delegate.changeMasterPassword(currentPassword, recoveryKit, newPassword).also {
+            onWrite()
+            onUnlockRetired()
+        }
 
     override fun revealField(id: String, kind: ItemKind, key: String): ByteArray =
         delegate.revealField(id, kind, key)

@@ -112,7 +112,7 @@ pub(crate) fn open_vault(
     )
 }
 
-fn unlock_refusal(failure: LoadFailure, refused: MobileError) -> MobileError {
+pub(crate) fn unlock_refusal(failure: LoadFailure, refused: MobileError) -> MobileError {
     match failure {
         LoadFailure::NewerFormat { .. } => MobileError::VaultNewerFormat,
         LoadFailure::InvalidStructure
@@ -724,6 +724,27 @@ impl VaultSession {
         let mut core = SessionCore::open_recovery(&path, &kit, Some(sync.inner()))?;
         core.sync = Some(sync.shared_inner());
         Ok(Self::from_core(core))
+    }
+
+    #[uniffi::constructor]
+    pub fn unlock_with_device_key(
+        path: String,
+        unlock_key: Vec<u8>,
+        sync: Option<Arc<crate::sync::SyncService>>,
+    ) -> Result<Arc<Self>, MobileError> {
+        let unlock_key = Zeroizing::new(unlock_key);
+        let mut core = SessionCore::open_with_device_key(
+            &path,
+            &unlock_key,
+            sync.as_ref().map(|service| service.inner()),
+        )?;
+        core.sync = sync.map(|service| service.shared_inner());
+        Ok(Self::from_core(core))
+    }
+
+    pub fn device_unlock_key(&self, master_password: Vec<u8>) -> Result<Vec<u8>, MobileError> {
+        let master_password = Zeroizing::new(master_password);
+        self.with_core(|core| core.device_unlock_key(Instant::now(), &master_password))
     }
 
     pub fn is_locked(&self) -> bool {

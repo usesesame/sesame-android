@@ -19,6 +19,7 @@ class SessionHolder(
     private val scheduler: IdleScheduler,
     private var idleTimeoutMs: Long = IDLE_TIMEOUT_MS,
     private val onVaultWrite: (() -> Unit)? = null,
+    private val onUnlockRetired: () -> Unit = {},
 ) {
     private val monitor = Any()
     private val listeners = CopyOnWriteArrayList<() -> Unit>()
@@ -46,6 +47,15 @@ class SessionHolder(
             recoveryKit.fill(0)
         }
         return install(opened, startEpoch)
+    }
+
+    fun unlockWithDeviceKey(path: String, unlockKey: ByteArray, startEpoch: Long) {
+        val opened = try {
+            engine.unlockWithDeviceKey(path, unlockKey)
+        } finally {
+            unlockKey.fill(0)
+        }
+        install(opened, startEpoch)
     }
 
     fun currentEpoch(): Long = synchronized(monitor) { epoch }
@@ -79,7 +89,7 @@ class SessionHolder(
         val installed = if (writeListener == null) {
             opened
         } else {
-            NotifyingVaultSession(opened) { writeListener() }
+            NotifyingVaultSession(opened, writeListener, onUnlockRetired)
         }
         var replaced: VaultSessionHandle? = null
         var discard = false
