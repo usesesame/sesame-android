@@ -54,6 +54,10 @@ class AndroidClipboardPortTest {
         activity?.close()
     }
 
+    private fun copyOnMainThread() {
+        InstrumentationRegistry.getInstrumentation().runOnMainSync { clipboard.copy("fictional-copied-value") }
+    }
+
     private fun waitUntil(condition: () -> Boolean): Boolean {
         val deadline = SystemClock.elapsedRealtime() + WAIT_MS
         while (SystemClock.elapsedRealtime() < deadline) {
@@ -65,7 +69,7 @@ class AndroidClipboardPortTest {
 
     @Test
     fun theClipIsMarkedSensitiveOnEveryVersion() {
-        clipboard.copy("fictional-copied-value")
+        copyOnMainThread()
         val extras = manager.primaryClipDescription?.extras
         assertNotNull(extras)
         assertTrue(extras!!.getBoolean(SENSITIVE_EXTRA_KEY))
@@ -77,14 +81,14 @@ class AndroidClipboardPortTest {
 
     @Test
     fun theClipIsClearedAfterTheDelayWhenItIsStillSesames() {
-        clipboard.copy("fictional-copied-value")
+        copyOnMainThread()
         assertTrue(manager.hasPrimaryClip())
         assertTrue(waitUntil { !manager.hasPrimaryClip() })
     }
 
     @Test
     fun aClipThatSomethingElseCopiedInTheMeantimeIsLeftAlone() {
-        clipboard.copy("fictional-copied-value")
+        copyOnMainThread()
         manager.setPrimaryClip(ClipData.newPlainText("other", "fictional-other-value"))
         SystemClock.sleep(SHORT_CLEAR_MS + 500)
         assertTrue(manager.hasPrimaryClip())
