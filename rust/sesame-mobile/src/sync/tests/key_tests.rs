@@ -33,6 +33,12 @@ struct ActivateRequest {
     package_digest: String,
 }
 
+#[derive(Deserialize)]
+struct RotateRequest {
+    entry: DeviceListEntry,
+    packages: Vec<KeyPackageV3>,
+}
+
 struct KeyWorld {
     keys: FakeKeys,
     phone: DeviceIdentity,
@@ -47,11 +53,13 @@ struct KeyWorld {
     creator: DeviceIdentity,
     removed: DeviceIdentity,
     later: Vec<(Header, String)>,
+    checkpoints: Vec<sesame_sync::checkpoint::Checkpoint>,
     reported_activated: Option<u64>,
     reported_vault_epoch: Option<u64>,
     hide_entries_from_once: Option<u64>,
     conflict_next_upload: bool,
     winner_next_upload: Option<(Header, String)>,
+    rotated_packages: Vec<KeyPackageV3>,
 }
 
 impl KeyWorld {
@@ -125,11 +133,13 @@ impl KeyWorld {
             creator,
             removed,
             later: Vec::new(),
+            checkpoints: Vec::new(),
             reported_activated: None,
             reported_vault_epoch: None,
             hide_entries_from_once: None,
             conflict_next_upload: false,
             winner_next_upload: None,
+            rotated_packages: Vec::new(),
         }))
     }
 
@@ -173,6 +183,23 @@ impl KeyWorld {
         FakeReply::empty(204)
     }
 
+    fn rotate(&mut self, request: &super::fake::Recorded) -> FakeReply {
+        let body: RotateRequest = serde_json::from_slice(&request.body).expect("rotate");
+        assert!(
+            self.activated,
+            "the server refuses a device that did not activate"
+        );
+        assert_eq!(body.entry.kind, sesame_sync::devicelist::ENTRY_ROTATE);
+        let mut list = DeviceList::verify(&self.entries).expect("list");
+        list.extend(&body.entry)
+            .expect("the rotation follows the list");
+        self.reported_activated = Some(body.entry.epoch_after);
+        self.reported_vault_epoch = Some(body.entry.epoch_after);
+        self.entries.push(body.entry);
+        self.rotated_packages = body.packages;
+        FakeReply::empty(204)
+    }
+
     fn accept_upload(&mut self, request: &super::fake::Recorded) -> FakeReply {
         let body: serde_json::Value = serde_json::from_slice(&request.body).expect("upload body");
         let header: Header = serde_json::from_value(body["header"].clone()).expect("header");
@@ -201,7 +228,9 @@ impl KeyWorld {
         match (request.method.as_str(), endpoint) {
             ("GET", "/v1/capabilities") => FakeReply::bytes(200, self.keys.capabilities(None)),
             ("POST", "/v1/desktop/link") => super::fake::link_response("Android phone"),
-            ("GET", "/v1/sync/checkpoints") => FakeReply::json(200, json!({"checkpoints": []})),
+            ("GET", "/v1/sync/checkpoints") => {
+                FakeReply::json(200, json!({ "checkpoints": self.checkpoints }))
+            }
             ("POST", "/v1/sync/checkpoints") => FakeReply::empty(204),
             ("POST", "/v1/sync/devices/remove") => {
                 let body: serde_json::Value =
@@ -212,6 +241,7 @@ impl KeyWorld {
                 assert_eq!(entry.subject_device_id, self.phone.device_id);
                 FakeReply::empty(204)
             }
+            ("POST", "/v1/sync/devices/rotate") => self.rotate(request),
             ("GET", "/v1/sync/state") => self.state(),
             ("GET", "/v1/sync/device-list") => {
                 let after = query_number(request.endpoint(), "after");
@@ -2339,3 +2369,6 @@ fn a_key_change_whose_vault_write_fails_leaves_the_device_keys_on_the_old_key() 
 
 #[path = "epoch_tests.rs"]
 mod epoch_tests;
+
+#[path = "departed_tests.rs"]
+mod departed_tests;

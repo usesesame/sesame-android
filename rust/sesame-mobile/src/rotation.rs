@@ -6,7 +6,7 @@ use sesame_core::storage::{
 use sesame_core::UnlockedVault;
 use zeroize::Zeroizing;
 
-use crate::error::MobileError;
+use crate::error::{commit_error, MobileError};
 use crate::health::policy_for;
 use crate::password::password_text;
 use crate::session::VaultSession;
@@ -52,7 +52,7 @@ fn rotation_error(message: &str) -> Refusal {
         WRONG_KIT => Refusal::Credential(MobileError::WrongRecoveryKit),
         KIT_REQUIRED => Refusal::Other(MobileError::RecoveryKitRequired),
         PASSWORD_REQUIRED => Refusal::Other(MobileError::CurrentPasswordRequired),
-        _ => Refusal::Other(MobileError::StorageFailed),
+        _ => Refusal::Other(commit_error(message.to_string())),
     }
 }
 

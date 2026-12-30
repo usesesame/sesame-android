@@ -80,7 +80,8 @@ fn from_sync_error(error: SyncError) -> CallProblem {
         | SyncError::ServerError
         | SyncError::Unrecognized
         | SyncError::SignatureRefused
-        | SyncError::Replayed => CallProblem::Refused(error.to_string()),
+        | SyncError::Replayed
+        | SyncError::ServerProof(_) => CallProblem::Refused(error.to_string()),
         SyncError::Failed(message) => CallProblem::Refused(message),
     }
 }

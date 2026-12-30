@@ -42,7 +42,7 @@ object HealthCopy {
 
     fun activeText(kind: FindingKind): String = when (kind) {
         FindingKind.Reused -> "One leak could open the others"
-        FindingKind.CompromisedPattern -> "Sequences, repeats or your own details"
+        FindingKind.CompromisedPattern -> "Sequences or repeats"
         FindingKind.Weak -> "Short or simple"
         FindingKind.Common -> "Easy for attackers to guess"
         FindingKind.Old -> "Not changed in over a year"

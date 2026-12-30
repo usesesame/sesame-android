@@ -788,3 +788,41 @@ fn a_refused_republish_with_nothing_newer_waits_for_the_next_run() {
     assert_eq!(refused.outcome, SyncOutcome::UpToDate);
     assert_eq!(published.outcome, SyncOutcome::Pushed);
 }
+
+#[test]
+fn a_removed_device_cannot_confirm_the_history_or_raise_an_alarm() {
+    let survivor = survivor();
+    survivor.take_key().expect("new key");
+    survivor
+        .prepared
+        .service
+        .sync_acknowledge_recovery_kit(Arc::clone(&survivor.prepared.session))
+        .expect("kit written down");
+    assert_eq!(survivor.sync().outcome, SyncOutcome::Pushed);
+    let (honest, false_claim) = {
+        let world = survivor.world();
+        let list = DeviceList::verify(&world.entries[..BEFORE_THE_REMOVAL]).expect("list");
+        let honest = sesame_sync::checkpoint::Checkpoint::observe(
+            &list,
+            Some(world.newest().0),
+            &world.removed.device_id,
+            sesame_core::unix_timestamp(),
+        );
+        let mut false_claim = honest.clone();
+        false_claim.device_list_digest = world.newest().0.digest();
+        (
+            world.removed.sign_checkpoint(honest),
+            world.removed.sign_checkpoint(false_claim),
+        )
+    };
+
+    survivor.world().checkpoints = vec![honest];
+    let status = survivor.sync();
+    assert_eq!(status.outcome, SyncOutcome::UpToDate);
+    assert_eq!(status.peer_confirmed_at, None);
+
+    survivor.world().checkpoints = vec![false_claim];
+    let status = survivor.sync();
+    assert_eq!(status.outcome, SyncOutcome::UpToDate);
+    assert_eq!(status.alarm, None);
+}

@@ -102,8 +102,8 @@ object SyncCopy {
     const val RESTORE_CANCEL = "Keep the current vault"
     const val RESTORED = "Copy restored. Other devices get it on the next check."
 
-    const val KEY_TITLE = "A device was removed"
-    const val KEY_BODY = "The vault has a new key. Enter your master password to use it here."
+    const val KEY_TITLE = "A device left Sync"
+    const val KEY_BODY = "The vault gets a new key. Enter your master password to use it here."
     const val KEY_UNFINISHED_TITLE = "Finish the key change"
     const val KEY_UNFINISHED_BODY = "Enter your master password to finish and see your new recovery kit."
     const val TAKE_KEY = "Take the new key"

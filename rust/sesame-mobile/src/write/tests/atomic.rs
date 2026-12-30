@@ -165,3 +165,30 @@ fn every_successful_write_is_readable_from_disk_with_the_master_password() {
     core.restore_item(SSH_ID).expect("restore");
     assert_eq!(state_of(&reopened(&directory)), state_of(&core));
 }
+
+fn another_vault() -> Vec<u8> {
+    let other = TestDir::new();
+    let mut core = writable_core(&other);
+    core.create_folder("Made elsewhere").expect("other change");
+    vault_bytes(&other)
+}
+
+#[test]
+fn a_vault_changed_outside_sesame_is_not_overwritten() {
+    let other = another_vault();
+    for (name, operation) in operations() {
+        let directory = TestDir::new();
+        let mut core = prepared_core(&directory);
+        std::fs::write(directory.path("vault.sesame"), &other).expect("changed vault");
+        let before = snapshot(&core, &directory);
+
+        let result = operation(&mut core);
+
+        assert_eq!(
+            result.err(),
+            Some(MobileError::VaultChangedOnDisk),
+            "{name}"
+        );
+        assert_untouched(&core, &directory, &before);
+    }
+}

@@ -365,14 +365,14 @@ fn adopt(
     inner: &Inner,
     session: &VaultSession,
     expected_epoch: u64,
-    synced: ([u8; 32], VaultPayload),
+    synced: (&[u8; 32], VaultPayload),
     secrets: JoinSecrets<'_>,
     plan: &JoinKit,
     rewriting: &Cell<bool>,
 ) -> Result<Option<String>, SyncFailure> {
     let kept_kit = secrets.kept_kit;
     let secret = password_text(secrets.master_password).map_err(|_| SyncFailure::InvalidInput)?;
-    let (mut key, payload) = synced;
+    let (key, payload) = synced;
     let result = session.with_core(|core| {
         core.require_sync_epoch(expected_epoch)?;
         let vault = core.vault_mut_for_sync()?;
@@ -385,16 +385,15 @@ fn adopt(
             }
         }
         let current = crate::sync::sealing::key_of(vault)?;
-        crate::sync::sealing::add_identity_seal(inner, &current, &key)
+        crate::sync::sealing::add_identity_seal(inner, &current, key)
             .map_err(|_| MobileError::StorageFailed)?;
         rewriting.set(true);
         install_adopted_vault(vault, key, payload, secret, plan.recovery.clone())?;
-        crate::sync::sealing::keep_identity_seal(inner, &key);
-        crate::sync::join_kit::keep_seal_for(inner, &key);
+        crate::sync::sealing::keep_identity_seal(inner, key);
+        crate::sync::join_kit::keep_seal_for(inner, key);
         core.finish_sync_adoption(expected_epoch)?;
         Ok(kept_kit.is_none().then(|| plan.text.to_string()))
     });
-    key.zeroize();
     result.map_err(|error| match error {
         MobileError::SyncStale => SyncFailure::VaultChanged,
         MobileError::Locked => SyncFailure::Locked,
@@ -414,7 +413,7 @@ pub(crate) fn recovery_for(key: &[u8; 32], kit: &str) -> Result<PreparedRecovery
 
 pub(crate) fn install_adopted_vault(
     vault: &mut UnlockedVault,
-    key: [u8; 32],
+    key: &[u8; 32],
     payload: VaultPayload,
     secret: &str,
     recovery: PreparedRecovery,
@@ -422,7 +421,7 @@ pub(crate) fn install_adopted_vault(
     let kdf = master_password_kdf_params();
     let wrapping =
         zeroize::Zeroizing::new(derive_key(secret, &kdf).map_err(|_| MobileError::Internal)?);
-    let key_wrap = encrypt_bytes(&wrapping, &key, WRAP_AAD).map_err(|_| MobileError::Internal)?;
+    let key_wrap = encrypt_bytes(&wrapping, key, WRAP_AAD).map_err(|_| MobileError::Internal)?;
     let PreparedRecovery {
         wrap: recovery_wrap,
         kdf: recovery_kdf,
@@ -704,8 +703,8 @@ fn resume_join(
     journal: Journal,
     secrets: JoinSecrets<'_>,
 ) -> Result<SyncJoinStatus, SyncFailure> {
-    let key = Zeroizing::new(journal.key());
-    if crate::sync::key::vault_holds_key(session, &key)? {
+    let key = journal.key();
+    if crate::sync::key::vault_holds_key(session, key)? {
         let server: StateView = parse(
             &client
                 .get(PATH_STATE, MAX_RESPONSE_BYTES as i64)
@@ -731,12 +730,12 @@ fn resume_join(
         });
     }
     let phone_key = crate::sync::sealing::session_key(session)?;
-    let synced = fetch_synced_vault(inner, client, &pending, &key, journal.epoch_after)?;
+    let synced = fetch_synced_vault(inner, client, &pending, key, journal.epoch_after)?;
     record_synced(inner, &mut pending, identity, &synced, &phone_key)?;
     let text = Zeroizing::new(journal.recovery_kit().ok_or(SyncFailure::Internal)?);
     let remembered = secrets.kept_kit != Some(text.as_str());
     if remembered {
-        crate::sync::join_kit::remember(inner, &text, journal.epoch_after, &[&phone_key, &key])?;
+        crate::sync::join_kit::remember(inner, &text, journal.epoch_after, &[&phone_key, key])?;
     }
     let plan = JoinKit {
         text,
@@ -784,11 +783,11 @@ fn finish_join(
     secrets: JoinSecrets<'_>,
     plan: JoinKit,
 ) -> Result<SyncJoinStatus, SyncFailure> {
-    let key = Zeroizing::new(journal.key());
+    let key = journal.key();
     if synced.server.activated_epoch < journal.epoch_after {
         activate(inner, client, identity, journal)?;
     }
-    crate::sync::key_check::record(inner, &pending.vault_id, journal.epoch_after, &key)?;
+    crate::sync::key_check::record(inner, &pending.vault_id, journal.epoch_after, key)?;
     let expected_epoch = session
         .with_core(|core| Ok(core.sync_epoch()))
         .map_err(|_| SyncFailure::Locked)?;
@@ -806,7 +805,7 @@ fn finish_join(
         inner,
         session,
         expected_epoch,
-        (*key, synced.payload),
+        (key, synced.payload),
         secrets,
         &plan,
         &rewriting,

@@ -1,6 +1,6 @@
 use std::fmt;
 
-use sesame_core::storage::MAX_ITEM_TAG_LENGTH;
+use sesame_core::storage::{MAX_ITEM_TAG_LENGTH, VAULT_CHANGED_ON_DISK};
 use sesame_core::VAULT_SIZE_LIMIT_MESSAGE;
 
 use crate::health::PolicyRule;
@@ -68,6 +68,7 @@ pub enum MobileError {
     UpgradeNotSaved,
     VaultDamaged,
     VaultUnreadable,
+    VaultChangedOnDisk,
     Validation {
         reason: ValidationReason,
         key: String,
@@ -138,6 +139,7 @@ impl fmt::Display for MobileError {
                 "Sesame could not open the vault file because it is damaged or in a form Sesame cannot use."
             }
             Self::VaultUnreadable => "Sesame could not read the vault file.",
+            Self::VaultChangedOnDisk => VAULT_CHANGED_ON_DISK,
             Self::UpgradeNotSaved => {
                 "Sesame could not keep a copy of this vault before upgrading it, so the vault was not changed."
             }
@@ -157,6 +159,7 @@ struct CoreMessage {
 enum Outcome {
     NotFound,
     IdTaken,
+    ChangedOnDisk,
     Invalid(ValidationReason, &'static str),
 }
 
@@ -262,6 +265,10 @@ const KNOWN_CORE_MESSAGES: &[CoreMessage] = &[
         text: VAULT_SIZE_LIMIT_MESSAGE,
         outcome: Outcome::Invalid(ValidationReason::VaultFull, "vault"),
     },
+    CoreMessage {
+        text: VAULT_CHANGED_ON_DISK,
+        outcome: Outcome::ChangedOnDisk,
+    },
 ];
 
 pub(crate) fn known_core_error(message: &str) -> Option<MobileError> {
@@ -274,6 +281,7 @@ pub(crate) fn known_core_error(message: &str) -> Option<MobileError> {
     Some(match known.outcome {
         Outcome::NotFound => MobileError::ItemNotFound,
         Outcome::IdTaken => MobileError::IdTaken,
+        Outcome::ChangedOnDisk => MobileError::VaultChangedOnDisk,
         Outcome::Invalid(reason, field) => MobileError::invalid(reason, field),
     })
 }

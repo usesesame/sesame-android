@@ -209,6 +209,7 @@ enum class VaultErrorKind {
     UpgradeNotSaved,
     VaultDamaged,
     VaultUnreadable,
+    VaultChangedOnDisk,
 }
 
 class VaultException(

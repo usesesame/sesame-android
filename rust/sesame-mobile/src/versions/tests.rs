@@ -224,3 +224,32 @@ fn an_unknown_expired_foreign_or_deleted_version_is_refused_without_writing() {
         Some(MobileError::ItemNotFound)
     );
 }
+
+#[test]
+fn an_old_password_stays_in_history_after_many_later_changes() {
+    let directory = TestDir::new();
+    let mut core = writable_core(&directory);
+    for round in 0..30_u32 {
+        save(
+            &mut core,
+            ItemDraft::edit(ItemKind::Login, LOGIN_ID, 3 + round, "Harbor login")
+                .with_secret("password", &format!("fictional-password-{round}")),
+        )
+        .expect("edited");
+        adjust(&mut core, |payload| {
+            for version in &mut payload.history {
+                version.captured_at -= 60;
+            }
+        });
+    }
+
+    let mut core = reopened(&directory);
+    let oldest = core
+        .history(LOGIN_ID)
+        .expect("history")
+        .last()
+        .map(|entry| entry.version.clone())
+        .expect("oldest version");
+    core.restore_version(LOGIN_ID, &oldest).expect("restored");
+    assert_eq!(stored_login(&core, LOGIN_ID).password, OLD_LOGIN_PASSWORD);
+}

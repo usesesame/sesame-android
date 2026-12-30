@@ -115,7 +115,7 @@ fn require_unlocked(session: &VaultSession) -> Result<(), SyncFailure> {
     Ok(())
 }
 
-fn session_epoch(session: &VaultSession) -> Result<u64, SyncFailure> {
+pub(crate) fn session_epoch(session: &VaultSession) -> Result<u64, SyncFailure> {
     session
         .with_core(|core| Ok(core.sync_epoch()))
         .map_err(|_| SyncFailure::Locked)
