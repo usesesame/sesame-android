@@ -85,6 +85,7 @@ enum class PreviewScreen {
     ImportPassword,
     Unlock,
     UnlockBiometric,
+    UnlockAfterUpdate,
     Vault,
     VaultFavourites,
     VaultFilter,
@@ -430,73 +431,42 @@ private val previewCodeRows = listOf(
     CodeRow("2", "Example mail", "river@mailbox.example.test", CurrentCode("075318", 4, 30)),
 )
 
-private val previewHealth = HealthReport(
-    loginCount = 12,
-    cleanCount = 6,
-    categories = listOf(
-        HealthCategory(
-            FindingKind.Reused,
-            3,
-            listOf(
-                HealthItem("1", "Example mail", "river.otter@example.test", listOf(FindingKind.Reused)),
-                HealthItem("2", "Example shop", "otter.river", listOf(FindingKind.Reused)),
-                HealthItem("3", "Example forum", "river", listOf(FindingKind.Reused, FindingKind.Old)),
-            ),
-        ),
-        HealthCategory(FindingKind.CompromisedPattern, 0, emptyList()),
-        HealthCategory(
-            FindingKind.Weak,
-            1,
-            listOf(HealthItem("4", "Example router login", "admin", listOf(FindingKind.Weak, FindingKind.Common))),
-        ),
-        HealthCategory(
-            FindingKind.Common,
-            1,
-            listOf(HealthItem("4", "Example router login", "admin", listOf(FindingKind.Weak, FindingKind.Common))),
-        ),
-        HealthCategory(
-            FindingKind.Old,
-            1,
-            listOf(HealthItem("3", "Example forum", "river", listOf(FindingKind.Reused, FindingKind.Old))),
-        ),
-        HealthCategory(
-            FindingKind.Duplicate,
-            1,
-            listOf(HealthItem("5", "Example shop", "otter.river", listOf(FindingKind.Duplicate))),
-        ),
-        HealthCategory(
-            FindingKind.MissingWebsite,
-            1,
-            listOf(HealthItem("6", "Example library", "river.otter", listOf(FindingKind.MissingWebsite))),
-        ),
-        HealthCategory(
-            FindingKind.MissingTwoFactor,
-            1,
-            listOf(HealthItem("7", "Example bank", "river.otter", listOf(FindingKind.MissingTwoFactor))),
-        ),
-        HealthCategory(
-            FindingKind.MissingRecovery,
-            1,
-            listOf(HealthItem("8", "Example forum", "river.otter", listOf(FindingKind.MissingRecovery))),
-        ),
-        HealthCategory(
-            FindingKind.ExpiredCard,
-            1,
-            listOf(HealthItem("9", "Example travel card", "Fictional debit", listOf(FindingKind.ExpiredCard), ItemKind.Card)),
-        ),
-        HealthCategory(
-            FindingKind.ExpiringCard,
-            1,
-            listOf(HealthItem("10", "Example shop card", "Fictional credit", listOf(FindingKind.ExpiringCard), ItemKind.Card)),
-        ),
-        HealthCategory(
-            FindingKind.TwoFactorSite,
-            1,
-            listOf(HealthItem("11", "Example shop", "shop.example.test", listOf(FindingKind.TwoFactorSite))),
-        ),
+private fun previewFinding(id: String, title: String, subtitle: String, kind: ItemKind = ItemKind.Login) =
+    HealthItem(id, title, subtitle, emptyList(), kind)
+
+private val previewRouter = previewFinding("4", "Example router login", "admin")
+private val previewShop = previewFinding("2", "Example shop", "otter.river")
+private val previewForum = previewFinding("3", "Example forum", "river")
+private val previewLibrary = previewFinding("6", "Example library", "river.otter")
+
+private val previewHealth = previewReport(
+    FindingKind.Weak to listOf(previewRouter),
+    FindingKind.Common to listOf(previewRouter),
+    FindingKind.Reused to listOf(
+        previewForum,
+        previewFinding("1", "Example mail", "river.otter@example.test"),
+        previewShop,
     ),
-    reuseGroups = listOf(ReuseGroup(1, listOf("1", "2", "3"))),
+    FindingKind.ExpiredCard to listOf(previewFinding("9", "Example travel card", "Fictional debit", ItemKind.Card)),
+    FindingKind.ExpiringCard to listOf(previewFinding("10", "Example shop card", "Fictional credit", ItemKind.Card)),
+    FindingKind.Old to listOf(previewForum, previewLibrary),
+    FindingKind.Duplicate to listOf(previewShop),
+    FindingKind.MissingWebsite to listOf(previewLibrary),
+    FindingKind.MissingTwoFactor to listOf(previewFinding("7", "Example bank", "river.otter"), previewLibrary),
+    FindingKind.TwoFactorSite to listOf(previewShop),
 )
+
+private fun previewReport(vararg found: Pair<FindingKind, List<HealthItem>>): HealthReport {
+    val items = found.toMap().mapValues { (_, logins) ->
+        logins.map { login -> login.copy(kinds = found.filter { login in it.second }.map { it.first }) }
+    }
+    return HealthReport(
+        loginCount = 12,
+        cleanCount = 8,
+        categories = FindingKind.entries.map { HealthCategory(it, items[it].orEmpty().size, items[it].orEmpty()) },
+        reuseGroups = listOf(ReuseGroup(1, listOf("1", "2", "3"))),
+    )
+}
 
 private val previewTrash = listOf(
     TrashEntry(ItemSummary("1", ItemKind.Login, "Example mail", "river.otter@example.test", false, null), 1_700_000_000UL),
@@ -526,7 +496,7 @@ fun PreviewGallery(screen: PreviewScreen, dark: Boolean = false, fontScale: Floa
                 PreviewScreen.Welcome -> WelcomeScreen(error = null, onCreate = {}, onBringVault = {})
                 PreviewScreen.BringVault -> BringVaultScreen(
                     onBack = {},
-                    onFromComputer = {},
+                    onFromComputer = null,
                     onFromFile = {},
                     onJoinSync = {},
                 )
@@ -688,6 +658,16 @@ fun PreviewGallery(screen: PreviewScreen, dark: Boolean = false, fontScale: Floa
                     secondaryLabel = "Use recovery kit",
                     onSecondary = {},
                     onBiometric = {},
+                )
+                PreviewScreen.UnlockAfterUpdate -> UnlockScreen(
+                    title = Copy.UNLOCK_TITLE,
+                    body = BiometricCopy.OFF_AFTER_UPDATE,
+                    password = password,
+                    error = null,
+                    busy = false,
+                    onUnlock = {},
+                    secondaryLabel = "Use recovery kit",
+                    onSecondary = {},
                 )
                 PreviewScreen.Vault -> PreviewFrame(Destination.Vault) {
                     VaultScreen(empty, null, null, previewHome, {}, {})

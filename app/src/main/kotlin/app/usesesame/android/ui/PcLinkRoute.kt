@@ -57,6 +57,7 @@ fun PcLinkRoute(
             error = model.error,
             notice = model.notice,
             passwordError = model.passwordError,
+            pairingOffered = model.pairingOffered,
         ),
         actions = PcLinkActions(
             onBack = back,

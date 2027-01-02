@@ -9,6 +9,7 @@ import app.usesesame.android.session.SessionHolder
 import app.usesesame.android.vault.FindingKind
 import app.usesesame.android.vault.HealthItem
 import app.usesesame.android.vault.HealthReport
+import app.usesesame.android.vault.ReuseGroup
 import app.usesesame.android.vault.VaultErrorKind
 import app.usesesame.android.vault.VaultException
 
@@ -20,43 +21,55 @@ sealed interface HealthContent {
     class Failed(val kind: VaultErrorKind) : HealthContent
 }
 
-class HealthRowGroup(val heading: String?, val items: List<HealthItem>)
+class HealthSet(val heading: String?, val items: List<HealthItem>)
 
-class HealthSection(val kind: FindingKind, val count: Int, val groups: List<HealthRowGroup>)
+class HealthSection(val title: String, val hint: String?, val count: Int, val sets: List<HealthSet>)
 
-class HealthLayout(val sections: List<HealthSection>, val clear: List<FindingKind>)
+class HealthLayout(
+    val everything: List<HealthItem>,
+    val kinds: Map<FindingKind, List<HealthItem>>,
+    val reused: List<HealthSet>,
+    val passed: List<FindingKind>,
+) {
+    fun shown(chosen: FindingKind?): FindingKind? =
+        if (kinds.size == 1 || everything.isEmpty()) kinds.keys.firstOrNull() else chosen?.takeIf { it in kinds }
 
-fun healthLayout(report: HealthReport): HealthLayout {
-    val sections = mutableListOf<HealthSection>()
-    val clear = mutableListOf<FindingKind>()
-    for (category in report.categories) {
-        if (category.count == 0 || category.items.isEmpty()) {
-            clear.add(category.kind)
-            continue
+    fun sections(chosen: FindingKind?): List<HealthSection> {
+        if (chosen != null) {
+            val items = kinds.getValue(chosen)
+            val sets = if (chosen == FindingKind.Reused) reused else listOf(HealthSet(null, items))
+            return listOf(HealthSection(HealthCopy.title(chosen), HealthCopy.hint(chosen), items.size, sets))
         }
-        val groups = if (category.kind == FindingKind.Reused && report.reuseGroups.isNotEmpty()) {
-            reusedGroups(category.items, report)
-        } else {
-            listOf(HealthRowGroup(null, category.items))
-        }
-        sections.add(HealthSection(category.kind, category.count, groups))
+        val (urgent, later) = everything.partition { it.kinds.first().urgent }
+        return listOf(HealthCopy.FIRST to urgent, HealthCopy.LATER to later)
+            .filter { (_, items) -> items.isNotEmpty() }
+            .map { (title, items) -> HealthSection(title, null, items.size, listOf(HealthSet(null, items))) }
     }
-    return HealthLayout(sections, clear)
+
+    fun first(chosen: FindingKind?): HealthItem? =
+        if (everything.isEmpty()) null else sections(chosen).first().sets.first().items.first()
 }
 
-private fun reusedGroups(items: List<HealthItem>, report: HealthReport): List<HealthRowGroup> {
+fun healthLayout(report: HealthReport): HealthLayout {
+    val found = report.categories.filter { it.items.isNotEmpty() }
+    val problems = found.filter { it.kind != FindingKind.TwoFactorSite }
+    val kinds = found.associate { it.kind to it.items }
+    return HealthLayout(
+        everything = problems.flatMap { it.items }.distinctBy { it.id },
+        kinds = kinds,
+        reused = reusedSets(kinds[FindingKind.Reused].orEmpty(), report.reuseGroups),
+        passed = report.categories.filter { it.items.isEmpty() }.map { it.kind },
+    )
+}
+
+private fun reusedSets(items: List<HealthItem>, groups: List<ReuseGroup>): List<HealthSet> {
     val byId = items.associateBy { it.id }
-    val placed = mutableSetOf<String>()
-    val groups = mutableListOf<HealthRowGroup>()
-    for (group in report.reuseGroups.sortedBy { it.group }) {
-        val members = group.itemIds.mapNotNull { byId[it] }
-        if (members.isEmpty()) continue
-        placed.addAll(members.map { it.id })
-        groups.add(HealthRowGroup(HealthCopy.sameOn(members.size), members))
-    }
-    val rest = items.filter { it.id !in placed }
-    if (rest.isNotEmpty()) groups.add(HealthRowGroup(null, rest))
-    return groups
+    val sets = groups.sortedBy { it.group }
+        .map { group -> group.itemIds.mapNotNull(byId::get) }
+        .filter { it.isNotEmpty() }
+    val rest = items - sets.flatten().toSet()
+    return sets.map { HealthSet(HealthCopy.sameOn(it.size), it) } +
+        listOf(HealthSet(null, rest)).filter { it.items.isNotEmpty() }
 }
 
 class HealthViewModel(

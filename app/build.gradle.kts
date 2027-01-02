@@ -22,6 +22,7 @@ val releaseSigningConfigured = releaseSigningProperties.all {
 }
 val sesameApiBaseUrl = providers.gradleProperty("sesameApiBaseUrl")
     .orElse("https://api.usesesame.app")
+val pcLinkTest = providers.gradleProperty("sesamePcLinkTest").orNull == "true"
 val sesameCapabilityPublicKey = providers.gradleProperty("sesameCapabilityPublicKey")
     .orElse("4Jkz31HhLZSXBOtHxk4fWtJzlOr6p_67jtb2ZU3SV6I")
 
@@ -35,12 +36,13 @@ android {
         applicationId = "app.usesesame.passwords"
         minSdk = 30
         targetSdk = 36
-        versionCode = 1
-        versionName = "0.1.0"
+        versionCode = 4
+        versionName = "0.3.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
         buildConfigField("String", "sesameApiBaseUrl", "\"${sesameApiBaseUrl.get()}\"")
         buildConfigField("String", "sesameCapabilityPublicKey", "\"${sesameCapabilityPublicKey.get()}\"")
+        buildConfigField("boolean", "pcLinkOffered", "false")
 
         ndk {
             abiFilters += listOf("arm64-v8a", "x86_64")
@@ -61,8 +63,10 @@ android {
     buildTypes {
         debug {
             when {
-                providers.gradleProperty("sesamePcLinkTest").orNull == "true" ->
+                pcLinkTest -> {
                     applicationIdSuffix = ".pclinkvalidation"
+                    buildConfigField("boolean", "pcLinkOffered", "true")
+                }
                 providers.gradleProperty("sesameIsolatedTest").orNull == "true" ->
                     applicationIdSuffix = ".journey"
             }

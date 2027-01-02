@@ -426,9 +426,13 @@ private fun MainRoot() {
 
         !hasVault && pickedFile == null && bringVaultOpen -> BringVaultScreen(
             onBack = { bringVaultOpen = false },
-            onFromComputer = {
-                error = null
-                pcLinkOpen = true
+            onFromComputer = if (pcLink.pairingOffered) {
+                {
+                    error = null
+                    pcLinkOpen = true
+                }
+            } else {
+                null
             },
             onFromFile = { picker.launch(arrayOf("*/*")) },
             onJoinSync = {
@@ -485,7 +489,11 @@ private fun MainRoot() {
 
         else -> UnlockScreen(
             title = if (recoveryUnlock) "Use recovery kit" else Copy.UNLOCK_TITLE,
-            body = if (recoveryUnlock) "You'll choose a new master password next." else null,
+            body = when {
+                recoveryUnlock -> "You'll choose a new master password next."
+                app.oldQuickUnlock.wasOn -> BiometricCopy.OFF_AFTER_UPDATE
+                else -> null
+            },
             password = password,
             error = error,
             busy = busy,
@@ -691,7 +699,7 @@ private fun UnlockedRoot(
                                 onOpenImport = { onSetImportOpen(true) },
                                 onOpenPasswordChange = { passwordChangeOpen = true },
                                 onOpenRecovery = recovery::show,
-                                onOpenPcLink = { pcLinkOpen = true },
+                                onOpenPcLink = if (pcLink.reachable) ({ pcLinkOpen = true }) else null,
                                 pcLinkDetail = pcLink.summary,
                                 onOpenSync = { onSetSyncOpen(true) },
                                 syncDetail = sync.summary,

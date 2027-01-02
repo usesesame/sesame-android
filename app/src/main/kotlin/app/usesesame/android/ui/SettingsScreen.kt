@@ -22,7 +22,7 @@ fun SettingsScreen(
     onOpenImport: () -> Unit = {},
     onOpenPasswordChange: () -> Unit = {},
     onOpenRecovery: () -> Unit = {},
-    onOpenPcLink: () -> Unit = {},
+    onOpenPcLink: (() -> Unit)? = null,
     pcLinkDetail: String? = null,
     onOpenSync: () -> Unit = {},
     syncDetail: String? = null,
@@ -48,7 +48,9 @@ fun SettingsScreen(
                 Copy.SECTION_VAULT,
                 { NavigationRow(Copy.FOLDERS, onOpenFolders) },
                 { NavigationRow(ImportCopy.OPEN_ACTION, onOpenImport) },
-                { NavigationRow(PcLinkCopy.SETTINGS_ENTRY, onOpenPcLink, detail = pcLinkDetail) },
+                onOpenPcLink?.let { open ->
+                    { NavigationRow(PcLinkCopy.SETTINGS_ENTRY, open, detail = pcLinkDetail) }
+                },
                 { NavigationRow(SyncCopy.SETTINGS_ENTRY, onOpenSync, detail = syncDetail) },
             )
             SettingsGroup(
@@ -89,7 +91,7 @@ private fun biometricRow(
 }
 
 @Composable
-private fun SettingsGroup(label: String, vararg rows: @Composable () -> Unit) {
+private fun SettingsGroup(label: String, vararg rows: (@Composable () -> Unit)?) {
     SectionLabel(label, Modifier.padding(top = Spacing.s5, bottom = Spacing.s3))
-    CardList(rows.toList()) { row -> row() }
+    CardList(rows.filterNotNull()) { row -> row() }
 }
