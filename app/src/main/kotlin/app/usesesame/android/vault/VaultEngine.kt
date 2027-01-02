@@ -97,18 +97,18 @@ class ReleasedLogin(
     }
 }
 
-enum class FindingKind {
-    Reused,
-    CompromisedPattern,
-    Weak,
-    Common,
+enum class FindingKind(val urgent: Boolean = false) {
+    Weak(urgent = true),
+    Common(urgent = true),
+    Reused(urgent = true),
+    CompromisedPattern(urgent = true),
+    ExpiredCard(urgent = true),
+    ExpiringCard,
     Old,
     Duplicate,
     MissingWebsite,
     MissingTwoFactor,
     MissingRecovery,
-    ExpiredCard,
-    ExpiringCard,
     TwoFactorSite,
 }
 

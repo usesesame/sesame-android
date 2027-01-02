@@ -18,33 +18,33 @@ use crate::password::password_text;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, uniffi::Enum)]
 pub enum FindingKind {
-    Reused,
-    CompromisedPattern,
     Weak,
     Common,
+    Reused,
+    CompromisedPattern,
+    ExpiredCard,
+    ExpiringCard,
     Old,
     Duplicate,
     MissingWebsite,
     MissingTwoFactor,
     MissingRecovery,
-    ExpiredCard,
-    ExpiringCard,
     TwoFactorSite,
 }
 
 impl FindingKind {
     const ORDER: [FindingKind; 12] = [
-        FindingKind::Reused,
-        FindingKind::CompromisedPattern,
         FindingKind::Weak,
         FindingKind::Common,
+        FindingKind::Reused,
+        FindingKind::CompromisedPattern,
+        FindingKind::ExpiredCard,
+        FindingKind::ExpiringCard,
         FindingKind::Old,
         FindingKind::Duplicate,
         FindingKind::MissingWebsite,
         FindingKind::MissingTwoFactor,
         FindingKind::MissingRecovery,
-        FindingKind::ExpiredCard,
-        FindingKind::ExpiringCard,
         FindingKind::TwoFactorSite,
     ];
 
@@ -57,6 +57,13 @@ impl FindingKind {
             "old-password" => Some(Self::Old),
             _ => None,
         }
+    }
+
+    fn needs_a_look(self) -> bool {
+        matches!(
+            self,
+            Self::Weak | Self::Common | Self::Reused | Self::CompromisedPattern
+        )
     }
 }
 
@@ -202,7 +209,7 @@ pub(crate) fn report_for(payload: &VaultPayload) -> Result<HealthReport, MobileE
         }
         kinds.sort();
         kinds.dedup();
-        if kinds.iter().all(|kind| *kind == FindingKind::TwoFactorSite) {
+        if !kinds.iter().any(|kind| kind.needs_a_look()) {
             clean += 1;
         }
         if kinds.is_empty() {
