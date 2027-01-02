@@ -377,7 +377,7 @@ private fun MainRoot() {
             onRemoved = { refreshStatus() },
         )
 
-        pcLinkOpen && !unlocked -> PcLinkRoute(
+        pcLinkOpen && pcLink.reachable && !unlocked -> PcLinkRoute(
             model = pcLink,
             onClose = { pcLinkOpen = false },
             firstImport = !hasVault,
@@ -426,7 +426,7 @@ private fun MainRoot() {
 
         !hasVault && pickedFile == null && bringVaultOpen -> BringVaultScreen(
             onBack = { bringVaultOpen = false },
-            onFromComputer = if (BuildConfig.pcLinkOffered) {
+            onFromComputer = if (pcLink.pairingOffered) {
                 {
                     error = null
                     pcLinkOpen = true
@@ -618,7 +618,7 @@ private fun UnlockedRoot(
         }, onClose = {})
         return
     }
-    if (pcLinkOpen) {
+    if (pcLinkOpen && pcLink.reachable) {
         PcLinkRoute(pcLink, { pcLinkOpen = false }, firstImport = false)
         return
     }
@@ -695,7 +695,7 @@ private fun UnlockedRoot(
                                 onOpenImport = { onSetImportOpen(true) },
                                 onOpenPasswordChange = { passwordChangeOpen = true },
                                 onOpenRecovery = recovery::show,
-                                onOpenPcLink = if (BuildConfig.pcLinkOffered) ({ pcLinkOpen = true }) else null,
+                                onOpenPcLink = if (pcLink.reachable) ({ pcLinkOpen = true }) else null,
                                 pcLinkDetail = pcLink.summary,
                                 onOpenSync = { onSetSyncOpen(true) },
                                 syncDetail = sync.summary,

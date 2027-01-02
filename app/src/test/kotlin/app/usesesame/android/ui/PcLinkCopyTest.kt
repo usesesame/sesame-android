@@ -1,6 +1,5 @@
 package app.usesesame.android.ui
 
-import app.usesesame.android.BuildConfig
 import app.usesesame.android.pclink.PcLinkBrokenReason
 import app.usesesame.android.pclink.PcLinkErrorKind
 import app.usesesame.android.pclink.PcLinkException
@@ -12,11 +11,6 @@ import java.time.ZoneOffset
 import java.util.Locale
 
 class PcLinkCopyTest {
-    @Test
-    fun anOrdinaryBuildDoesNotOfferPcLink() {
-        assertFalse(BuildConfig.pcLinkOffered)
-    }
-
     @Test
     fun everyLinkErrorHasAPlainSentence() {
         PcLinkErrorKind.entries.forEach { kind ->

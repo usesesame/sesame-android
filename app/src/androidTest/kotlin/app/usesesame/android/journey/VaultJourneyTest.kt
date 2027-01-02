@@ -14,6 +14,8 @@ import app.usesesame.android.ui.BackupCopy
 import app.usesesame.android.ui.Copy
 import app.usesesame.android.ui.ImportCopy
 import app.usesesame.android.ui.PasswordChangeCopy
+import app.usesesame.android.ui.PcLinkCopy
+import app.usesesame.android.ui.SyncCopy
 import org.junit.After
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -55,6 +57,15 @@ class VaultJourneyTest {
     }
 
     @Test
+    fun bringingAVaultDoesNotOfferPcLink() {
+        ActivityScenario.launch(MainActivity::class.java).use {
+            click(Copy.WELCOME_HAVE_VAULT)
+            await(Copy.BRING_FILE)
+            assertFalse(device.hasObject(By.text(Copy.BRING_COMPUTER)))
+        }
+    }
+
+    @Test
     fun itemManagementAndTagEditorAreReachable() {
         vault.replaceWithFictionalVault()
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
@@ -84,6 +95,8 @@ class VaultJourneyTest {
             click(Copy.MORE)
             click(Copy.SETTINGS)
             await(Copy.FOLDERS)
+            scrollTo(By.text(SyncCopy.SETTINGS_ENTRY))
+            assertFalse(device.hasObject(By.text(PcLinkCopy.SETTINGS_ENTRY)))
             click(ImportCopy.OPEN_ACTION)
             await(ImportCopy.CHOOSE_FILE)
             device.pressBack()

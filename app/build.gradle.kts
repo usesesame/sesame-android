@@ -42,7 +42,7 @@ android {
 
         buildConfigField("String", "sesameApiBaseUrl", "\"${sesameApiBaseUrl.get()}\"")
         buildConfigField("String", "sesameCapabilityPublicKey", "\"${sesameCapabilityPublicKey.get()}\"")
-        buildConfigField("boolean", "pcLinkOffered", pcLinkTest.toString())
+        buildConfigField("boolean", "pcLinkOffered", "false")
 
         ndk {
             abiFilters += listOf("arm64-v8a", "x86_64")
@@ -63,8 +63,10 @@ android {
     buildTypes {
         debug {
             when {
-                pcLinkTest ->
+                pcLinkTest -> {
                     applicationIdSuffix = ".pclinkvalidation"
+                    buildConfigField("boolean", "pcLinkOffered", "true")
+                }
                 providers.gradleProperty("sesameIsolatedTest").orNull == "true" ->
                     applicationIdSuffix = ".journey"
             }
