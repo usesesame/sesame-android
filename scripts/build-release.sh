@@ -30,6 +30,6 @@ scripts/check-16k.sh "$apk"
 scripts/check-native-paths.sh "$apk"
 
 cp "$apk" "$out/sesame-android-$version-unsigned.apk"
-cp "$aab" "$out/sesame-android-$version-unsigned.aab"
+scripts/sort-bundle.sh "$aab" "$out/sesame-android-$version-unsigned.aab"
 (cd "$out" && sha256sum "sesame-android-$version-unsigned.apk" "sesame-android-$version-unsigned.aab" > SHA256SUMS.unsigned)
 cat "$out/SHA256SUMS.unsigned"

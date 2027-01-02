@@ -11,6 +11,10 @@ kotlin {
     }
 }
 
+composeCompiler {
+    includeComposeMappingFile.set(false)
+}
+
 val releaseSigningProperties = listOf(
     "sesameReleaseStoreFile",
     "sesameReleaseStorePassword",
