@@ -1505,6 +1505,24 @@ fun UnlockBiometricLarge() {
 
 @Preview
 @Composable
+fun UnlockAfterUpdateLight() {
+    PreviewGallery(PreviewScreen.UnlockAfterUpdate, dark = false, fontScale = 1f)
+}
+
+@Preview
+@Composable
+fun UnlockAfterUpdateDark() {
+    PreviewGallery(PreviewScreen.UnlockAfterUpdate, dark = true, fontScale = 1f)
+}
+
+@Preview
+@Composable
+fun UnlockAfterUpdateLarge() {
+    PreviewGallery(PreviewScreen.UnlockAfterUpdate, dark = false, fontScale = 2f)
+}
+
+@Preview
+@Composable
 fun SettingsNothingEnrolledLight() {
     PreviewGallery(PreviewScreen.SettingsNothingEnrolled, dark = false, fontScale = 1f)
 }

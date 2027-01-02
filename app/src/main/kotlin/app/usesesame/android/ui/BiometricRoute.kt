@@ -82,6 +82,8 @@ object BiometricCopy {
     const val PROMPT_DISMISS = "Use master password"
     const val NOTHING_ENROLLED = "Add a fingerprint or face in Android settings first"
     const val ENROLL_UNAVAILABLE = "Open Android settings and add a fingerprint or face there."
+    const val OFF_AFTER_UPDATE =
+        "This update turned off unlocking with your fingerprint, face or phone PIN. Use your master password or recovery kit."
     private const val LOCKED_OUT = "Too many tries. Try again later."
     private const val SENSOR_FAILED = "The sensor didn't work. Try again."
     private const val TURNED_OFF =

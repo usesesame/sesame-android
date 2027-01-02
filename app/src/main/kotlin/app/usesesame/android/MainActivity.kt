@@ -489,7 +489,11 @@ private fun MainRoot() {
 
         else -> UnlockScreen(
             title = if (recoveryUnlock) "Use recovery kit" else Copy.UNLOCK_TITLE,
-            body = if (recoveryUnlock) "You'll choose a new master password next." else null,
+            body = when {
+                recoveryUnlock -> "You'll choose a new master password next."
+                app.oldQuickUnlock.wasOn -> BiometricCopy.OFF_AFTER_UPDATE
+                else -> null
+            },
             password = password,
             error = error,
             busy = busy,
