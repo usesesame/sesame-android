@@ -9,6 +9,13 @@ import androidx.test.uiautomator.UiDevice
 import androidx.test.uiautomator.UiObject2
 import androidx.test.uiautomator.Until
 import app.usesesame.android.MainActivity
+import app.usesesame.android.pclink.AndroidPcLinkCipher
+import app.usesesame.android.pclink.AndroidPcLinkKeys
+import app.usesesame.android.pclink.PcLinkAliases
+import app.usesesame.android.pclink.PcLinkFileStore
+import app.usesesame.android.pclink.PcLinkLoad
+import app.usesesame.android.pclink.PcLinkRecord
+import app.usesesame.android.pclink.PcWire
 import app.usesesame.android.sesame
 import app.usesesame.android.ui.BackupCopy
 import app.usesesame.android.ui.Copy
@@ -16,7 +23,9 @@ import app.usesesame.android.ui.ImportCopy
 import app.usesesame.android.ui.PasswordChangeCopy
 import app.usesesame.android.ui.PcLinkCopy
 import app.usesesame.android.ui.SyncCopy
+import java.io.File
 import org.junit.After
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -52,7 +61,7 @@ class VaultJourneyTest {
             click(Copy.CREATE_ACTION)
             await(Copy.SETUP_PASSWORDS_DIFFER)
             assertFalse(app.sessions.isUnlocked())
-            assertFalse(java.io.File(app.repository.vaultPath).exists())
+            assertFalse(File(app.repository.vaultPath).exists())
         }
     }
 
@@ -112,6 +121,47 @@ class VaultJourneyTest {
             click(Copy.LOCK)
             await(Copy.UNLOCK_TITLE)
             assertFalse(app.sessions.isUnlocked())
+        }
+    }
+
+    @Test
+    fun aPcLinkThatWasNeverFinishedCanBeDiscarded() {
+        vault.replaceWithFictionalVault()
+        val cipher = AndroidPcLinkCipher()
+        val store = PcLinkFileStore(File(app.noBackupFilesDir, "pc-link/link.bin"), cipher)
+        val unfinished = PcLinkRecord(
+            active = false,
+            linkId = PcWire.randomIdentifier(),
+            vaultId = PcWire.randomIdentifier(),
+            vaultName = "Example vault",
+            desktopPin = "a".repeat(64),
+            caCertificate = "AQID",
+            leafCertificate = "BAUG",
+            signingKeyAlias = PcLinkAliases.SIGNING_PREFIX + PcWire.randomIdentifier(),
+            host = "192.168.1.20",
+            retrievalPort = 4433,
+            pairingPort = 4434,
+            scope = null,
+            lastRetrievedAt = null,
+        )
+        AndroidPcLinkKeys(cipher).ensureSigningKey(unfinished.signingKeyAlias)
+        store.save(unfinished)
+        try {
+            ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+                assertTrue("The unlock screen did not open the keyboard", scenario.awaitKeyboard(TIMEOUT))
+                field(Copy.MASTER_PASSWORD, MASTER_PASSWORD)
+                click(Copy.UNLOCK)
+                click(Copy.MORE)
+                click(Copy.SETTINGS)
+                clickScrolling(PcLinkCopy.SETTINGS_ENTRY)
+                await(PcLinkCopy.DISCARD_LINK)
+                assertFalse(device.hasObject(By.text(PcLinkCopy.FINISH_LINKING)))
+                click(PcLinkCopy.DISCARD_LINK)
+                await(PcLinkCopy.FORGOT_LOCAL)
+                assertEquals(PcLinkLoad.None, app.pcLink.load())
+            }
+        } finally {
+            app.pcLink.forgetVault(unfinished.vaultId)
         }
     }
 

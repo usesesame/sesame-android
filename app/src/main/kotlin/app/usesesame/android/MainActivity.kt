@@ -377,7 +377,7 @@ private fun MainRoot() {
             onRemoved = { refreshStatus() },
         )
 
-        pcLinkOpen && pcLink.reachable && !unlocked -> PcLinkRoute(
+        pcLinkOpen && !unlocked -> PcLinkRoute(
             model = pcLink,
             onClose = { pcLinkOpen = false },
             firstImport = !hasVault,
@@ -618,7 +618,7 @@ private fun UnlockedRoot(
         }, onClose = {})
         return
     }
-    if (pcLinkOpen && pcLink.reachable) {
+    if (pcLinkOpen) {
         PcLinkRoute(pcLink, { pcLinkOpen = false }, firstImport = false)
         return
     }
