@@ -1,49 +1,40 @@
 # Sesame for Android
 
-Sesame is a password manager that keeps your vault on your own phone. You can
-use it without an account and without a connection. Optional Sync keeps an
-encrypted copy on a server you choose, so the phone and your computer can share
-one vault.
-
-This app is not released yet, so there is nothing to download and you have to
-build it yourself. Nobody independent has reviewed it, so don't keep your only
-copy of important passwords in it.
+Sesame is a password manager that keeps your vault on your own phone. You don't
+need an account or a connection.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/screens-dark.png">
   <img src="docs/screens-light.png" alt="The unlock screen, the vault list, a saved login and the password checkup in Sesame for Android">
 </picture>
 
-The [desktop app](https://github.com/usesesame/sesame-desktop), the
-[browser extension](https://github.com/usesesame/sesame-browser-extension), the
-[server](https://github.com/usesesame/sesame-server) and the
-[website](https://github.com/usesesame/sesame-website) live in their own
-repositories.
+The app is in a small closed test on Google Play. Everyone else has to build it
+for now. Nobody independent has reviewed it yet, so don't keep your only copy of
+important passwords in it.
 
 ## What it does
 
-- Keeps logins, cards, identities, secure notes, Wi-Fi networks, SSH keys,
-  software licences, documents and records of your own design.
-- Fills logins in apps and in browsers it recognises, such as Chrome, Firefox,
-  Edge, Brave and Samsung Internet.
-- Unlocks with your master password, a fingerprint or your face, and opens with
-  a recovery kit if you forget the password.
-- Shows one-time codes, generates passwords and finds weak, reused and old ones
-  without a connection.
-- Imports from Bitwarden, 1Password, LastPass, Proton Pass, Chrome and other
-  managers.
-- Makes encrypted backups in the same vault format as the desktop app.
-- Syncs with the desktop app through the Sesame service or your own server.
-  Sync is off until you turn it on.
+- Saves logins, cards, identities, notes, Wi-Fi passwords, SSH keys, software
+  licences and documents.
+- Fills logins in apps and in browsers such as Chrome, Firefox, Edge, Brave and
+  Samsung Internet.
+- Unlocks with your master password, your fingerprint or your face. A recovery
+  kit opens it if you forget the password.
+- Shows two-factor codes, generates passwords and finds weak, reused and old
+  ones.
+- Imports from Bitwarden, 1Password, LastPass, Proton Pass, Chrome and others.
+- Makes encrypted backups that the desktop app can open too.
+- Syncs with the desktop app if you turn it on, through the Sesame service or
+  your own server.
 
 ## What is missing
 
-- It shows passkeys you made on the desktop, but it can't create or use them yet.
+- It shows passkeys from the desktop, but can't create or use them yet.
 - It has no PIN unlock and no check for breached passwords.
-- PC link, which copies a vault over your home network, is in the app but no
-  desktop release supports it yet.
+- PC link, which copies a vault over your home network, needs a desktop release
+  that supports it. There is none yet.
 - The tests run on an emulator. Fingerprint unlock and filling have not been
-  tried across real phones yet.
+  tried on many real phones yet.
 
 ## Build it
 
@@ -73,25 +64,21 @@ The first build downloads its own Rust toolchain and compiles the vault code, so
 it takes several minutes. Use a trial vault with made-up data, because removing
 the app deletes its vault.
 
-## Project structure
+## Read more
 
-- `app/` is the Android app, written in Kotlin with Jetpack Compose.
-- `rust/sesame-mobile/` holds the vault, import and Sync code. It builds on
-  `sesame-core` and `sesame-sync` from the desktop repository, so both apps read
-  and write the same vaults. Kotlin calls it through UniFFI.
-- `filltarget/` is a small sign-in app that the autofill tests fill.
-- `scripts/` holds the build, test and release scripts.
+- [Contributing](CONTRIBUTING.md): where things are, the tests and the rules.
+- [Releasing](RELEASING.md): how a version is built and signed.
+- [Security](SECURITY.md): how to report a problem.
 
-[CONTRIBUTING.md](CONTRIBUTING.md) explains the tests and the rules for changes,
-and [RELEASING.md](RELEASING.md) explains how a version is built and signed.
+The [desktop app](https://github.com/usesesame/sesame-desktop), the
+[browser extension](https://github.com/usesesame/sesame-browser-extension), the
+[server](https://github.com/usesesame/sesame-server) and the
+[website](https://github.com/usesesame/sesame-website) have their own
+repositories.
 
-## Licence and security
+## Licence
 
-Sesame is licensed under the
-[GNU Affero General Public License v3.0 or later](LICENSE). A modified build
-can't present itself as official Sesame, and the
+Sesame is free software under the [AGPL 3.0 or later](LICENSE). If you share a
+changed version, the
 [trademark policy](https://github.com/usesesame/sesame-desktop/blob/main/TRADEMARKS.md)
-says what it must rename.
-
-Report security problems through [SECURITY.md](SECURITY.md), not a public issue,
-and use made-up data in examples, screenshots and bug reports.
+says what to rename.
