@@ -4,6 +4,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.ViewModel
+import app.usesesame.android.BuildConfig
 import app.usesesame.android.pclink.PcCandidate
 import app.usesesame.android.pclink.PcDiscoveredPc
 import app.usesesame.android.pclink.PcEndpoint
@@ -68,6 +69,7 @@ class PcLinkViewModel(
     private val sessions: SessionHolder,
     private val repository: VaultRepository,
     private val scheduler: SearchScheduler,
+    val pairingOffered: Boolean = BuildConfig.pcLinkOffered,
 ) : ViewModel() {
     var link by mutableStateOf<PcLinkLoad?>(null)
         private set
@@ -97,6 +99,9 @@ class PcLinkViewModel(
     private val removeLockListener = sessions.addLockListener {
         scheduler.runOnMain { invalidated() }
     }
+
+    val reachable: Boolean
+        get() = pairingOffered || link is PcLinkLoad.Linked || link is PcLinkLoad.Broken
 
     val summary: String?
         get() = when (val loaded = link) {

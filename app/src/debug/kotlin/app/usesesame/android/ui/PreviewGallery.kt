@@ -470,7 +470,7 @@ fun PreviewGallery(screen: PreviewScreen, dark: Boolean = false, fontScale: Floa
                 PreviewScreen.Welcome -> WelcomeScreen(error = null, onCreate = {}, onBringVault = {})
                 PreviewScreen.BringVault -> BringVaultScreen(
                     onBack = {},
-                    onFromComputer = {},
+                    onFromComputer = null,
                     onFromFile = {},
                     onJoinSync = {},
                 )

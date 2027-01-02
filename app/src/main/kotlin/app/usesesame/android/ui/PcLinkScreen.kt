@@ -32,6 +32,7 @@ class PcLinkUi(
     val error: String?,
     val notice: String?,
     val passwordError: String?,
+    val pairingOffered: Boolean,
 )
 
 class PcLinkActions(
@@ -109,11 +110,14 @@ private fun PcOverview(ui: PcLinkUi, actions: PcLinkActions) {
             BodyText(it, Modifier.padding(top = Spacing.s2).semantics { liveRegion = LiveRegionMode.Polite })
         }
         when (loaded) {
-            null, PcLinkLoad.None -> NotLinked(ui, actions)
+            null, PcLinkLoad.None -> when {
+                ui.pairingOffered -> NotLinked(ui, actions)
+                ui.notice == null -> BodyText(PcLinkCopy.NOT_LINKED, Modifier.padding(top = Spacing.s2))
+            }
             is PcLinkLoad.Linked -> if (loaded.record.active) {
                 Linked(loaded, ui, actions)
             } else {
-                PendingSummary(loaded, actions)
+                PendingSummary(loaded, ui, actions)
             }
             is PcLinkLoad.Broken -> Broken(loaded, ui, actions)
         }
@@ -197,14 +201,14 @@ private fun Linked(loaded: PcLinkLoad.Linked, ui: PcLinkUi, actions: PcLinkActio
 }
 
 @Composable
-private fun PendingSummary(loaded: PcLinkLoad.Linked, actions: PcLinkActions) {
+private fun PendingSummary(loaded: PcLinkLoad.Linked, ui: PcLinkUi, actions: PcLinkActions) {
     Spacer(Modifier.height(Spacing.s3))
-    SectionLabel(PcLinkCopy.PENDING_TITLE)
-    BodyText(PcLinkCopy.PENDING_BODY, Modifier.padding(top = Spacing.s1))
+    SectionLabel(PcLinkCopy.PENDING)
+    if (ui.pairingOffered) BodyText(PcLinkCopy.PENDING_BODY, Modifier.padding(top = Spacing.s1))
     MetaText("${PcLinkCopy.LINKED_VAULT}: ${loaded.record.vaultName}")
     Spacer(Modifier.height(Spacing.s4))
-    PrimaryButton(PcLinkCopy.FINISH_LINKING, actions.onRetryCommit)
-    TextAction(PcLinkCopy.DISCARD_LINK, actions.onDiscardPending, Modifier.offset(x = -Spacing.s3), destructive = true)
+    if (ui.pairingOffered) PrimaryButton(PcLinkCopy.FINISH_LINKING, actions.onRetryCommit)
+    TextAction(PcLinkCopy.DISCARD_LINK, actions.onForget, Modifier.offset(x = -Spacing.s3), destructive = true)
 }
 
 @Composable
@@ -212,7 +216,7 @@ private fun Broken(loaded: PcLinkLoad.Broken, ui: PcLinkUi, actions: PcLinkActio
     Spacer(Modifier.height(Spacing.s3))
     SectionLabel(PcLinkCopy.BROKEN_TITLE)
     BodyText(PcLinkCopy.broken(loaded.reason), Modifier.padding(top = Spacing.s1))
-    BodyText(PcLinkCopy.BROKEN_BODY, Modifier.padding(top = Spacing.s2))
+    if (ui.pairingOffered) BodyText(PcLinkCopy.BROKEN_BODY, Modifier.padding(top = Spacing.s2))
     Spacer(Modifier.height(Spacing.s4))
     TextAction(PcLinkCopy.BROKEN_FORGET, actions.onForgetBroken, Modifier.offset(x = -Spacing.s3), destructive = true)
     if (ui.error != null) ErrorText(ui.error, Modifier.padding(top = Spacing.s2))

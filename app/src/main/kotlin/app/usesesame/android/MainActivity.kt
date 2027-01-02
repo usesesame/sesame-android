@@ -426,9 +426,13 @@ private fun MainRoot() {
 
         !hasVault && pickedFile == null && bringVaultOpen -> BringVaultScreen(
             onBack = { bringVaultOpen = false },
-            onFromComputer = {
-                error = null
-                pcLinkOpen = true
+            onFromComputer = if (pcLink.pairingOffered) {
+                {
+                    error = null
+                    pcLinkOpen = true
+                }
+            } else {
+                null
             },
             onFromFile = { picker.launch(arrayOf("*/*")) },
             onJoinSync = {
@@ -691,7 +695,7 @@ private fun UnlockedRoot(
                                 onOpenImport = { onSetImportOpen(true) },
                                 onOpenPasswordChange = { passwordChangeOpen = true },
                                 onOpenRecovery = recovery::show,
-                                onOpenPcLink = { pcLinkOpen = true },
+                                onOpenPcLink = if (pcLink.reachable) ({ pcLinkOpen = true }) else null,
                                 pcLinkDetail = pcLink.summary,
                                 onOpenSync = { onSetSyncOpen(true) },
                                 syncDetail = sync.summary,

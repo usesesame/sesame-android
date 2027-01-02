@@ -7,6 +7,7 @@ import app.usesesame.android.pclink.InMemoryPcLinkStore
 import app.usesesame.android.pclink.PcCandidateStore
 import app.usesesame.android.pclink.PcLinkAliases
 import app.usesesame.android.pclink.PcLinkAuthority
+import app.usesesame.android.pclink.PcLinkBrokenReason
 import app.usesesame.android.pclink.PcLinkController
 import app.usesesame.android.pclink.PcLinkLoad
 import app.usesesame.android.pclink.PcLinkRecord
@@ -50,10 +51,15 @@ class PcLinkViewModelTest {
         engine = FakeVaultEngine()
         sessions = SessionHolder(engine, { 1_000L }, NoIdleScheduler())
         repository = VaultRepository(File(directory, "vault"), engine)
-        store = InMemoryPcLinkStore()
         keys = FakePcLinkKeys(PcLinkTestData.POINT)
         transport = FakePcLinkTransport()
         candidates = PcCandidateStore(File(directory, "candidates"))
+        scheduler = ManualScheduler()
+        useStore(InMemoryPcLinkStore())
+    }
+
+    private fun useStore(used: InMemoryPcLinkStore) {
+        store = used
         controller = PcLinkController(
             store = store,
             keys = keys,
@@ -66,7 +72,6 @@ class PcLinkViewModelTest {
             elapsed = { 1_000L },
             wallClock = { 1_793_880_000_000L },
         )
-        scheduler = ManualScheduler()
         model = PcLinkViewModel(controller, sessions, repository, scheduler)
     }
 
@@ -118,6 +123,42 @@ class PcLinkViewModelTest {
         assertEquals(PcLinkLoad.None, model.link)
         assertEquals(PcLinkStage.Overview, model.stage)
         assertEquals(PcLinkCopy.NOT_LINKED, model.summary)
+    }
+
+    @Test
+    fun anOrdinaryBuildHidesPcLinkWithoutASavedLink() {
+        assertFalse(model.pairingOffered)
+        assertFalse(model.reachable)
+        model.open()
+        scheduler.settle()
+        assertFalse(model.reachable)
+    }
+
+    @Test
+    fun aSavedLinkCanStillBeForgottenAndThenPcLinkIsHidden() {
+        listOf(record(), record().copy(active = false)).forEach { saved ->
+            store.save(saved)
+            model.reload()
+            scheduler.settle()
+            assertTrue(model.reachable)
+            assertFalse(model.pairingOffered)
+            model.forget(remote = false)
+            scheduler.settle()
+            assertFalse(model.reachable)
+            assertEquals(PcLinkLoad.None, store.load())
+            assertFalse(keys.aliases.contains(saved.signingKeyAlias))
+        }
+    }
+
+    @Test
+    fun aBrokenLinkCanStillBeForgotten() {
+        useStore(InMemoryPcLinkStore(PcLinkLoad.Broken(PcLinkBrokenReason.Tampered)))
+        model.open()
+        scheduler.settle()
+        assertTrue(model.reachable)
+        model.forgetBroken()
+        scheduler.settle()
+        assertFalse(model.reachable)
     }
 
     @Test
