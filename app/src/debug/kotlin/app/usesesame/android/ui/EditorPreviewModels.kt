@@ -122,6 +122,7 @@ private class PreviewSession : VaultSessionHandle {
     override fun close() = Unit
     override fun importFormats(): List<ImportFormat> = unused()
     override fun previewImport(format: String, content: ByteArray): ImportPreview = unused()
+    override fun previewKeepassImport(database: ByteArray, password: ByteArray): ImportPreview = unused()
     override fun commitImport(token: String, skipExactDuplicates: Boolean): ImportResult = unused()
     override fun cancelImport() = unused()
     override fun backupStatus(): BackupStatus = unused()

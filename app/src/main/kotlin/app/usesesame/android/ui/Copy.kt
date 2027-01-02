@@ -603,6 +603,11 @@ object Copy {
         VaultErrorKind.ImportParseFailed ->
             "Sesame couldn't read that file. Check that you picked the right app."
         VaultErrorKind.ImportStale -> "Choose the export file again."
+        VaultErrorKind.ImportVaultDamaged ->
+            "Your vault file is damaged, so nothing was imported. Save a change to any item to repair it, then import again."
+        VaultErrorKind.KeepassWrongPassword ->
+            "That password doesn't open this database. If it also needs a key file or hardware key, remove that in KeePassXC first."
+        VaultErrorKind.KeepassRefused -> "Sesame couldn't read that database."
         VaultErrorKind.BackupUnreadable -> "That isn't a backup Sesame can read."
         VaultErrorKind.BackupWrongSecret -> "Wrong password or recovery kit for this backup."
         VaultErrorKind.BackupNewerFormat ->

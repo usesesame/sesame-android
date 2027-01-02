@@ -236,9 +236,13 @@ class FakeSession(
         ImportFormat("bitwarden-json", "Bitwarden JSON (recommended)", false, "json"),
         ImportFormat("bitwarden-csv", "Bitwarden CSV", false, "csv"),
         ImportFormat("aegis-json", "Aegis JSON", true, "json"),
+        ImportFormat("keepass-kdbx", "KeePassXC", false, "kdbx"),
     )
     var importPreview: ImportPreview? = null
-    var importResult = ImportResult(0, 0, 0, 0, 0, 0)
+    var importResult = ImportResult(0, 0, 0, 0, 0, 0, 0)
+    var databasePassword = "open sesame demo"
+    val keepassPasswords = mutableListOf<ByteArray>()
+    var previewGate: (() -> Unit)? = null
     var previewFailure: VaultException? = null
     var commitImportFailure: VaultException? = null
     var pendingImportToken: String? = null
@@ -688,6 +692,7 @@ class FakeSession(
     }
 
     override fun previewImport(format: String, content: ByteArray): ImportPreview {
+        previewGate?.invoke()
         check(!locked && !closed)
         previewCalls.add(format to content)
         previewContentCopies.add(content.copyOf())
@@ -695,6 +700,17 @@ class FakeSession(
         previewFailure?.let { throw it }
         val preview = importPreview ?: throw VaultException(VaultErrorKind.ImportParseFailed)
         pendingImportToken = preview.token
+        return preview
+    }
+
+    override fun previewKeepassImport(database: ByteArray, password: ByteArray): ImportPreview {
+        keepassPasswords.add(password)
+        val opens = password.contentEquals(databasePassword.toByteArray())
+        val preview = previewImport("keepass-kdbx", database)
+        if (!opens) {
+            pendingImportToken = null
+            throw VaultException(VaultErrorKind.KeepassWrongPassword)
+        }
         return preview
     }
 

@@ -190,6 +190,9 @@ internal class NotifyingVaultSession(
     override fun previewImport(format: String, content: ByteArray): ImportPreview =
         delegate.previewImport(format, content)
 
+    override fun previewKeepassImport(database: ByteArray, password: ByteArray): ImportPreview =
+        delegate.previewKeepassImport(database, password)
+
     override fun commitImport(token: String, skipExactDuplicates: Boolean): ImportResult =
         delegate.commitImport(token, skipExactDuplicates).also { onWrite() }
 

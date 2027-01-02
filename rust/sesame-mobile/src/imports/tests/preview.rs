@@ -24,8 +24,7 @@ fn the_preview_counts_missing_addresses_and_missing_codes() {
     assert_eq!(preview.no_totp, 1);
     assert_eq!(preview.invalid_urls, 0);
     assert_eq!(preview.invalid_totp, 0);
-    assert_eq!(preview.exact_duplicates, 0);
-    assert_eq!(preview.account_conflicts, 0);
+    assert_eq!(preview.already_saved, 0);
     assert_eq!(preview.duplicate_entries, 0);
 }
 
@@ -72,8 +71,7 @@ fn the_preview_counts_duplicates_against_the_vault_and_inside_the_file() {
     let preview = core
         .preview_import("chrome-csv", CHROME_CSV.as_bytes())
         .expect("preview");
-    assert_eq!(preview.exact_duplicates, 1);
-    assert_eq!(preview.account_conflicts, 1);
+    assert_eq!(preview.already_saved, 2);
     assert_eq!(preview.duplicate_entries, 0);
 
     let doubled = format!(

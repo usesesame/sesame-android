@@ -170,7 +170,7 @@ class BackupsViewModel(
 
     private fun inspect(source: BackupSource, password: ByteArray): BackupInspection = when (source) {
         is BackupSource.File -> {
-            val content = source.file.read()
+            val content = source.file.read { false }
             try {
                 sessions.withSession { it.inspectBackup(content, password) }
             } finally {

@@ -45,6 +45,18 @@ object ImportCopy {
     const val EMPTY_VAULT_ACTION = "Import from another password manager"
     const val BITWARDEN_CSV_NOTE =
         "CSV brings only logins. JSON also brings custom fields, notes, cards, identities and SSH keys."
+    const val KEEPASS_CSV_NOTE =
+        "KeePassXC's CSV export leaves out attachments, passkeys and tags. Its database brings them."
+    const val USE_KEEPASS_DATABASE = "Use KeePassXC"
+    const val KEEPASS_DATABASE_ID = "keepass-kdbx"
+    const val KEEPASS_CSV_ID = "keepass-csv"
+    const val CHOOSE_DATABASE = "Choose database"
+    const val OPEN_DATABASE_TITLE = "Open your database"
+    const val DATABASE_PASSWORD = "Database password"
+    const val DATABASE_PASSWORD_MISSING = "Enter the database password."
+    const val LEFT = "You left Sesame, so nothing was added. Choose the file again."
+    const val OPEN_DATABASE = "Open database"
+    const val OPENING_DATABASE = "Opening database"
     const val USE_BITWARDEN_JSON = "Use Bitwarden JSON"
     const val BITWARDEN_JSON_ID = "bitwarden-json"
     const val BITWARDEN_CSV_ID = "bitwarden-csv"
@@ -61,9 +73,8 @@ object ImportCopy {
         }
 
     fun previewRows(preview: ImportPreview): List<PreviewRow> = listOf(
-        PreviewRow("Already saved", preview.exactDuplicates),
-        PreviewRow("Same account, different details", preview.accountConflicts),
-        PreviewRow("Possible duplicates", preview.duplicateEntries),
+        PreviewRow("Possible matches in your vault", preview.alreadySaved),
+        PreviewRow("Repeated in this file", preview.duplicateEntries),
         PreviewRow("No website", preview.missingUrls),
         PreviewRow("Unusable website", preview.invalidUrls),
         PreviewRow("No 2FA secret", preview.noTotp),
@@ -73,43 +84,74 @@ object ImportCopy {
         PreviewRow("Cards", preview.cards),
         PreviewRow("Identities", preview.identities),
         PreviewRow("SSH keys", preview.sshKeys),
+        PreviewRow("Documents", preview.documents),
+        PreviewRow("Possible document matches", preview.documentsAlreadySaved),
         PreviewRow("Passkeys left out", preview.passkeysNotImported),
     ).filter { it.count > 0 }
 
-    fun notes(preview: ImportPreview, authenticator: Boolean): List<PreviewNote> = buildList {
-        if (preview.invalidTotp > 0 || preview.invalidUrls > 0) {
+    fun notes(preview: ImportPreview, formatId: String, authenticator: Boolean): List<PreviewNote> = buildList {
+        val database = formatId == KEEPASS_DATABASE_ID
+        if (preview.codesKeptHidden > 0) {
+            val count = preview.codesKeptHidden
             add(
                 PreviewNote(
-                    "Some values can't be used",
-                    "Broken 2FA secrets and addresses are left out.",
+                    "${counted(count, "secret for 2FA makes", "secrets for 2FA make")} no code here",
+                    if (count == 1) "It's kept as a hidden field." else "They're kept as hidden fields.",
                 ),
             )
         }
-        if (preview.accountConflicts > 0) {
-            add(
-                PreviewNote(
-                    "Some accounts already exist",
-                    "They're added separately. Nothing is overwritten.",
-                ),
-            )
+        if (preview.invalidUrls > 0 && (database || formatId == KEEPASS_CSV_ID)) {
+            add(PreviewNote("Some websites can't be used", "Those addresses are left out."))
+        } else if (preview.invalidTotp > 0 || preview.invalidUrls > 0) {
+            add(PreviewNote("Some values can't be used", "Broken 2FA secrets and addresses are left out."))
         }
-        if (preview.preservedLegacyFields > 0) {
-            add(
-                PreviewNote(
-                    "Extra fields are kept",
-                    "Find them under Legacy data on each login.",
-                ),
-            )
+        if (preview.alreadySaved + preview.documentsAlreadySaved > 0) {
+            add(PreviewNote("Some of this may already be in your vault", "Nothing is overwritten."))
         }
         if (preview.passkeysNotImported > 0) {
+            val one = preview.passkeysNotImported == 1
+            add(
+                if (database) {
+                    PreviewNote(
+                        "Some passkeys don't work in Sesame",
+                        "Keep KeePassXC until you have made ${if (one) "a new one" else "new ones"}.",
+                    )
+                } else {
+                    PreviewNote(
+                        "Passkeys can't be imported yet",
+                        "Keep your old manager for ${if (one) "this one" else "these"}.",
+                    )
+                },
+            )
+        }
+        if (preview.partsNotImported > 0) {
+            val count = preview.partsNotImported
             add(
                 PreviewNote(
-                    "Passkeys can't be imported yet",
-                    if (preview.passkeysNotImported == 1) "Keep your old manager for this one." else "Keep your old manager for these.",
+                    "${counted(count, "attached file or field is", "attached files or fields are")} left out",
+                    "Save ${if (count == 1) "it" else "them"} from KeePassXC separately.",
                 ),
             )
         }
-        if (!authenticator) {
+        if (preview.referencesNotFollowed > 0) {
+            val count = preview.referencesNotFollowed
+            add(
+                PreviewNote(
+                    "${counted(count, "field points", "fields point")} to another login",
+                    "Copy ${if (count == 1) "its value" else "their values"} from KeePassXC.",
+                ),
+            )
+        }
+        if (database) {
+            add(PreviewNote("Groups become folders", "A group inside another gets both names, such as Home/Bank."))
+            add(
+                PreviewNote(
+                    "Deleted and expired logins come in too",
+                    "Logins from the recycle bin go into a folder with its name.",
+                ),
+            )
+            add(PreviewNote("Older versions stay in KeePassXC", "Only the current version of each login is added."))
+        } else if (!authenticator) {
             add(
                 PreviewNote(
                     "Attachments aren't in this export",
@@ -202,6 +244,7 @@ object ImportCopy {
             result.importedCards.takeIf { it > 0 }?.let { counted(it, "card", "cards") },
             result.importedIdentities.takeIf { it > 0 }?.let { counted(it, "identity", "identities") },
             result.importedSshKeys.takeIf { it > 0 }?.let { counted(it, "SSH key", "SSH keys") },
+            result.importedDocuments.takeIf { it > 0 }?.let { counted(it, "document", "documents") },
         )
         val list = if (added.size == 1) added.single() else "${added.dropLast(1).joinToString(", ")} and ${added.last()}"
         val skipped = result.skippedExactDuplicates
@@ -213,7 +256,7 @@ object ImportCopy {
         if (failure?.kind == VaultErrorKind.Validation && failure.reason == ValidationReason.VaultFull) {
             return VAULT_FULL
         }
-        return Copy.errorMessage(failure?.kind ?: VaultErrorKind.Internal)
+        return failure?.explanation ?: Copy.errorMessage(failure?.kind ?: VaultErrorKind.Internal)
     }
 
     private fun counted(count: Int, one: String, many: String) = "$count ${plural(count, one, many)}"

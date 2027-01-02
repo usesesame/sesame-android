@@ -1,5 +1,6 @@
 use std::fmt;
 
+use sesame_core::backup::VAULT_FILE_DAMAGED;
 use sesame_core::storage::{MAX_ITEM_TAG_LENGTH, VAULT_CHANGED_ON_DISK};
 use sesame_core::VAULT_SIZE_LIMIT_MESSAGE;
 
@@ -64,6 +65,11 @@ pub enum MobileError {
     ImportTooLarge,
     ImportParseFailed,
     ImportStale,
+    ImportVaultDamaged,
+    KeepassWrongPassword,
+    KeepassRefused {
+        explanation: String,
+    },
     VaultNewerFormat,
     UpgradeNotSaved,
     VaultDamaged,
@@ -134,6 +140,9 @@ impl fmt::Display for MobileError {
             Self::ImportTooLarge => "This import file is too large for Sesame to process safely.",
             Self::ImportParseFailed => "Sesame could not read that export file.",
             Self::ImportStale => "That import is no longer pending. Choose the export file again.",
+            Self::ImportVaultDamaged => VAULT_FILE_DAMAGED,
+            Self::KeepassWrongPassword => WRONG_KEEPASS_PASSWORD,
+            Self::KeepassRefused { explanation } => explanation,
             Self::VaultNewerFormat => "This vault needs a newer version of Sesame.",
             Self::VaultDamaged => {
                 "Sesame could not open the vault file because it is damaged or in a form Sesame cannot use."
@@ -160,6 +169,7 @@ enum Outcome {
     NotFound,
     IdTaken,
     ChangedOnDisk,
+    ImportVaultDamaged,
     Invalid(ValidationReason, &'static str),
 }
 
@@ -269,6 +279,10 @@ const KNOWN_CORE_MESSAGES: &[CoreMessage] = &[
         text: VAULT_CHANGED_ON_DISK,
         outcome: Outcome::ChangedOnDisk,
     },
+    CoreMessage {
+        text: VAULT_FILE_DAMAGED,
+        outcome: Outcome::ImportVaultDamaged,
+    },
 ];
 
 pub(crate) fn known_core_error(message: &str) -> Option<MobileError> {
@@ -282,12 +296,23 @@ pub(crate) fn known_core_error(message: &str) -> Option<MobileError> {
         Outcome::NotFound => MobileError::ItemNotFound,
         Outcome::IdTaken => MobileError::IdTaken,
         Outcome::ChangedOnDisk => MobileError::VaultChangedOnDisk,
+        Outcome::ImportVaultDamaged => MobileError::ImportVaultDamaged,
         Outcome::Invalid(reason, field) => MobileError::invalid(reason, field),
     })
 }
 
 pub(crate) fn builder_error(message: String) -> MobileError {
     known_core_error(&message).unwrap_or(MobileError::Internal)
+}
+
+const WRONG_KEEPASS_PASSWORD: &str = "That password doesn't open this database. If it also needs a key file or hardware key, remove that in KeePassXC first.";
+
+pub(crate) fn keepass_error(explanation: String) -> MobileError {
+    if explanation == WRONG_KEEPASS_PASSWORD {
+        MobileError::KeepassWrongPassword
+    } else {
+        MobileError::KeepassRefused { explanation }
+    }
 }
 
 pub(crate) fn commit_error(message: String) -> MobileError {

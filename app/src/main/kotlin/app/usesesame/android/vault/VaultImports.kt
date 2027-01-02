@@ -57,8 +57,7 @@ data class ImportFidelity(
 data class ImportPreview(
     val token: String,
     val totalEntries: Int,
-    val exactDuplicates: Int,
-    val accountConflicts: Int,
+    val alreadySaved: Int,
     val duplicateEntries: Int,
     val missingUrls: Int,
     val invalidUrls: Int,
@@ -69,6 +68,11 @@ data class ImportPreview(
     val cards: Int,
     val identities: Int,
     val sshKeys: Int,
+    val documents: Int,
+    val documentsAlreadySaved: Int,
+    val partsNotImported: Int,
+    val referencesNotFollowed: Int,
+    val codesKeptHidden: Int,
     val passkeysNotImported: Int,
     val intentionallyOmittedItems: Int,
     val accounting: ImportAccounting,
@@ -81,6 +85,7 @@ data class ImportResult(
     val importedCards: Int,
     val importedIdentities: Int,
     val importedSshKeys: Int,
+    val importedDocuments: Int,
     val skippedExactDuplicates: Int,
     val safetyCopy: String = "",
 )
@@ -88,6 +93,7 @@ data class ImportResult(
 interface ImportOps {
     fun importFormats(): List<ImportFormat>
     fun previewImport(format: String, content: ByteArray): ImportPreview
+    fun previewKeepassImport(database: ByteArray, password: ByteArray): ImportPreview
     fun commitImport(token: String, skipExactDuplicates: Boolean): ImportResult
     fun cancelImport()
 }

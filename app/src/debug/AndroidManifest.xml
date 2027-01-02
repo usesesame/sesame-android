@@ -3,6 +3,11 @@
 
     <application android:usesCleartextTraffic="true">
         <activity
+            android:name=".ui.ImportProbeActivity"
+            android:exported="false"
+            android:theme="@style/Theme.Sesame"
+            android:windowSoftInputMode="adjustResize" />
+        <activity
             android:name=".ui.PageScreenProbeActivity"
             android:exported="false"
             android:theme="@style/Theme.Sesame"
