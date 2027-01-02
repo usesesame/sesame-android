@@ -1,39 +1,60 @@
 package app.usesesame.android.biometric
 
+import app.usesesame.android.session.IdleScheduler
+import app.usesesame.android.session.SessionHolder
+import app.usesesame.android.vault.FakeVaultEngine
+import app.usesesame.android.vault.VaultException
 import java.io.File
 import java.security.KeyStoreException
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 
+private object NeverIdle : IdleScheduler {
+    override fun postDelayed(delayMs: Long, action: () -> Unit) = Unit
+    override fun cancel() = Unit
+}
+
 class OldQuickUnlockTest {
     @get:Rule
     val folder = TemporaryFolder()
 
-    private val old by lazy { folder.newFile("device-unlock.v1") }
+    private val file by lazy { folder.newFile("device-unlock.v1") }
 
     @Test
-    fun anUpdateRemovesTheOldFileAndKeyAndKeepsTheNewOne() {
+    fun theOldDataStaysUntilTheMasterPasswordOpensTheVault() {
         val current = folder.newFile("biometric-unlock.bin").apply { writeText("current") }
         var keysDeleted = 0
-        removeOldQuickUnlock(old) { keysDeleted += 1 }
-        assertFalse(old.exists())
+        val old = OldQuickUnlock(file) { keysDeleted += 1 }
+        val engine = FakeVaultEngine()
+        val sessions = SessionHolder(engine, { 0L }, NeverIdle)
+        sessions.addUnlockListener { old.remove() }
+
+        assertThrows(VaultException::class.java) { sessions.unlock("/vault", "a wrong guess".toByteArray()) }
+        assertTrue(old.wasOn)
+        assertEquals(0, keysDeleted)
+
+        sessions.unlock("/vault", engine.correctPassword.copyOf())
+        assertFalse(old.wasOn)
         assertEquals(1, keysDeleted)
         assertEquals("current", current.readText())
     }
 
     @Test
     fun theFileGoesEvenWhenThePhoneRefusesToDeleteTheKey() {
-        assertTrue(old.exists())
-        removeOldQuickUnlock(old) { throw KeyStoreException() }
-        assertFalse(old.exists())
+        val old = OldQuickUnlock(file) { throw KeyStoreException() }
+        old.remove()
+        assertFalse(file.exists())
     }
 
     @Test
     fun aPhoneWithoutTheOldFileIsLeftAlone() {
-        removeOldQuickUnlock(File(folder.root, "device-unlock.v1")) { error("the key store was opened") }
+        val old = OldQuickUnlock(File(folder.root, "device-unlock.v1")) { error("the key store was opened") }
+        assertFalse(old.wasOn)
+        old.remove()
     }
 }

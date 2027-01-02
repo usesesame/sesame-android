@@ -5,10 +5,18 @@ import java.security.KeyStore
 
 private const val OLD_ALIAS = "sesame.device-unlock.v1"
 
-fun removeOldQuickUnlock(file: File, deleteKey: () -> Unit = ::deleteOldKey) {
-    if (!file.exists()) return
-    runCatching(deleteKey)
-    file.delete()
+class OldQuickUnlock(
+    private val file: File,
+    private val deleteKey: () -> Unit = ::deleteOldKey,
+) {
+    val wasOn: Boolean
+        get() = file.exists()
+
+    fun remove() {
+        if (!wasOn) return
+        runCatching(deleteKey)
+        file.delete()
+    }
 }
 
 private fun deleteOldKey() =

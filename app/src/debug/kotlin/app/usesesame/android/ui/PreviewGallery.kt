@@ -85,6 +85,7 @@ enum class PreviewScreen {
     ImportPassword,
     Unlock,
     UnlockBiometric,
+    UnlockAfterUpdate,
     Vault,
     VaultFavourites,
     VaultFilter,
@@ -663,6 +664,16 @@ fun PreviewGallery(screen: PreviewScreen, dark: Boolean = false, fontScale: Floa
                     secondaryLabel = "Use recovery kit",
                     onSecondary = {},
                     onBiometric = {},
+                )
+                PreviewScreen.UnlockAfterUpdate -> UnlockScreen(
+                    title = Copy.UNLOCK_TITLE,
+                    body = BiometricCopy.OFF_AFTER_UPDATE,
+                    password = password,
+                    error = null,
+                    busy = false,
+                    onUnlock = {},
+                    secondaryLabel = "Use recovery kit",
+                    onSecondary = {},
                 )
                 PreviewScreen.Vault -> PreviewFrame(Destination.Vault) {
                     VaultScreen(empty, null, null, previewHome, {}, {})
