@@ -1,51 +1,114 @@
 # Releasing Sesame for Android
 
-A version tag builds, signs and drafts a release. Nothing is published until a
-maintainer publishes the draft.
+GitHub builds a release and drafts it. The signing keys stay on the owner's
+computer, so GitHub never holds them. The release is not public until the draft is
+published, but the tag and the files built by the workflow are. After that nobody
+can change the files of the release.
+
+## Before the first release
+
+Three things have to be set once in the settings of the repository on GitHub.
+
+1. Turn on release immutability under General, Releases. GitHub then locks the
+   files and the tag of every release when it is published. Releases published
+   earlier stay changeable, so this has to be on first.
+2. Create the environment `android-release` with the owner as required reviewer.
+   It holds no secrets. Without this step GitHub creates it on the first run and
+   waits for nobody.
+3. Add a tag ruleset for `v*` that lets only the owner create, move or delete
+   these tags.
 
 ## Make a release
+
+The commands use version 1.2.3 as the example.
 
 1. Set `versionName` and raise `versionCode` in `app/build.gradle.kts`.
 2. Add a section for the version to [CHANGELOG.md](CHANGELOG.md). It becomes the
    release notes.
-3. Merge both to main and tag that commit `v<version>`.
-4. Approve the signing job when GitHub asks.
-5. Install the signed APK from the draft on a real phone and try it before you
-   publish the draft.
+3. Merge both to main. Write down the full commit you approved there and tag it
+   `v1.2.3`.
+4. GitHub builds it twice and then waits for you. Approve the draft only when the
+   run shows the same commit.
+5. Make a fresh clone on the computer with the keys and take the commit you wrote
+   down, not the tag. Do this before you run anything from the clone.
 
-## What the workflow does
+   ```sh
+   mkdir ~/sesame-1.2.3
+   git clone https://github.com/usesesame/sesame-android ~/sesame-1.2.3/source
+   cd ~/sesame-1.2.3/source
+   git switch --detach COMMIT
+   git rev-parse HEAD 'v1.2.3^{commit}'
+   git merge-base --is-ancestor HEAD origin/main && echo "on main"
+   ```
+
+   The first two lines have to be the same commit, and the last has to say
+   `on main`. If not, stop and find out who moved the tag.
+6. Build it and download the draft.
+
+   ```sh
+   scripts/build-release.sh ~/sesame-1.2.3/build
+   gh release download v1.2.3 --repo usesesame/sesame-android --dir ~/sesame-1.2.3/github
+   ```
+7. Sign. The script first compares your build with GitHub's checksums. Then it
+   asks for both passwords and shows nothing while you type.
+
+   ```sh
+   APP_KEYSTORE=path/to/app.p12 UPLOAD_KEYSTORE=path/to/upload.p12 scripts/sign-release.sh ~/sesame-1.2.3 1.2.3
+   ```
+8. Install the APK from `~/sesame-1.2.3/signed` on a real phone and try it.
+9. Publish. This can't be undone.
+
+   ```sh
+   scripts/publish-release.sh ~/sesame-1.2.3 1.2.3
+   ```
+10. Upload the bundle from `~/sesame-1.2.3/signed` to Google Play.
+
+## What the scripts and the workflow check
 
 `.github/workflows/release.yml` stops when the tag does not match `versionName`,
 when its commit is not on main or when the changelog has no section for it. It
-runs every check in CI again and compiles everything from an empty folder.
+runs every check in CI again and builds with `scripts/build-release.sh` in two
+different folders. It stops if a single byte differs. The draft holds the list of
+libraries inside, the commit with the checksums of the unsigned files, and a
+Sigstore signature of those checksums.
 
-It builds the unsigned APK and bundle with `scripts/build-release.sh`, builds them
-again in another folder and stops if a single byte differs. Then
-`scripts/sign-release.sh` signs the APK with the app key and the bundle with the
-Google Play upload key, and refuses a file whose certificate is not the expected
-one.
+`scripts/sign-release.sh` needs an unchanged checkout of a commit on main. It
+compares private copies of your build with GitHub's checksums and signs those
+copies, the APK with the app key and the bundle with the Google Play upload key.
+It knows the certificates of both keys and refuses any other key. The folder
+`signed` appears only when everything passed, and the script never replaces it.
 
-The draft holds the signed APK and bundle, a list of the libraries inside,
-`SHA256SUMS` and its Sigstore bundle.
+`scripts/publish-release.sh` stops when release immutability is off, when the tag
+moved, when the APK changed after signing or when GitHub does not hold exactly one
+draft for the tag. It uploads the APK and its checksum and publishes only if the
+draft then holds exactly the expected files and the tag is still in place. At the end
+it asks GitHub to confirm the published APK.
 
-## What GitHub has to enforce
+## Check a download
 
-The checks above live in the tagged commit, so someone who can push a tag could
-edit them. Two repository settings keep the keys safe:
+The certificate inside the APK shows that it comes from us. This command has to
+show one signer with the SHA-256 digest
+`8676acc320a57384d6a687046defcc86366b752399ca13e717e00ed0c399ee5d`. The program
+is part of the Android SDK.
 
-- the `android-release-signing` environment, with a required reviewer
-- a ruleset that limits who can create `v*` tags
+```sh
+"$ANDROID_HOME/build-tools/36.1.0/apksigner" verify --print-certs sesame-android-1.2.3.apk
+```
 
-The environment holds these secrets:
+GitHub can confirm that the file is the one published in the release.
 
-- `SESAME_ANDROID_APP_KEYSTORE_BASE64`
-- `SESAME_ANDROID_APP_KEYSTORE_PASSWORD`
-- `SESAME_ANDROID_APP_KEY_ALIAS`
-- `SESAME_ANDROID_APP_KEY_PASSWORD`
-- the same four with `UPLOAD` in place of `APP`
+```sh
+gh release verify-asset v1.2.3 sesame-android-1.2.3.apk --repo usesesame/sesame-android
+```
 
-It also holds the variables `SESAME_ANDROID_APP_CERT_SHA256` and
-`SESAME_ANDROID_UPLOAD_CERT_SHA256`.
+The Sigstore signature covers the unsigned files and the commit they were built
+from. It does not cover the signed APK.
+
+```sh
+cosign verify-blob SHA256SUMS.unsigned --bundle SHA256SUMS.unsigned.sigstore.json \
+  --certificate-identity https://github.com/usesesame/sesame-android/.github/workflows/release.yml@refs/tags/v1.2.3 \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com
+```
 
 ## Check a build yourself
 
