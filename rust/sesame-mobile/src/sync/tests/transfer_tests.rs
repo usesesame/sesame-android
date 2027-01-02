@@ -7,7 +7,7 @@ use serde::Deserialize;
 use serde_json::json;
 use sesame_core::crypto::{encrypt_bytes, serialize_payload};
 use sesame_core::loader::{Credential, VaultLoader};
-use sesame_core::types::VaultPayload;
+use sesame_core::types::{Passkey, VaultPayload};
 use sesame_sync::devicelist::{DeviceList, DeviceListEntry};
 use sesame_sync::engine::{build_header, create_entry, plan_header, seal_label};
 use sesame_sync::header::Header;
@@ -479,6 +479,79 @@ fn about_to_pull(remote_name: &str) -> PullRun {
         session,
         _directory: directory,
     }
+}
+
+fn every_passkey(payload: &VaultPayload) -> serde_json::Value {
+    json!(payload
+        .entries
+        .iter()
+        .map(|entry| (&entry.id, &entry.passkeys))
+        .collect::<Vec<_>>())
+}
+
+#[test]
+fn passkeys_from_another_device_stay_whole_through_a_download_a_reopen_and_an_upload() {
+    let world = RoutineWorld::new();
+    let mut payload = fixture_payload();
+    world.lock().expect("world").add_payload(&payload);
+    payload.entries[0].passkeys = ["river", "harbour"]
+        .map(|name| Passkey {
+            credential_id: format!("fictional-credential-{name}"),
+            rp_id: format!("{name}.example.test"),
+            user_handle: format!("fictional-handle-{name}"),
+            username: format!("{name}@example.test"),
+            user_display_name: format!("Fictional {name}"),
+            private_key: format!("fictional-private-key-{name}"),
+            created_at: 1_780_000_000 + name.len() as u64,
+        })
+        .to_vec();
+    payload.revision += 1;
+    world.lock().expect("world").add_payload(&payload);
+    let made_on_the_desktop = every_passkey(&payload);
+    let (service, _server, _protector) = routine(&world);
+    service
+        .link_official("a".repeat(32), "Android phone".to_string())
+        .expect("linked");
+    let (session, directory) = local_session();
+    install_state(
+        &service,
+        &world.lock().expect("world"),
+        local_digest(&session),
+    );
+
+    let status = service.sync_now(Arc::clone(&session)).expect("download");
+    assert_eq!(status.outcome, SyncOutcome::Pulled);
+    session.lock();
+
+    let path = directory
+        .path("vault.sesame")
+        .to_string_lossy()
+        .into_owned();
+    let session = VaultSession::unlock(path, PASSWORD.as_bytes().to_vec()).expect("reopened");
+    let on_the_phone = session
+        .with_core(|core| {
+            let opened = core.open_payload()?;
+            Ok(every_passkey(&opened))
+        })
+        .expect("payload");
+    assert_eq!(on_the_phone, made_on_the_desktop);
+
+    session
+        .with_core(|core| core.create_folder("Made on the phone").map(|_| ()))
+        .expect("edit");
+    let status = service.sync_now(Arc::clone(&session)).expect("upload");
+    assert_eq!(status.outcome, SyncOutcome::Pushed);
+
+    let world = world.lock().expect("world");
+    let header = world.headers.last().expect("head");
+    let blob = sesame_core::types::CipherBlob {
+        nonce: header.nonce.clone(),
+        ciphertext: world.ciphertexts[&header.revision].clone(),
+    };
+    let uploaded =
+        VaultLoader::open_snapshot(header.version, &world.vault_key, &blob, &header.aad())
+            .expect("uploaded vault");
+    assert_eq!(every_passkey(uploaded.payload()), made_on_the_desktop);
 }
 
 #[test]

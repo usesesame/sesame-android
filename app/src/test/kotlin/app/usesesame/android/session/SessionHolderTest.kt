@@ -449,6 +449,18 @@ class SessionHolderTest {
     }
 
     @Test
+    fun aFailingUnlockListenerStopsNeitherTheOthersNorTheLock() {
+        var called = false
+        holder.addUnlockListener { throw IllegalStateException() }
+        holder.addUnlockListener { called = true }
+        unlock()
+        assertTrue(called)
+        holder.lock()
+        assertFalse(holder.isUnlocked())
+        assertTrue(engine.sessions.single().closed)
+    }
+
+    @Test
     fun aSuccessfulWriteNotifiesTheListenerOnce() {
         var writes = 0
         val writing = SessionHolder(engine, { now }, scheduler, onVaultWrite = { writes += 1 })

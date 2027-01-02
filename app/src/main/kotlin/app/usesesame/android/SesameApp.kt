@@ -97,8 +97,7 @@ class SesameApp : Application() {
             onUnlockRetired = { biometric.turnOff() },
         )
         repository = VaultRepository(File(filesDir, "vault"), engine)
-        oldQuickUnlock = OldQuickUnlock(File(noBackupFilesDir, "device-unlock.v1"))
-        sessions.addUnlockListener { oldQuickUnlock.remove() }
+        oldQuickUnlock = OldQuickUnlock(noBackupFilesDir, sessions)
         biometric = BiometricUnlock(
             File(noBackupFilesDir, "biometric-unlock.bin"),
             AndroidBiometricKeys(),
