@@ -91,6 +91,16 @@ class OldQuickUnlockTest {
     }
 
     @Test
+    fun whatAnInterruptedSetupLeftBehindGoesToo() {
+        File(folder.root, "device-unlock.v1").delete()
+        val old = afterTheUpdate()
+        assertFalse(old.wasOn)
+
+        sessions.unlock("/vault", engine.correctPassword.copyOf())
+        assertOnlyTheOldDataIsGone(old)
+    }
+
+    @Test
     fun aPhoneThatRefusesToDeleteTheKeyStillOpensSyncsAndLocks() {
         val old = afterTheUpdate { throw KeyStoreException() }
         var laterListeners = 0
@@ -99,6 +109,7 @@ class OldQuickUnlockTest {
 
         sessions.unlock("/vault", engine.correctPassword.copyOf())
         assertFalse(old.wasOn)
+        assertEquals(listOf("biometric-unlock.bin"), folder.root.list()?.toList())
         assertEquals(1, laterListeners)
         assertTrue(sessions.isUnlocked())
 
