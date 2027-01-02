@@ -44,6 +44,7 @@ EOF
 cat > "$work/bin/jarsigner" <<'EOF'
 #!/usr/bin/env bash
 ! (env; echo "$@") | grep -q 'fictional-[a-z]*-pass' || echo jarsigner >> "$test_folder/leaks"
+if [ "$1" = -verify ] && [ -n "${CHECK_CRASHES:-}" ]; then exit 134; fi
 "$real_jarsigner" "$@" || exit
 if [ "$1" != -verify ]; then . "$test_folder/after-bundle"; fi
 EOF
@@ -69,7 +70,7 @@ case "$1 $2" in
   "api repos/usesesame/sesame-android/releases/7")
     for file in "$test_folder"/draft/*; do
       jq -n --arg name "$(basename "$file")" --arg digest "sha256:$(sha256sum "$file" | cut -d' ' -f1)" '{$name, $digest}'
-    done | jq -s '{draft: true, assets: .}' | jq -r "$4" ;;
+    done | jq -s --arg tag "${RENAMED:-v0.0.0}" '{draft: true, tag_name: $tag, assets: .}' | jq -r "$4" ;;
   "release upload")
     shift 6
     [ -z "${BROKEN_UPLOAD:-}" ] || set -- "$1"
@@ -203,7 +204,7 @@ fresh
 after_apk="echo changed > '$release/build/$name-unsigned.aab'"
 signs "a file changed during signing is not used"
 fresh
-signs "a trace and a shared variable give no password away" password=shared bash -x
+signs "a trace and a shared variable give no password away" password=shared bash -xa
 
 compared="is not the one GitHub made"
 fresh
@@ -264,11 +265,13 @@ after_bundle="\"\$real_jarsigner\" -keystore '$work/other.p12' -storepass '$othe
 refuses "a bundle with a second signer" "upload key alone"
 fresh
 after_bundle="echo added > '$work/added.txt' && (cd '$work' && zip -q $bundle added.txt)"
-refuses "a bundle with a file added after signing" "files that are not signed"
-refuses "the same bundle when Java speaks German" "files that are not signed" _JAVA_OPTIONS=-Duser.language=de
+refuses "a bundle with a file added after signing" "cover exactly its files"
+refuses "the same bundle when Java speaks German" "cover exactly its files" _JAVA_OPTIONS=-Duser.language=de
 fresh
 after_bundle="(cd '$work' && unzip -qo $bundle BundleConfig.pb && echo changed >> BundleConfig.pb && zip -q $bundle BundleConfig.pb)"
-refuses "a bundle with a file changed after signing" "does not match its files"
+refuses "a bundle with a file changed after signing" "cover exactly its files"
+fresh
+refuses "a bundle whose check crashed" "cover exactly its files" CHECK_CRASHES=1
 
 fresh
 first=$'\003'
@@ -335,6 +338,8 @@ ready
 stays_a_draft "a moved tag" TAGGED=0000000000000000000000000000000000000000
 ready
 stays_a_draft "a tag that moves during the upload" TAG_MOVES=1
+ready
+stays_a_draft "a draft that is renamed during the upload" RENAMED=v0.0.1
 ready
 stays_a_draft "an APK that changes during the upload" APK_CHANGES=1
 stays_untouched() {

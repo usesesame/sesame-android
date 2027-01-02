@@ -36,10 +36,10 @@ cd "$folder/signed"
 digests="$(sha256sum "$apk" SHA256SUMS "../github/$sbom" ../github/SHA256SUMS.unsigned ../github/SHA256SUMS.unsigned.sigstore.json)"
 [ "$(cat SHA256SUMS)" = "# commit $commit"$'\n'"${digests%%$'\n'*}" ] \
   || stop "The signed APK changed after it was signed. Nothing was uploaded."
-expected="$(echo "draft true" && sed -E 's#^([0-9a-f]{64})  (.*/)?(.*)$#\3 sha256:\1#' <<< "$digests" | sort)"
+expected="$(echo "draft true $tag" && sed -E 's#^([0-9a-f]{64})  (.*/)?(.*)$#\3 sha256:\1#' <<< "$digests" | sort)"
 
 gh release upload "$tag" --repo "$repo" --clobber "$apk" SHA256SUMS
-found="$(gh api "$release" --jq '"draft \(.draft)", (.assets | sort_by(.name)[] | "\(.name) \(.digest)")')"
+found="$(gh api "$release" --jq '"draft \(.draft) \(.tag_name)", (.assets | sort_by(.name)[] | "\(.name) \(.digest)")')"
 if [ "$found" != "$expected" ]; then
   diff <(echo "$expected") <(echo "$found") >&2 || true
   stop "The draft does not hold exactly the expected files. Nothing was published."

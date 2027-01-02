@@ -42,7 +42,7 @@ cd "$work"
 { echo "# commit $commit"; sha256sum "$unsigned_apk" "$unsigned_aab" "$sbom"; } | cmp -s - SHA256SUMS.unsigned \
   || stop "This build is not the one GitHub made from commit $commit. Nothing was signed."
 
-set +x
+set +x +a
 unset password
 only_key() {
   local aliases
@@ -66,10 +66,9 @@ printf '%s\n' "$password" | jarsigner -keystore "$upload_keystore" -storepass:fi
 unset password
 checked=0
 jarsigner -verify -strict "signed/$aab" > /dev/null || checked=$?
-[ "$((checked & 1))" = 0 ] || stop "The signature of the bundle does not match its files."
+[[ "$checked" =~ ^[04]$ ]] || stop "The signature of the bundle does not cover exactly its files."
 signers="$(keytool -printcert -jarfile "signed/$aab" | sed -n 's/^[[:space:]]*SHA256: //p' | tr -d ':' | tr 'A-F' 'a-f')"
 [ "$signers" = "$upload_cert" ] || stop "The bundle is not signed by the upload key alone."
-[ "$((checked & 16))" = 0 ] || stop "The bundle holds files that are not signed."
 
 (cd signed && { echo "# commit $commit"; sha256sum "$apk"; } > SHA256SUMS)
 mv -T signed "$folder/signed"
