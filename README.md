@@ -25,8 +25,8 @@
 
 - **Open it with your finger or your face.** Your master password still works,
   and your recovery kit gets you back in if you forget it.
-- **It fills logins for you** in apps and in browsers such as Chrome, Firefox,
-  Edge, Brave and Samsung Internet.
+- **It fills logins for you** in apps and in browsers it knows, such as Chrome,
+  Firefox, Edge, Brave and Samsung Internet.
 - **It remembers the rest too.** Two-factor codes, cards, identities, notes,
   Wi-Fi passwords, SSH keys and documents.
 - **It tells you what needs care.** Weak, reused and old passwords are in one
@@ -45,7 +45,8 @@ Rather keep everything offline? A backup from the phone opens in the desktop app
 
 ## Not here yet
 
-- The phone shows the passkeys in your vault, but it can't sign in with them.
+- The phone shows the passkeys in your vault, but it can't make new ones or sign in
+  with them.
 - There is no PIN unlock and no check for breached passwords.
 - PC link is in the app, but no desktop version works with it.
 - We have not tried fingerprint unlock and filling on many phones, so
