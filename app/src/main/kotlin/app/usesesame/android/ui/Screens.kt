@@ -78,7 +78,7 @@ fun UnlockScreen(
 @Composable
 fun BringVaultScreen(
     onBack: () -> Unit,
-    onFromComputer: () -> Unit,
+    onFromComputer: (() -> Unit)?,
     onFromFile: () -> Unit,
     onJoinSync: (() -> Unit)? = null,
 ) {
@@ -87,7 +87,9 @@ fun BringVaultScreen(
         Spacer(Modifier.height(Spacing.s2))
         CardList(
             listOfNotNull<@Composable () -> Unit>(
-                { NavigationRow(Copy.BRING_COMPUTER, onFromComputer, Modifier, Copy.BRING_COMPUTER_DETAIL, R.drawable.ic_onboard_computer) },
+                onFromComputer?.let { open ->
+                    { NavigationRow(Copy.BRING_COMPUTER, open, Modifier, Copy.BRING_COMPUTER_DETAIL, R.drawable.ic_onboard_computer) }
+                },
                 { NavigationRow(Copy.BRING_FILE, onFromFile, Modifier, Copy.BRING_FILE_DETAIL, R.drawable.ic_onboard_file) },
                 onJoinSync?.let { join ->
                     { NavigationRow(Copy.BRING_SYNC, join, Modifier, Copy.BRING_SYNC_DETAIL, R.drawable.ic_onboard_sync) }
