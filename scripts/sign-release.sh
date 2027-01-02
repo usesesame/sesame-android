@@ -6,74 +6,67 @@ if [ "$#" -ne 2 ]; then
   exit 2
 fi
 
-folder="$1"
-version="$2"
-. "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/env.sh"
-apksigner="$ANDROID_HOME/build-tools/36.1.0/apksigner"
-APP_KEYSTORE="$(realpath -e "${APP_KEYSTORE:?set APP_KEYSTORE to the app keystore}")"
-UPLOAD_KEYSTORE="$(realpath -e "${UPLOAD_KEYSTORE:?set UPLOAD_KEYSTORE to the Google Play upload keystore}")"
-APP_CERT_SHA256="${APP_CERT_SHA256-8676acc320a57384d6a687046defcc86366b752399ca13e717e00ed0c399ee5d}"
-UPLOAD_CERT_SHA256="${UPLOAD_CERT_SHA256-cae2256bc41cbc327ff7a31191103fd8d1485f6f5a60467320b8e3774edd9766}"
+readonly app_cert=8676acc320a57384d6a687046defcc86366b752399ca13e717e00ed0c399ee5d
+readonly upload_cert=cae2256bc41cbc327ff7a31191103fd8d1485f6f5a60467320b8e3774edd9766
 
-for name in APP_CERT_SHA256 UPLOAD_CERT_SHA256; do
-  if ! [[ "${!name}" =~ ^[0-9a-f]{64}$ ]]; then
-    echo "$name must be the lowercase SHA-256 of a certificate." >&2
-    exit 1
-  fi
-done
-if [ "$APP_CERT_SHA256" = "$UPLOAD_CERT_SHA256" ]; then
-  echo "The app key and the upload key must be different keys." >&2
+stop() {
+  echo "$1" >&2
   exit 1
-fi
-
-only_key() {
-  local aliases
-  aliases="$(keytool -list -keystore "$1" -storepass:env "$2" | sed -n 's/, .*PrivateKeyEntry.*$//p')"
-  if [ -z "$aliases" ] || [ "$(wc -l <<< "$aliases")" -ne 1 ]; then
-    echo "$1 does not open with that password or does not hold exactly one key." >&2
-    return 1
-  fi
-  printf '%s' "$aliases"
 }
 
-read -rsp "Password of the app key: " APP_KEYSTORE_PASSWORD && echo
-export APP_KEYSTORE_PASSWORD
-app_alias="$(only_key "$APP_KEYSTORE" APP_KEYSTORE_PASSWORD)"
-read -rsp "Password of the upload key: " UPLOAD_KEYSTORE_PASSWORD && echo
-export UPLOAD_KEYSTORE_PASSWORD
-upload_alias="$(only_key "$UPLOAD_KEYSTORE" UPLOAD_KEYSTORE_PASSWORD)"
-
-work="$(mktemp -d)"
-trap 'rm -rf "$work"' EXIT
-cd "$folder"
+folder="$(realpath -e "$1")"
+version="$2"
+app_keystore="$(realpath -e "${APP_KEYSTORE:?set APP_KEYSTORE to the app keystore}")"
+upload_keystore="$(realpath -e "${UPLOAD_KEYSTORE:?set UPLOAD_KEYSTORE to the Google Play upload keystore}")"
+cd "$(dirname "${BASH_SOURCE[0]}")/.."
+. scripts/env.sh
+apksigner="$ANDROID_HOME/build-tools/36.1.0/apksigner"
 unsigned_apk="sesame-android-$version-unsigned.apk"
 unsigned_aab="sesame-android-$version-unsigned.aab"
+sbom="sesame-android-$version.cdx.json"
 apk="sesame-android-$version.apk"
 aab="sesame-android-$version.aab"
 
-"$apksigner" sign --ks "$APP_KEYSTORE" --ks-key-alias "$app_alias" \
-  --ks-pass env:APP_KEYSTORE_PASSWORD \
-  --out "$apk" "$unsigned_apk"
-"$apksigner" verify --print-certs "$apk" > "$work/apk-certs.txt"
-apk_cert="$(sed -n 's/^Signer #1 certificate SHA-256 digest: //p' "$work/apk-certs.txt")"
-if [ "$apk_cert" != "$APP_CERT_SHA256" ] || grep -q '^Signer #2' "$work/apk-certs.txt"; then
-  echo "The APK is not signed by the pinned app key alone." >&2
-  rm -f "$apk"
-  exit 1
-fi
+[ ! -e "$folder/signed" ] || stop "$folder/signed already holds a finished release. Nothing was changed."
+[ -z "$(git status --porcelain)" ] || stop "This checkout has changes. Start from a fresh clone."
+git fetch --quiet origin main
+git merge-base --is-ancestor HEAD FETCH_HEAD || stop "This commit is not on main."
+commit="$(git rev-parse HEAD)"
 
-cp "$unsigned_aab" "$aab"
-jarsigner -keystore "$UPLOAD_KEYSTORE" -storepass:env UPLOAD_KEYSTORE_PASSWORD \
-  "$aab" "$upload_alias" > /dev/null
-jarsigner -verify "$aab" > "$work/aab-verify.txt"
-keytool -printcert -jarfile "$aab" | sed -n 's/^[[:space:]]*SHA256: //p' | tr -d ':' | tr 'A-F' 'a-f' > "$work/aab-certs.txt"
-if ! grep -q '^jar verified\.$' "$work/aab-verify.txt" || grep -q -i 'unsigned entries' "$work/aab-verify.txt" \
-  || [ "$(wc -l < "$work/aab-certs.txt")" -ne 1 ] || [ "$(cat "$work/aab-certs.txt")" != "$UPLOAD_CERT_SHA256" ]; then
-  echo "The bundle is not signed by the pinned upload key alone." >&2
-  rm -f "$apk" "$aab"
-  exit 1
-fi
+work="$(mktemp -d "$folder/signing.XXXXXX")"
+trap 'rm -rf "$work"' EXIT
+trap 'exit 130' INT TERM HUP
+mkdir "$work/signed"
+cp "$folder/build/$unsigned_apk" "$folder/build/$unsigned_aab" "$folder/github/$sbom" "$folder/github/SHA256SUMS.unsigned" "$work"
+cd "$work"
+{ echo "# commit $commit"; sha256sum "$unsigned_apk" "$unsigned_aab" "$sbom"; } | cmp -s - SHA256SUMS.unsigned \
+  || stop "This build is not the one GitHub made from commit $commit. Nothing was signed."
 
-rm "$unsigned_apk" "$unsigned_aab"
-sha256sum "$apk" > SHA256SUMS
-echo "signed $apk with the app key and $aab with the upload key"
+only_key() {
+  local aliases
+  aliases="$(KEYSTORE_PASSWORD="$2" keytool -list -keystore "$1" -storepass:env KEYSTORE_PASSWORD | sed -n 's/, .*PrivateKeyEntry.*$//p')" || true
+  [[ -n "$aliases" && "$aliases" != *$'\n'* ]] || stop "$1 does not open with that password or does not hold exactly one key."
+  printf '%s' "$aliases"
+}
+
+read -rsp "Password of the app key: " password && echo
+alias="$(only_key "$app_keystore" "$password")"
+KEYSTORE_PASSWORD="$password" "$apksigner" sign --ks "$app_keystore" --ks-key-alias "$alias" \
+  --ks-pass env:KEYSTORE_PASSWORD --v4-signing-enabled false --out "signed/$apk" "$unsigned_apk"
+unset password
+signers="$("$apksigner" verify --print-certs "signed/$apk" | sed -n 's/^.* certificate SHA-256 digest: //p')"
+[ "$signers" = "$app_cert" ] || stop "The APK is not signed by the app key alone."
+
+read -rsp "Password of the upload key: " password && echo
+alias="$(only_key "$upload_keystore" "$password")"
+KEYSTORE_PASSWORD="$password" jarsigner -keystore "$upload_keystore" -storepass:env KEYSTORE_PASSWORD \
+  -signedjar "signed/$aab" "$unsigned_aab" "$alias" > /dev/null
+unset password
+checked="$(jarsigner -verify "signed/$aab")" || stop "The signature of the bundle does not match its files."
+signers="$(keytool -printcert -jarfile "signed/$aab" | sed -n 's/^[[:space:]]*SHA256: //p' | tr -d ':' | tr 'A-F' 'a-f')"
+[ "$signers" = "$upload_cert" ] || stop "The bundle is not signed by the upload key alone."
+[[ "$checked" != *"unsigned entries"* ]] || stop "The bundle holds files that are not signed."
+
+(cd signed && { echo "# commit $commit"; sha256sum "$apk"; } > SHA256SUMS)
+mv -T signed "$folder/signed"
+echo "The signed APK, its checksum and the bundle are in $folder/signed."
