@@ -9,6 +9,7 @@ import android.os.SystemClock
 import androidx.core.content.ContextCompat
 import app.usesesame.android.biometric.AndroidBiometricKeys
 import app.usesesame.android.biometric.BiometricUnlock
+import app.usesesame.android.biometric.removeOldQuickUnlock
 import app.usesesame.android.clipboard.SensitiveClipboard
 import app.usesesame.android.clipboard.createSensitiveClipboard
 import app.usesesame.android.generator.GeneratorEngine
@@ -94,6 +95,7 @@ class SesameApp : Application() {
             onUnlockRetired = { biometric.turnOff() },
         )
         repository = VaultRepository(File(filesDir, "vault"), engine)
+        removeOldQuickUnlock(File(noBackupFilesDir, "device-unlock.v1"))
         biometric = BiometricUnlock(
             File(noBackupFilesDir, "biometric-unlock.bin"),
             AndroidBiometricKeys(),

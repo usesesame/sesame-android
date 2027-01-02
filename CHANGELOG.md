@@ -7,6 +7,7 @@ Every released version has a section here. The release workflow puts the section
 Sesame on the phone can now open and sync a vault that holds passkeys made with Sesame 0.10.0 on the desktop. Older versions cannot open such a vault and stop syncing until you update.
 
 - See the passkeys you made on the desktop. They stay on the login when you edit it on the phone.
+- After this update, turn on fingerprint or face unlock again in Settings. The phone's PIN, pattern or password no longer unlocks the vault.
 
 ## 0.1.0
 
