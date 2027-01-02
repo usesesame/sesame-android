@@ -1,7 +1,8 @@
 # Releasing Sesame for Android
 
-A version tag builds, signs and drafts a release. Nothing is published until a
-maintainer publishes the draft.
+GitHub builds a release and drafts it. The signing keys stay on the owner's
+computer, so GitHub never holds them. Nothing is public until the draft is
+published.
 
 ## Make a release
 
@@ -9,43 +10,43 @@ maintainer publishes the draft.
 2. Add a section for the version to [CHANGELOG.md](CHANGELOG.md). It becomes the
    release notes.
 3. Merge both to main and tag that commit `v<version>`.
-4. Approve the signing job when GitHub asks.
-5. Install the signed APK from the draft on a real phone and try it before you
-   publish the draft.
+4. Wait for the draft release. Then build the same commit on the computer with the
+   keys and compare it with GitHub's build. Use a full clone, not a Git worktree.
 
-## What the workflow does
+   ```sh
+   git checkout v1.2.3
+   scripts/build-release.sh ~/sesame-release
+   cd ~/sesame-release
+   gh release download v1.2.3 --repo usesesame/sesame-android --pattern SHA256SUMS.unsigned --output - | sha256sum -c -
+   ```
+
+   Both lines have to say `OK`. If not, stop and find out why.
+5. Go back to the repository and sign. The script asks for both passwords and
+   shows nothing while you type.
+
+   ```sh
+   APP_KEYSTORE=path/to/app.p12 UPLOAD_KEYSTORE=path/to/upload.p12 scripts/sign-release.sh ~/sesame-release 1.2.3
+   ```
+6. Install the signed APK on a real phone and try it.
+7. Add the APK and its checksum to the draft and publish it. Upload the bundle to
+   Google Play.
+
+   ```sh
+   cd ~/sesame-release
+   gh release upload v1.2.3 --repo usesesame/sesame-android sesame-android-1.2.3.apk SHA256SUMS
+   ```
+
+## What the scripts and the workflow check
 
 `.github/workflows/release.yml` stops when the tag does not match `versionName`,
 when its commit is not on main or when the changelog has no section for it. It
-runs every check in CI again and compiles everything from an empty folder.
+runs every check in CI again and builds with `scripts/build-release.sh` in two
+different folders. It stops if a single byte differs. The draft holds the list of
+libraries inside and the checksums of the unsigned files.
 
-It builds the unsigned APK and bundle with `scripts/build-release.sh`, builds them
-again in another folder and stops if a single byte differs. Then
 `scripts/sign-release.sh` signs the APK with the app key and the bundle with the
-Google Play upload key, and refuses a file whose certificate is not the expected
-one.
-
-The draft holds the signed APK and bundle, a list of the libraries inside,
-`SHA256SUMS` and its Sigstore bundle.
-
-## What GitHub has to enforce
-
-The checks above live in the tagged commit, so someone who can push a tag could
-edit them. Two repository settings keep the keys safe:
-
-- the `android-release-signing` environment, with a required reviewer
-- a ruleset that limits who can create `v*` tags
-
-The environment holds these secrets:
-
-- `SESAME_ANDROID_APP_KEYSTORE_BASE64`
-- `SESAME_ANDROID_APP_KEYSTORE_PASSWORD`
-- `SESAME_ANDROID_APP_KEY_ALIAS`
-- `SESAME_ANDROID_APP_KEY_PASSWORD`
-- the same four with `UPLOAD` in place of `APP`
-
-It also holds the variables `SESAME_ANDROID_APP_CERT_SHA256` and
-`SESAME_ANDROID_UPLOAD_CERT_SHA256`.
+Google Play upload key. It knows the certificates of both keys and refuses any
+other key.
 
 ## Check a build yourself
 

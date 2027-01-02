@@ -8,15 +8,13 @@ fi
 
 folder="$1"
 version="$2"
-apksigner="${APKSIGNER:?set APKSIGNER to the apksigner path}"
+. "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/env.sh"
+apksigner="$ANDROID_HOME/build-tools/36.1.0/apksigner"
+APP_KEYSTORE="$(realpath -e "${APP_KEYSTORE:?set APP_KEYSTORE to the app keystore}")"
+UPLOAD_KEYSTORE="$(realpath -e "${UPLOAD_KEYSTORE:?set UPLOAD_KEYSTORE to the Google Play upload keystore}")"
+APP_CERT_SHA256="${APP_CERT_SHA256-8676acc320a57384d6a687046defcc86366b752399ca13e717e00ed0c399ee5d}"
+UPLOAD_CERT_SHA256="${UPLOAD_CERT_SHA256-cae2256bc41cbc327ff7a31191103fd8d1485f6f5a60467320b8e3774edd9766}"
 
-for name in APP_KEYSTORE APP_KEYSTORE_PASSWORD APP_KEY_ALIAS APP_KEY_PASSWORD APP_CERT_SHA256 \
-  UPLOAD_KEYSTORE UPLOAD_KEYSTORE_PASSWORD UPLOAD_KEY_ALIAS UPLOAD_KEY_PASSWORD UPLOAD_CERT_SHA256; do
-  if [ -z "${!name:-}" ]; then
-    echo "$name is missing." >&2
-    exit 1
-  fi
-done
 for name in APP_CERT_SHA256 UPLOAD_CERT_SHA256; do
   if ! [[ "${!name}" =~ ^[0-9a-f]{64}$ ]]; then
     echo "$name must be the lowercase SHA-256 of a certificate." >&2
@@ -28,6 +26,23 @@ if [ "$APP_CERT_SHA256" = "$UPLOAD_CERT_SHA256" ]; then
   exit 1
 fi
 
+only_key() {
+  local aliases
+  aliases="$(keytool -list -keystore "$1" -storepass:env "$2" | sed -n 's/, .*PrivateKeyEntry.*$//p')"
+  if [ -z "$aliases" ] || [ "$(wc -l <<< "$aliases")" -ne 1 ]; then
+    echo "$1 does not open with that password or does not hold exactly one key." >&2
+    return 1
+  fi
+  printf '%s' "$aliases"
+}
+
+read -rsp "Password of the app key: " APP_KEYSTORE_PASSWORD && echo
+export APP_KEYSTORE_PASSWORD
+app_alias="$(only_key "$APP_KEYSTORE" APP_KEYSTORE_PASSWORD)"
+read -rsp "Password of the upload key: " UPLOAD_KEYSTORE_PASSWORD && echo
+export UPLOAD_KEYSTORE_PASSWORD
+upload_alias="$(only_key "$UPLOAD_KEYSTORE" UPLOAD_KEYSTORE_PASSWORD)"
+
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 cd "$folder"
@@ -36,8 +51,8 @@ unsigned_aab="sesame-android-$version-unsigned.aab"
 apk="sesame-android-$version.apk"
 aab="sesame-android-$version.aab"
 
-"$apksigner" sign --ks "$APP_KEYSTORE" --ks-key-alias "$APP_KEY_ALIAS" \
-  --ks-pass env:APP_KEYSTORE_PASSWORD --key-pass env:APP_KEY_PASSWORD \
+"$apksigner" sign --ks "$APP_KEYSTORE" --ks-key-alias "$app_alias" \
+  --ks-pass env:APP_KEYSTORE_PASSWORD \
   --out "$apk" "$unsigned_apk"
 "$apksigner" verify --print-certs "$apk" > "$work/apk-certs.txt"
 apk_cert="$(sed -n 's/^Signer #1 certificate SHA-256 digest: //p' "$work/apk-certs.txt")"
@@ -48,8 +63,8 @@ if [ "$apk_cert" != "$APP_CERT_SHA256" ] || grep -q '^Signer #2' "$work/apk-cert
 fi
 
 cp "$unsigned_aab" "$aab"
-jarsigner -keystore "$UPLOAD_KEYSTORE" -storepass:env UPLOAD_KEYSTORE_PASSWORD -keypass:env UPLOAD_KEY_PASSWORD \
-  "$aab" "$UPLOAD_KEY_ALIAS" > /dev/null
+jarsigner -keystore "$UPLOAD_KEYSTORE" -storepass:env UPLOAD_KEYSTORE_PASSWORD \
+  "$aab" "$upload_alias" > /dev/null
 jarsigner -verify "$aab" > "$work/aab-verify.txt"
 keytool -printcert -jarfile "$aab" | sed -n 's/^[[:space:]]*SHA256: //p' | tr -d ':' | tr 'A-F' 'a-f' > "$work/aab-certs.txt"
 if ! grep -q '^jar verified\.$' "$work/aab-verify.txt" || grep -q -i 'unsigned entries' "$work/aab-verify.txt" \
@@ -60,4 +75,5 @@ if ! grep -q '^jar verified\.$' "$work/aab-verify.txt" || grep -q -i 'unsigned e
 fi
 
 rm "$unsigned_apk" "$unsigned_aab"
+sha256sum "$apk" > SHA256SUMS
 echo "signed $apk with the app key and $aab with the upload key"
