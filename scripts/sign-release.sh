@@ -42,30 +42,34 @@ cd "$work"
 { echo "# commit $commit"; sha256sum "$unsigned_apk" "$unsigned_aab" "$sbom"; } | cmp -s - SHA256SUMS.unsigned \
   || stop "This build is not the one GitHub made from commit $commit. Nothing was signed."
 
+set +x
+unset password
 only_key() {
   local aliases
-  aliases="$(KEYSTORE_PASSWORD="$2" keytool -list -keystore "$1" -storepass:env KEYSTORE_PASSWORD | sed -n 's/, .*PrivateKeyEntry.*$//p')" || true
+  aliases="$(printf '%s\n' "$2" | keytool -list -keystore "$1" -storepass:file /dev/stdin | sed -n 's/, .*PrivateKeyEntry.*$//p')" || true
   [[ -n "$aliases" && "$aliases" != *$'\n'* ]] || stop "$1 does not open with that password or does not hold exactly one key."
   printf '%s' "$aliases"
 }
 
-read -rsp "Password of the app key: " password && echo
+IFS= read -rsp "Password of the app key: " password && echo
 alias="$(only_key "$app_keystore" "$password")"
-KEYSTORE_PASSWORD="$password" "$apksigner" sign --ks "$app_keystore" --ks-key-alias "$alias" \
-  --ks-pass env:KEYSTORE_PASSWORD --v4-signing-enabled false --out "signed/$apk" "$unsigned_apk"
+printf '%s\n' "$password" | "$apksigner" sign --ks "$app_keystore" --ks-key-alias "$alias" \
+  --ks-pass stdin --v4-signing-enabled false --out "signed/$apk" "$unsigned_apk"
 unset password
 signers="$("$apksigner" verify --print-certs "signed/$apk" | sed -n 's/^.* certificate SHA-256 digest: //p')"
 [ "$signers" = "$app_cert" ] || stop "The APK is not signed by the app key alone."
 
-read -rsp "Password of the upload key: " password && echo
+IFS= read -rsp "Password of the upload key: " password && echo
 alias="$(only_key "$upload_keystore" "$password")"
-KEYSTORE_PASSWORD="$password" jarsigner -keystore "$upload_keystore" -storepass:env KEYSTORE_PASSWORD \
+printf '%s\n' "$password" | jarsigner -keystore "$upload_keystore" -storepass:file /dev/stdin \
   -signedjar "signed/$aab" "$unsigned_aab" "$alias" > /dev/null
 unset password
-checked="$(jarsigner -verify "signed/$aab")" || stop "The signature of the bundle does not match its files."
+checked=0
+jarsigner -verify -strict "signed/$aab" > /dev/null || checked=$?
+[ "$((checked & 1))" = 0 ] || stop "The signature of the bundle does not match its files."
 signers="$(keytool -printcert -jarfile "signed/$aab" | sed -n 's/^[[:space:]]*SHA256: //p' | tr -d ':' | tr 'A-F' 'a-f')"
 [ "$signers" = "$upload_cert" ] || stop "The bundle is not signed by the upload key alone."
-[[ "$checked" != *"unsigned entries"* ]] || stop "The bundle holds files that are not signed."
+[ "$((checked & 16))" = 0 ] || stop "The bundle holds files that are not signed."
 
 (cd signed && { echo "# commit $commit"; sha256sum "$apk"; } > SHA256SUMS)
 mv -T signed "$folder/signed"

@@ -25,7 +25,7 @@ make_key() {
     | sed -n 's/^[[:space:]]*SHA256: //p' | tr -d ':' | tr 'A-F' 'a-f'
 }
 
-app_password=fictional-app-pass
+app_password="fictional-app-pass "
 upload_password=fictional-upload-pass
 app_cert="$(make_key app "$app_password" app)"
 upload_cert="$(make_key upload "$upload_password" upload)"
@@ -37,39 +37,55 @@ make_key second "$app_password" two-keys > /dev/null
 mkdir -p "$work/bin" "$work/sdk/build-tools/36.1.0"
 cat > "$work/sdk/build-tools/36.1.0/apksigner" <<'EOF'
 #!/usr/bin/env bash
-! env | grep -q fictional-upload-pass || echo apksigner >> "$test_folder/leaks"
+! (env; echo "$@") | grep -q 'fictional-[a-z]*-pass' || echo apksigner >> "$test_folder/leaks"
 "$real_apksigner" "$@" || exit
-if [ "$1" = sign ]; then eval "${AFTER_APK:-}"; fi
+if [ "$1" = sign ]; then . "$test_folder/after-apk"; fi
 EOF
 cat > "$work/bin/jarsigner" <<'EOF'
 #!/usr/bin/env bash
-! env | grep -q fictional-app-pass || echo jarsigner >> "$test_folder/leaks"
+! (env; echo "$@") | grep -q 'fictional-[a-z]*-pass' || echo jarsigner >> "$test_folder/leaks"
 "$real_jarsigner" "$@" || exit
-if [ "$1" != -verify ]; then eval "${AFTER_BUNDLE:-}"; fi
+if [ "$1" != -verify ]; then . "$test_folder/after-bundle"; fi
 EOF
-for helper in cat cmp cp git mkdir mktemp mv rm sed sha256sum tr; do
+for helper in cat cmp cp git keytool mkdir mktemp mv rm sed sha256sum tr; do
   cat > "$work/bin/$helper" <<EOF
 #!/bin/bash
-! /usr/bin/env | /usr/bin/grep -q 'fictional-[a-z]*-pass' || echo $helper >> "\$test_folder/leaks"
+! (/usr/bin/env; echo "\$@") | /usr/bin/grep -q 'fictional-[a-z]*-pass' || echo $helper >> "\$test_folder/leaks"
 exec $(command -v "$helper") "\$@"
 EOF
 done
 cat > "$work/gh" <<'EOF'
 #!/usr/bin/env bash
+all_pages=
+if [ "$2" = --paginate ]; then all_pages=1; set -- "$1" "${@:3}"; fi
 case "$1 $2" in
   "api repos/usesesame/sesame-android/immutable-releases") echo "{\"enabled\":${IMMUTABLE:-true}}" | jq -r "$4" ;;
-  "api repos/usesesame/sesame-android/commits/tags/v0.0.0") echo "{\"sha\":\"$TAGGED\"}" | jq -r "$4" ;;
-  "api repos/usesesame/sesame-android/releases")
+  "api repos/usesesame/sesame-android/commits/tags/v0.0.0")
+    [ -z "${TAG_MOVES:-}" ] || [ ! -e "$test_folder/draft/sesame-android-0.0.0.apk" ] || TAGGED=moved
+    echo "{\"sha\":\"$TAGGED\"}" | jq -r "$4" ;;
+  "api repos/usesesame/sesame-android/releases?per_page=100")
+    echo '[{"id": 1, "tag_name": "v0.0.1", "draft": false}]' | jq -r "$4"
+    [ -z "$all_pages" ] || echo "${RELEASES:-[{\"id\": 7, \"tag_name\": \"v0.0.0\", \"draft\": true\}]}" | jq -r "$4" ;;
+  "api repos/usesesame/sesame-android/releases/7")
     for file in "$test_folder"/draft/*; do
       jq -n --arg name "$(basename "$file")" --arg digest "sha256:$(sha256sum "$file" | cut -d' ' -f1)" '{$name, $digest}'
-    done | jq -s '[{tag_name: "v0.0.0", draft: true, assets: .}]' | jq -r "$4" ;;
-  "release upload") shift 6; [ -z "${BROKEN_UPLOAD:-}" ] || set -- "$1"; cp "$@" "$test_folder/draft" ;;
-  "release edit") echo published >> "$test_folder/done" ;;
+    done | jq -s '{draft: true, assets: .}' | jq -r "$4" ;;
+  "release upload")
+    shift 6
+    [ -z "${BROKEN_UPLOAD:-}" ] || set -- "$1"
+    [ -z "${APK_CHANGES:-}" ] || echo changed >> "$1"
+    cp "$@" "$test_folder/draft" ;;
+  "api --method") [ "$3 $4 $6" = "PATCH repos/usesesame/sesame-android/releases/7 draft=false" ] && echo published >> "$test_folder/done" ;;
   "release verify-asset") cmp -s "$4" "$test_folder/draft/$4" && echo verified >> "$test_folder/done" ;;
   *) exit 64 ;;
 esac
 EOF
-chmod +x "$work"/bin/* "$work/gh" "$work/sdk/build-tools/36.1.0/apksigner"
+cat > "$work/sort" <<'EOF'
+#!/usr/bin/env bash
+[ "${LC_ALL:-}" = C ] || set -- -f "$@"
+exec /usr/bin/sort "$@"
+EOF
+chmod +x "$work"/bin/* "$work/gh" "$work/sort" "$work/sdk/build-tools/36.1.0/apksigner"
 
 mkdir -p "$repo/scripts"
 cp "$script_dir/env.sh" "$script_dir/sign-release.sh" "$script_dir/publish-release.sh" "$repo/scripts"
@@ -101,7 +117,7 @@ fresh() {
   echo "a file nobody asked for" > "$work/artifact/$name.apk"
   draft_files
   echo '{"fictional":"signature"}' > "$release/github/SHA256SUMS.unsigned.sigstore.json"
-  app_keys=app upload_keys=upload first="$app_password" second="$upload_password"
+  app_keys=app upload_keys=upload first="$app_password" second="$upload_password" after_apk="" after_bundle=""
 }
 
 draft_files() {
@@ -119,6 +135,8 @@ sign() {
   local command
   rm -f "$work/ended"
   : > "$work/out.txt"
+  echo "$after_apk" > "$work/after-apk"
+  echo "$after_bundle" > "$work/after-bundle"
   command="$(printf '%q ' env APP_KEYSTORE="$work/$app_keys.p12" UPLOAD_KEYSTORE="$work/$upload_keys.p12" "$@" \
     "$repo/scripts/sign-release.sh" "$release" 0.0.0)"
   { when_asked "app key: " "$first"$'\n'; when_asked "upload key: " "$second"$'\n'; when_asked never ""; } \
@@ -182,7 +200,10 @@ else
 fi
 
 fresh
-signs "a file changed during signing is not used" AFTER_APK="echo changed > '$release/build/$name-unsigned.aab'"
+after_apk="echo changed > '$release/build/$name-unsigned.aab'"
+signs "a file changed during signing is not used"
+fresh
+signs "a trace and a shared variable give no password away" password=shared bash -x
 
 compared="is not the one GitHub made"
 fresh
@@ -230,23 +251,24 @@ second=fictional-wrong
 refuses "a wrong password for the upload key" "does not open with that password"
 
 fresh
-refuses "an APK with a second signer" "app key alone" AFTER_APK="
-  /bin/cp '$release'/signing.*/signed/$name.apk '$work/once.apk'
-  KEYSTORE_PASSWORD_2='$other_password' \"\$real_apksigner\" sign --ks '$work/app.p12' --ks-pass env:KEYSTORE_PASSWORD \
-    --next-signer --ks '$work/other.p12' --ks-pass env:KEYSTORE_PASSWORD_2 --v3-signing-enabled false --v4-signing-enabled false \
+after_apk="/bin/cp '$release'/signing.*/signed/$name.apk '$work/once.apk'
+  APP='$app_password' OTHER='$other_password' \"\$real_apksigner\" sign --ks '$work/app.p12' --ks-pass env:APP \
+    --next-signer --ks '$work/other.p12' --ks-pass env:OTHER --v3-signing-enabled false --v4-signing-enabled false \
     --out '$release'/signing.*/signed/$name.apk '$work/once.apk'"
+refuses "an APK with a second signer" "app key alone"
 bundle="\$(echo '$release'/signing.*/signed/$name.aab)"
 fresh
-refuses "a bundle with a second signer" "upload key alone" \
-  AFTER_BUNDLE="\"\$real_jarsigner\" -keystore '$work/other.p12' -storepass '$other_password' \
+after_bundle="\"\$real_jarsigner\" -keystore '$work/other.p12' -storepass '$other_password' \
     -signedjar $bundle '$release/build/$name-unsigned.aab' other > /dev/null
-    \"\$real_jarsigner\" -keystore '$work/upload.p12' -storepass:env KEYSTORE_PASSWORD $bundle upload > /dev/null"
+  \"\$real_jarsigner\" -keystore '$work/upload.p12' -storepass '$upload_password' $bundle upload > /dev/null"
+refuses "a bundle with a second signer" "upload key alone"
 fresh
-refuses "a bundle with a file added after signing" "files that are not signed" \
-  AFTER_BUNDLE="echo added > '$work/added.txt' && (cd '$work' && zip -q $bundle added.txt)"
+after_bundle="echo added > '$work/added.txt' && (cd '$work' && zip -q $bundle added.txt)"
+refuses "a bundle with a file added after signing" "files that are not signed"
+refuses "the same bundle when Java speaks German" "files that are not signed" _JAVA_OPTIONS=-Duser.language=de
 fresh
-refuses "a bundle with a file changed after signing" "does not match its files" \
-  AFTER_BUNDLE="(cd '$work' && unzip -qo $bundle BundleConfig.pb && echo changed >> BundleConfig.pb && zip -q $bundle BundleConfig.pb)"
+after_bundle="(cd '$work' && unzip -qo $bundle BundleConfig.pb && echo changed >> BundleConfig.pb && zip -q $bundle BundleConfig.pb)"
+refuses "a bundle with a file changed after signing" "does not match its files"
 
 fresh
 first=$'\003'
@@ -255,7 +277,8 @@ fresh
 second=$'\003'
 refuses "Ctrl+C after the APK was signed" "upload key: "
 fresh
-refuses "a stop in the middle of signing" "app key: " AFTER_APK="kill -TERM \$PPID"
+after_apk="kill -TERM \$PPID"
+refuses "a stop in the middle of signing" "app key: "
 
 if [ "$(echo "$work"/release/github/*)" != "$(printf '%s ' "$release"/github/{SHA256SUMS.unsigned,SHA256SUMS.unsigned.sigstore.json,$name.cdx.json} | sed 's/ $//')" ] \
   || [ "$(head -1 "$release/github/SHA256SUMS.unsigned")" != "# commit $commit" ] \
@@ -284,7 +307,7 @@ publish() {
   env PATH="$work/gh-bin:$PATH" TAGGED="$commit" "$@" "$repo/scripts/publish-release.sh" "$release" 0.0.0 > "$work/out.txt" 2>&1
 }
 mkdir "$work/gh-bin"
-mv "$work/gh" "$work/gh-bin/gh"
+mv "$work/gh" "$work/sort" "$work/gh-bin"
 ready() {
   rm -rf "$release" "$work/draft" "$work/done"
   cp -r "$work/signed-release" "$release"
@@ -301,7 +324,7 @@ stays_a_draft() {
 }
 
 ready
-if publish && [ "$(cat "$work/done")" = $'published\nverified' ]; then
+if publish LC_ALL=en_US.UTF-8 && [ "$(cat "$work/done")" = $'published\nverified' ]; then
   echo "ok a complete draft is published and then verified"
 else
   fail "a complete draft was not published and verified"
@@ -310,6 +333,19 @@ ready
 stays_a_draft "a release that could still be changed later" IMMUTABLE=false
 ready
 stays_a_draft "a moved tag" TAGGED=0000000000000000000000000000000000000000
+ready
+stays_a_draft "a tag that moves during the upload" TAG_MOVES=1
+ready
+stays_a_draft "an APK that changes during the upload" APK_CHANGES=1
+stays_untouched() {
+  ready
+  stays_a_draft "$1" RELEASES="$2"
+  [ ! -e "$work/draft/$name.apk" ] || fail "$1: something was uploaded"
+}
+stays_untouched "a tag without a release" '[]'
+stays_untouched "a release that is already published" '[{"id": 7, "tag_name": "v0.0.0", "draft": false}]'
+stays_untouched "a second draft for the tag" \
+  '[{"id": 7, "tag_name": "v0.0.0", "draft": true}, {"id": 8, "tag_name": "v0.0.0", "draft": true}]'
 ready
 stays_a_draft "an upload that broke off" BROKEN_UPLOAD=1
 ready

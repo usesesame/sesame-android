@@ -1,8 +1,9 @@
 # Releasing Sesame for Android
 
 GitHub builds a release and drafts it. The signing keys stay on the owner's
-computer, so GitHub never holds them. Nothing is public until the draft is
-published, and after that nobody can change its files.
+computer, so GitHub never holds them. The release is not public until the draft is
+published, but the tag and the files built by the workflow are. After that nobody
+can change the files of the release.
 
 ## Before the first release
 
@@ -78,18 +79,20 @@ It knows the certificates of both keys and refuses any other key. The folder
 `signed` appears only when everything passed, and the script never replaces it.
 
 `scripts/publish-release.sh` stops when release immutability is off, when the tag
-moved or when the APK changed after signing. It uploads the APK and its checksum
-and publishes only if the draft then holds exactly the expected files. At the end
+moved, when the APK changed after signing or when GitHub does not hold exactly one
+draft for the tag. It uploads the APK and its checksum and publishes only if the
+draft then holds exactly the expected files and the tag is still in place. At the end
 it asks GitHub to confirm the published APK.
 
 ## Check a download
 
 The certificate inside the APK shows that it comes from us. This command has to
 show one signer with the SHA-256 digest
-`8676acc320a57384d6a687046defcc86366b752399ca13e717e00ed0c399ee5d`.
+`8676acc320a57384d6a687046defcc86366b752399ca13e717e00ed0c399ee5d`. The program
+is part of the Android SDK.
 
 ```sh
-apksigner verify --print-certs sesame-android-1.2.3.apk
+"$ANDROID_HOME/build-tools/36.1.0/apksigner" verify --print-certs sesame-android-1.2.3.apk
 ```
 
 GitHub can confirm that the file is the one published in the release.
