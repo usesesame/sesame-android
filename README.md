@@ -38,11 +38,18 @@
 
 Turn on Sync, and your phone and your computer share one vault, through our
 server or [your own](https://github.com/usesesame/sesame-server). The server holds
-an encrypted copy that it can't read.
+an encrypted copy that it can't read. When the phone joins, the synced vault
+replaces what is on it. Sesame saves a copy in Backups first.
 
 Rather keep everything offline? A backup from the phone opens in the desktop app.
 
-The phone shows the passkeys in your vault, but it can't sign in with them yet.
+## Not here yet
+
+- The phone shows the passkeys in your vault, but it can't sign in with them.
+- There is no PIN unlock and no check for breached passwords.
+- PC link is in the app, but no desktop version works with it.
+- We have not tried fingerprint unlock and filling on many phones, so
+  [tell us](https://github.com/usesesame/sesame-android/issues) if yours acts up.
 
 ## Build it
 
