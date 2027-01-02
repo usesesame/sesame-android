@@ -6,7 +6,7 @@ if [ "$#" -ne 2 ]; then
   exit 2
 fi
 
-readonly app_cert=8676acc320a57384d6a687046defcc86366b752399ca13e717e00ed0c399ee5d
+readonly app_cert=4ffebdfeb89a68d64af8aae7de020462315d3cf23f4c0abcef953f7d67d4a86c
 readonly upload_cert=cae2256bc41cbc327ff7a31191103fd8d1485f6f5a60467320b8e3774edd9766
 
 stop() {

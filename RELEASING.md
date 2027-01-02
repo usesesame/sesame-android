@@ -88,7 +88,7 @@ it asks GitHub to confirm the published APK.
 
 The certificate inside the APK shows that it comes from us. This command has to
 show one signer with the SHA-256 digest
-`8676acc320a57384d6a687046defcc86366b752399ca13e717e00ed0c399ee5d`. The program
+`4ffebdfeb89a68d64af8aae7de020462315d3cf23f4c0abcef953f7d67d4a86c`. The program
 is part of the Android SDK.
 
 ```sh
