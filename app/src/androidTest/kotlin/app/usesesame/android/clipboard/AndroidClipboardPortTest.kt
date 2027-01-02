@@ -19,8 +19,8 @@ import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 
-private const val SHORT_CLEAR_MS = 300L
-private const val WAIT_MS = 1_500L
+private const val CLEAR_MS = 2_000L
+private const val WAIT_MS = CLEAR_MS + 1_200L
 private const val POLL_MS = 50L
 
 @RunWith(AndroidJUnit4::class)
@@ -42,7 +42,7 @@ class AndroidClipboardPortTest {
         })
         manager = context.getSystemService(ClipboardManager::class.java)
         InstrumentationRegistry.getInstrumentation().runOnMainSync {
-            clipboard = createSensitiveClipboard(context, HandlerIdleScheduler(), SHORT_CLEAR_MS)
+            clipboard = createSensitiveClipboard(context, HandlerIdleScheduler(), CLEAR_MS)
         }
         manager.clearPrimaryClip()
     }
@@ -90,7 +90,7 @@ class AndroidClipboardPortTest {
     fun aClipThatSomethingElseCopiedInTheMeantimeIsLeftAlone() {
         copyOnMainThread()
         manager.setPrimaryClip(ClipData.newPlainText("other", "fictional-other-value"))
-        SystemClock.sleep(SHORT_CLEAR_MS + 500)
+        SystemClock.sleep(CLEAR_MS + 500)
         assertTrue(manager.hasPrimaryClip())
         assertEquals("other", manager.primaryClipDescription?.label)
     }
