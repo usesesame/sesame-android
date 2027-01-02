@@ -107,17 +107,17 @@ fn the_report_lists_categories_in_order() {
     assert_eq!(
         order,
         vec![
-            FindingKind::Reused,
-            FindingKind::CompromisedPattern,
             FindingKind::Weak,
             FindingKind::Common,
+            FindingKind::Reused,
+            FindingKind::CompromisedPattern,
+            FindingKind::ExpiredCard,
+            FindingKind::ExpiringCard,
             FindingKind::Old,
             FindingKind::Duplicate,
             FindingKind::MissingWebsite,
             FindingKind::MissingTwoFactor,
             FindingKind::MissingRecovery,
-            FindingKind::ExpiredCard,
-            FindingKind::ExpiringCard,
             FindingKind::TwoFactorSite,
         ]
     );
@@ -202,11 +202,36 @@ fn an_unmigrated_age_a_code_only_login_a_site_name_and_a_trashed_login_are_not_f
 }
 
 #[test]
-fn only_logins_are_counted_and_clean_logins_are_the_rest() {
+fn only_a_password_problem_makes_a_login_need_a_look() {
+    let mut payload = VaultPayload::default();
+    let mut imported = entry("imported", "Imported", "imported.person", CLEAN);
+    imported.url = String::new();
+    imported.totp = None;
+    imported.recovery_not_applicable = false;
+    imported.password_updated_at = 1;
+    let copies = ["copy-1", "copy-2"].map(|id| entry(id, "Copy", "copy.person", REUSED_ALPHA));
+    payload.entries.push(imported);
+    payload.entries.extend(copies);
+    let report = report_for(&payload).expect("report");
+    for kind in [
+        FindingKind::Old,
+        FindingKind::MissingWebsite,
+        FindingKind::MissingTwoFactor,
+        FindingKind::MissingRecovery,
+    ] {
+        assert_eq!(ids(category(&report, kind)), vec!["imported"]);
+    }
+    assert_eq!(report.login_count, 3);
+    assert_eq!(report.clean_count, 1);
+}
+
+#[test]
+fn only_logins_are_counted_and_the_rest_have_no_password_problem() {
     let report = report();
     let flagged: HashSet<&str> = report
         .categories
         .iter()
+        .filter(|category| category.kind.needs_a_look())
         .flat_map(|category| category.items.iter().map(|item| item.id.as_str()))
         .collect();
     assert_eq!(report.login_count, 14);
