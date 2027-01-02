@@ -19,6 +19,10 @@ internal class RustImportOps(private val session: VaultSession) : ImportOps {
         session.previewImport(format, content).toDomain()
     }
 
+    override fun previewKeepassImport(database: ByteArray, password: ByteArray): ImportPreview = guarded {
+        session.previewKeepassImport(database, password).toDomain()
+    }
+
     override fun commitImport(token: String, skipExactDuplicates: Boolean): ImportResult = guarded {
         session.commitImport(token, skipExactDuplicates).toDomain()
     }
@@ -71,8 +75,7 @@ private fun RustImportFidelity.toDomain() = ImportFidelity(
 private fun RustImportPreview.toDomain() = ImportPreview(
     token = token,
     totalEntries = totalEntries.toInt(),
-    exactDuplicates = exactDuplicates.toInt(),
-    accountConflicts = accountConflicts.toInt(),
+    alreadySaved = alreadySaved.toInt(),
     duplicateEntries = duplicateEntries.toInt(),
     missingUrls = missingUrls.toInt(),
     invalidUrls = invalidUrls.toInt(),
@@ -83,6 +86,10 @@ private fun RustImportPreview.toDomain() = ImportPreview(
     cards = cards.toInt(),
     identities = identities.toInt(),
     sshKeys = sshKeys.toInt(),
+    documents = documents.toInt(),
+    partsNotImported = partsNotImported.toInt(),
+    referencesNotFollowed = referencesNotFollowed.toInt(),
+    codesKeptHidden = codesKeptHidden.toInt(),
     passkeysNotImported = passkeysNotImported.toInt(),
     intentionallyOmittedItems = intentionallyOmittedItems.toInt(),
     accounting = accounting.toDomain(),
@@ -95,6 +102,7 @@ private fun RustImportResult.toDomain() = ImportResult(
     importedCards = importedCards.toInt(),
     importedIdentities = importedIdentities.toInt(),
     importedSshKeys = importedSshKeys.toInt(),
+    importedDocuments = importedDocuments.toInt(),
     skippedExactDuplicates = skippedExactDuplicates.toInt(),
     safetyCopy = safetyCopy,
 )

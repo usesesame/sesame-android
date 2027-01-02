@@ -427,6 +427,8 @@ private fun MobileException.toException(): VaultException = when (this) {
         VaultException(VaultErrorKind.Validation, this, reason.toDomain(), key)
     is MobileException.PolicyFailed ->
         VaultException(VaultErrorKind.PolicyFailed, this, rule = rule.toDomain())
+    is MobileException.KeepassRefused ->
+        VaultException(VaultErrorKind.KeepassRefused, this, explanation = explanation)
     else -> VaultException(toKind(), this)
 }
 
@@ -463,6 +465,9 @@ private fun MobileException.toKind(): VaultErrorKind = when (this) {
     is MobileException.ImportTooLarge -> VaultErrorKind.ImportTooLarge
     is MobileException.ImportParseFailed -> VaultErrorKind.ImportParseFailed
     is MobileException.ImportStale -> VaultErrorKind.ImportStale
+    is MobileException.ImportVaultDamaged -> VaultErrorKind.ImportVaultDamaged
+    is MobileException.KeepassWrongPassword -> VaultErrorKind.KeepassWrongPassword
+    is MobileException.KeepassRefused -> VaultErrorKind.KeepassRefused
     is MobileException.BackupUnreadable -> VaultErrorKind.BackupUnreadable
     is MobileException.BackupWrongSecret -> VaultErrorKind.BackupWrongSecret
     is MobileException.BackupNewerFormat -> VaultErrorKind.BackupNewerFormat

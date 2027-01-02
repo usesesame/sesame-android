@@ -19,8 +19,8 @@ path = "tests/sync_e2e.rs"
 required-features = ["e2e"]
 
 [dependencies]
-sesame-core = { git = "https://github.com/usesesame/sesame-desktop", rev = "c987aebc99827920466d7185ba4a73a12132461a" }
-sesame-sync = { git = "https://github.com/usesesame/sesame-desktop", rev = "c987aebc99827920466d7185ba4a73a12132461a" }
+sesame-core = { git = "https://github.com/usesesame/sesame-desktop", rev = "8e840d8b4bf62e8bd26b2aa21ec1b7fd5f2a0c84" }
+sesame-sync = { git = "https://github.com/usesesame/sesame-desktop", rev = "8e840d8b4bf62e8bd26b2aa21ec1b7fd5f2a0c84" }
 uniffi = { version = "=0.32.2", default-features = false }
 zeroize = "=1.9.1"
 rand = "=0.10.3"
@@ -34,5 +34,5 @@ psl = "=2.1.251"
 
 [dev-dependencies]
 sesame-mobile = { path = ".", features = ["fixtures"] }
-sesame-sync = { git = "https://github.com/usesesame/sesame-desktop", rev = "c987aebc99827920466d7185ba4a73a12132461a", features = ["test-util"] }
+sesame-sync = { git = "https://github.com/usesesame/sesame-desktop", rev = "8e840d8b4bf62e8bd26b2aa21ec1b7fd5f2a0c84", features = ["test-util"] }
 ed25519-dalek = "=3.0.0"

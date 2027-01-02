@@ -43,6 +43,7 @@ class ImportActions(
     val onBack: () -> Unit,
     val onSelectFormat: (String) -> Unit,
     val onChooseFile: () -> Unit,
+    val onOpenDatabase: () -> Unit,
     val onSkipDuplicates: (Boolean) -> Unit,
     val onConfirm: () -> Unit,
     val onChooseAnother: () -> Unit,
@@ -50,11 +51,12 @@ class ImportActions(
 )
 
 @Composable
-fun ImportScreen(ui: ImportUi, actions: ImportActions) {
+fun ImportScreen(ui: ImportUi, password: PasswordInput, actions: ImportActions) {
     when (val stage = ui.stage) {
         ImportStage.Choose, ImportStage.Reading -> ChooseStage(ui, stage == ImportStage.Reading, actions)
+        is ImportStage.Password -> DatabaseStage(ui.error, stage, password, actions)
         is ImportStage.Review -> ReviewStage(ui, stage, actions)
-        is ImportStage.Done -> DoneStage(stage, actions)
+        is ImportStage.Done -> DoneStage(ui, stage, actions)
     }
 }
 
@@ -66,7 +68,11 @@ private fun ChooseStage(ui: ImportUi, reading: Boolean, actions: ImportActions) 
             ErrorText(ui.error)
             Spacer(Modifier.height(Spacing.s2))
             PrimaryButton(
-                text = if (reading) ImportCopy.READING else ImportCopy.CHOOSE_FILE,
+                text = when {
+                    reading -> ImportCopy.READING
+                    ui.selectedId == ImportCopy.KEEPASS_DATABASE_ID -> ImportCopy.CHOOSE_DATABASE
+                    else -> ImportCopy.CHOOSE_FILE
+                },
                 onClick = actions.onChooseFile,
                 enabled = !reading && ui.formats.isNotEmpty(),
             )
@@ -90,13 +96,48 @@ private fun ChooseStage(ui: ImportUi, reading: Boolean, actions: ImportActions) 
                 onClick = { actions.onSelectFormat(format.id) },
             )
         }
-        if (ui.selectedId == ImportCopy.BITWARDEN_CSV_ID) {
-            Spacer(Modifier.height(Spacing.s3))
-            MetaText(ImportCopy.BITWARDEN_CSV_NOTE)
-            TextAction(ImportCopy.USE_BITWARDEN_JSON, { actions.onSelectFormat(ImportCopy.BITWARDEN_JSON_ID) }, Modifier.offset(x = -Spacing.s3))
+        when (ui.selectedId) {
+            ImportCopy.BITWARDEN_CSV_ID -> BetterFormat(
+                ImportCopy.BITWARDEN_CSV_NOTE,
+                ImportCopy.USE_BITWARDEN_JSON,
+            ) { actions.onSelectFormat(ImportCopy.BITWARDEN_JSON_ID) }
+            ImportCopy.KEEPASS_CSV_ID -> BetterFormat(
+                ImportCopy.KEEPASS_CSV_NOTE,
+                ImportCopy.USE_KEEPASS_DATABASE,
+            ) { actions.onSelectFormat(ImportCopy.KEEPASS_DATABASE_ID) }
         }
         Spacer(Modifier.height(Spacing.s3))
     }
+}
+
+@Composable
+private fun BetterFormat(note: String, action: String, onUse: () -> Unit) {
+    Spacer(Modifier.height(Spacing.s3))
+    MetaText(note)
+    TextAction(action, onUse, Modifier.offset(x = -Spacing.s3))
+}
+
+@Composable
+private fun DatabaseStage(
+    error: String?,
+    stage: ImportStage.Password,
+    password: PasswordInput,
+    actions: ImportActions,
+) {
+    PasswordScreen(
+        title = ImportCopy.OPEN_DATABASE_TITLE,
+        body = null,
+        actionLabel = if (stage.checking) ImportCopy.OPENING_DATABASE else ImportCopy.OPEN_DATABASE,
+        password = password,
+        error = error,
+        busy = stage.checking,
+        onAction = actions.onOpenDatabase,
+        secondaryLabel = ImportCopy.CHOOSE_ANOTHER,
+        onSecondary = actions.onChooseAnother,
+        fieldLabel = ImportCopy.DATABASE_PASSWORD,
+        onBack = actions.onBack,
+        subtitle = stage.fileName.takeIf { it.isNotBlank() },
+    )
 }
 
 @Composable
@@ -153,7 +194,7 @@ private fun ReviewStage(ui: ImportUi, review: ImportStage.Review, actions: Impor
         Spacer(Modifier.height(Spacing.s4))
         HorizontalDivider(color = SesameTheme.colors.borderSoft)
         ImportCopy.previewRows(preview).forEach { row -> CountRow(row.label, row.count) }
-        ImportCopy.notes(preview, authenticator).forEach { note ->
+        ImportCopy.notes(preview, ui.selectedId, authenticator).forEach { note ->
             Spacer(Modifier.height(Spacing.s4))
             Text(
                 text = note.title,
@@ -170,7 +211,10 @@ private fun ReviewStage(ui: ImportUi, review: ImportStage.Review, actions: Impor
             enabled = !adding,
             onChange = actions.onSkipDuplicates,
         )
-        MetaText(ImportCopy.DELETE_EXPORT, Modifier.padding(top = Spacing.s3, bottom = Spacing.s3))
+        if (ui.selectedId != ImportCopy.KEEPASS_DATABASE_ID) {
+            MetaText(ImportCopy.DELETE_EXPORT, Modifier.padding(top = Spacing.s3))
+        }
+        Spacer(Modifier.height(Spacing.s3))
     }
 }
 
@@ -229,7 +273,7 @@ private fun CountRow(label: String, count: Int) {
 }
 
 @Composable
-private fun DoneStage(done: ImportStage.Done, actions: ImportActions) {
+private fun DoneStage(ui: ImportUi, done: ImportStage.Done, actions: ImportActions) {
     PageScreen(
         header = { PageHeader(ImportCopy.DONE_TITLE) },
         bottom = { PrimaryButton(ImportCopy.DONE, actions.onDone) },
@@ -242,7 +286,9 @@ private fun DoneStage(done: ImportStage.Done, actions: ImportActions) {
             Spacer(Modifier.height(Spacing.s4))
             BodyText(ImportCopy.SAFETY_COPY_KEPT)
         }
-        Spacer(Modifier.height(Spacing.s4))
-        BodyText(ImportCopy.DELETE_EXPORT)
+        if (ui.selectedId != ImportCopy.KEEPASS_DATABASE_ID) {
+            Spacer(Modifier.height(Spacing.s4))
+            BodyText(ImportCopy.DELETE_EXPORT)
+        }
     }
 }

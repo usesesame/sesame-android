@@ -128,6 +128,33 @@ mod residue {
     }
 
     #[test]
+    fn a_keepassxc_import_leaves_no_password_and_no_login_in_a_freed_block() {
+        const DATABASE: &[u8] = include_bytes!("fixtures/imports/keepassxc-2.7.6/everything.kdbx");
+        const DATABASE_PASSWORD: &[u8] = b"open sesame demo";
+        let _serial = one_test_at_a_time();
+        let directory = Directory::new();
+        let session = opened(&directory);
+        let needles = [DATABASE_PASSWORD, &b"fictional-harbor"[..]];
+
+        let password = DATABASE_PASSWORD.to_vec();
+        let (preview, saw) = watched(&needles, || {
+            session.preview_keepass_import(DATABASE.to_vec(), password)
+        });
+        let preview = preview.expect("preview");
+        assert!(!saw, "a preview left a secret in a freed block");
+        let (result, saw) = watched(&needles, || session.commit_import(preview.token, true));
+        assert_eq!(result.expect("commit").imported_entries, 5);
+        assert!(!saw, "a commit left a secret in a freed block");
+
+        let password = DATABASE_PASSWORD[1..].to_vec();
+        let (result, saw) = watched(&[&DATABASE_PASSWORD[1..]], || {
+            session.preview_keepass_import(DATABASE.to_vec(), password)
+        });
+        assert_eq!(result.err(), Some(MobileError::KeepassWrongPassword));
+        assert!(!saw, "a refused password stayed in a freed block");
+    }
+
+    #[test]
     fn every_refused_preview_leaves_no_export_content_in_a_freed_block() {
         let _serial = one_test_at_a_time();
         let directory = Directory::new();

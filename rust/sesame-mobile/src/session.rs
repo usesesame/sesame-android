@@ -656,12 +656,22 @@ impl SessionCore {
     }
 
     pub(crate) fn commit(&mut self, next_payload: VaultPayload) -> Result<(), MobileError> {
+        self.commit_with(next_payload, |vault, next_payload| {
+            commit_payload_change(vault, next_payload).map_err(commit_error)
+        })
+    }
+
+    pub(crate) fn commit_with<T>(
+        &mut self,
+        next_payload: VaultPayload,
+        save: impl FnOnce(&mut UnlockedVault, VaultPayload) -> Result<T, MobileError>,
+    ) -> Result<T, MobileError> {
         let next_index = SearchIndex::from_payload(&next_payload);
         let vault = self.vault.as_mut().ok_or(MobileError::Locked)?;
-        commit_payload_change(vault, next_payload).map_err(commit_error)?;
+        let saved = save(vault, next_payload)?;
         self.advance_epoch();
         self.index = Some(next_index);
-        Ok(())
+        Ok(saved)
     }
 
     pub(crate) fn lock(&mut self) {

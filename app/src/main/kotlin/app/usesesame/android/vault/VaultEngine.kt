@@ -204,6 +204,9 @@ enum class VaultErrorKind {
     ImportTooLarge,
     ImportParseFailed,
     ImportStale,
+    ImportVaultDamaged,
+    KeepassWrongPassword,
+    KeepassRefused,
     BackupUnreadable,
     BackupWrongSecret,
     BackupNewerFormat,
@@ -225,6 +228,7 @@ class VaultException(
     val reason: ValidationReason? = null,
     val fieldKey: String? = null,
     val rule: PolicyRule? = null,
+    val explanation: String? = null,
 ) : Exception(kind.name, cause)
 
 enum class RemovalSyncOutcome { NotInSync, Left, NotReached }

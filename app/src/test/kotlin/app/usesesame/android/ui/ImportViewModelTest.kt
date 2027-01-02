@@ -35,8 +35,7 @@ class ImportViewModelTest {
     private val preview = ImportPreview(
         token = "fictional-token",
         totalEntries = 1,
-        exactDuplicates = 0,
-        accountConflicts = 0,
+        alreadySaved = 0,
         duplicateEntries = 0,
         missingUrls = 1,
         invalidUrls = 0,
@@ -47,12 +46,16 @@ class ImportViewModelTest {
         cards = 0,
         identities = 0,
         sshKeys = 0,
+        documents = 0,
+        partsNotImported = 0,
+        referencesNotFollowed = 0,
+        codesKeptHidden = 0,
         passkeysNotImported = 0,
         intentionallyOmittedItems = 0,
         accounting = ImportAccounting(1, 1, 0, 0, 0, emptyList()),
         fidelity = ImportFidelity(zero, zero, zero, zero, zero, zero, zero),
     )
-    private val result = ImportResult(1, 0, 0, 0, 0, 0)
+    private val result = ImportResult(1, 0, 0, 0, 0, 0, 0)
 
     @Before
     fun setUp() {
@@ -85,7 +88,7 @@ class ImportViewModelTest {
         model.open()
         assertTrue(model.formats.isEmpty())
         scheduler.settle()
-        assertEquals(listOf("bitwarden-json", "bitwarden-csv", "aegis-json"), model.formats.map { it.id })
+        assertEquals(listOf("bitwarden-json", "bitwarden-csv", "aegis-json", "keepass-kdbx"), model.formats.map { it.id })
         assertEquals("bitwarden-json", model.selectedId)
         assertEquals(false, model.authenticator)
     }
@@ -114,6 +117,72 @@ class ImportViewModelTest {
         assertArrayEquals(exportText.toByteArray(), session().previewContentCopies.single())
         assertTrue(bytes.all { it == 0.toByte() })
         assertNull(model.error)
+    }
+
+    private fun openingDatabase(reads: MutableList<ByteArray> = mutableListOf()): ImportStage.Password {
+        opened().selectFormat("keepass-kdbx")
+        model.chooseFile(
+            PickedExport(name = { "home.kdbx" }, read = { "fictional database".toByteArray().also(reads::add) }),
+        )
+        scheduler.settle()
+        return model.stage as ImportStage.Password
+    }
+
+    @Test
+    fun aDatabaseAsksForItsPasswordAndWipesItAndTheFile() {
+        val reads = mutableListOf<ByteArray>()
+        assertEquals("home.kdbx", openingDatabase(reads).fileName)
+        assertTrue(session().previewCalls.isEmpty())
+        model.openDatabase(session().databasePassword.toByteArray())
+        assertTrue((model.stage as ImportStage.Password).checking)
+        scheduler.settle()
+        assertEquals("home.kdbx", (model.stage as ImportStage.Review).fileName)
+        assertTrue((reads + session().keepassPasswords).all { bytes -> bytes.all { it == 0.toByte() } })
+    }
+
+    @Test
+    fun aWrongDatabasePasswordCanBeTypedAgain() {
+        openingDatabase()
+        model.openDatabase("a wrong guess".toByteArray())
+        scheduler.settle()
+        assertFalse((model.stage as ImportStage.Password).checking)
+        assertEquals(Copy.errorMessage(VaultErrorKind.KeepassWrongPassword), model.error)
+        assertTrue(session().keepassPasswords.single().all { it == 0.toByte() })
+        model.openDatabase(session().databasePassword.toByteArray())
+        assertNull(model.error)
+        scheduler.settle()
+        assertTrue(model.stage is ImportStage.Review)
+    }
+
+    @Test
+    fun aDatabaseSesameCannotReadSaysWhatToChange() {
+        openingDatabase()
+        session().previewFailure = VaultException(VaultErrorKind.KeepassRefused, explanation = "Choose KDBX 4.")
+        model.openDatabase(session().databasePassword.toByteArray())
+        scheduler.settle()
+        assertSame(ImportStage.Choose, model.stage)
+        assertEquals("Choose KDBX 4.", model.error)
+    }
+
+    @Test
+    fun lockingWhileTheDatabaseOpensDropsIt() {
+        openingDatabase()
+        model.openDatabase(session().databasePassword.toByteArray())
+        sessions.lock()
+        scheduler.settle()
+        assertSame(ImportStage.Choose, model.stage)
+        assertTrue(engine.sessions.single().keepassPasswords.all { bytes -> bytes.all { it == 0.toByte() } })
+    }
+
+    @Test
+    fun theReviewOfADatabaseNamesWhatStaysBehind() {
+        val left = preview.copy(passkeysNotImported = 1, partsNotImported = 2, referencesNotFollowed = 1, codesKeptHidden = 1)
+        val database = ImportCopy.notes(left, "keepass-kdbx", authenticator = false).joinToString { "${it.title} ${it.body}" }
+        listOf("passkeys", "attached files", "point to another login", "hidden fields", "Older versions").forEach {
+            assertTrue(it, database.contains(it))
+        }
+        assertFalse(database.contains("Attachments aren't"))
+        assertTrue(ImportCopy.notes(preview, "keepass-csv", authenticator = false).any { it.title.startsWith("Attachments") })
     }
 
     @Test

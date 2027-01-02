@@ -12,7 +12,9 @@ import app.usesesame.android.vault.readExport
 @Composable
 fun ImportRoute(model: ImportViewModel, onClose: () -> Unit) {
     val resolver = LocalContext.current.contentResolver
+    val password = rememberPasswordInput()
     LaunchedEffect(model) { model.open() }
+    LaunchedEffect(model.stage) { if (model.stage !is ImportStage.Password) password.clear() }
     val close = {
         if (model.leave()) onClose()
     }
@@ -35,10 +37,12 @@ fun ImportRoute(model: ImportViewModel, onClose: () -> Unit) {
             skipExactDuplicates = model.skipExactDuplicates,
             error = model.error,
         ),
+        password = password,
         actions = ImportActions(
             onBack = close,
             onSelectFormat = model::selectFormat,
             onChooseFile = { picker.launch(pickerTypes(model.selected?.extension.orEmpty())) },
+            onOpenDatabase = { if (!password.isEmpty) model.openDatabase(password.consume()) },
             onSkipDuplicates = model::chooseSkipExactDuplicates,
             onConfirm = model::confirm,
             onChooseAnother = model::chooseAnother,

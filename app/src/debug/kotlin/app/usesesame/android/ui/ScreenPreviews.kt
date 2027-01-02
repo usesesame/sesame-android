@@ -707,6 +707,78 @@ fun ImportReviewLarge() {
 
 @Preview
 @Composable
+fun ImportChooseKeepassCsvLight() {
+    PreviewGallery(PreviewScreen.ImportChooseKeepassCsv, dark = false, fontScale = 1f)
+}
+
+@Preview
+@Composable
+fun ImportChooseKeepassCsvDark() {
+    PreviewGallery(PreviewScreen.ImportChooseKeepassCsv, dark = true, fontScale = 1f)
+}
+
+@Preview
+@Composable
+fun ImportChooseKeepassCsvLarge() {
+    PreviewGallery(PreviewScreen.ImportChooseKeepassCsv, dark = false, fontScale = 2f)
+}
+
+@Preview
+@Composable
+fun ImportDatabasePasswordLight() {
+    PreviewGallery(PreviewScreen.ImportDatabasePassword, dark = false, fontScale = 1f)
+}
+
+@Preview
+@Composable
+fun ImportDatabasePasswordDark() {
+    PreviewGallery(PreviewScreen.ImportDatabasePassword, dark = true, fontScale = 1f)
+}
+
+@Preview
+@Composable
+fun ImportDatabasePasswordLarge() {
+    PreviewGallery(PreviewScreen.ImportDatabasePassword, dark = false, fontScale = 2f)
+}
+
+@Preview
+@Composable
+fun ImportDatabaseWrongLight() {
+    PreviewGallery(PreviewScreen.ImportDatabaseWrong, dark = false, fontScale = 1f)
+}
+
+@Preview
+@Composable
+fun ImportDatabaseWrongDark() {
+    PreviewGallery(PreviewScreen.ImportDatabaseWrong, dark = true, fontScale = 1f)
+}
+
+@Preview
+@Composable
+fun ImportDatabaseWrongLarge() {
+    PreviewGallery(PreviewScreen.ImportDatabaseWrong, dark = false, fontScale = 2f)
+}
+
+@Preview
+@Composable
+fun ImportDatabaseReviewLight() {
+    PreviewGallery(PreviewScreen.ImportDatabaseReview, dark = false, fontScale = 1f)
+}
+
+@Preview
+@Composable
+fun ImportDatabaseReviewDark() {
+    PreviewGallery(PreviewScreen.ImportDatabaseReview, dark = true, fontScale = 1f)
+}
+
+@Preview
+@Composable
+fun ImportDatabaseReviewLarge() {
+    PreviewGallery(PreviewScreen.ImportDatabaseReview, dark = false, fontScale = 2f)
+}
+
+@Preview
+@Composable
 fun ImportDoneLight() {
     PreviewGallery(PreviewScreen.ImportDone, dark = false, fontScale = 1f)
 }

@@ -137,7 +137,7 @@ fn skipping_exact_duplicates_leaves_them_out_and_counts_them() {
     let second = core
         .preview_import("chrome-csv", CHROME_CSV.as_bytes())
         .expect("preview");
-    assert_eq!(second.exact_duplicates, 2);
+    assert_eq!(second.already_saved, 2);
     let result = core
         .commit_import(&second.token, true)
         .expect("second import");
@@ -177,7 +177,7 @@ fn a_login_with_the_same_account_but_other_details_is_imported_beside_the_old_on
     let preview = core
         .preview_import("chrome-csv", CHROME_CSV.as_bytes())
         .expect("preview");
-    assert_eq!(preview.account_conflicts, 1);
+    assert_eq!(preview.already_saved, 1);
     let result = core.commit_import(&preview.token, true).expect("committed");
     assert_eq!(result.imported_entries, 2);
     assert_eq!(result.skipped_exact_duplicates, 0);

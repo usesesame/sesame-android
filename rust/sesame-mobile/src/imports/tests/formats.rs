@@ -1,12 +1,13 @@
 use super::*;
 use crate::imports::{import_formats, ImportReason, MAX_IMPORT_BYTES};
 
-const DESKTOP_FORMATS: [(&str, &str); 18] = [
+const DESKTOP_FORMATS: [(&str, &str); 19] = [
     ("bitwarden-json", "Bitwarden JSON (recommended)"),
     ("bitwarden-csv", "Bitwarden CSV"),
     ("dashlane-csv", "Dashlane CSV"),
     ("lastpass-csv", "LastPass CSV"),
     ("onepassword-csv", "1Password CSV"),
+    ("keepass-kdbx", "KeePassXC"),
     ("keepass-csv", "KeePass CSV"),
     ("chrome-csv", "Google Chrome CSV"),
     ("edge-csv", "Microsoft Edge CSV"),
@@ -241,6 +242,7 @@ fn the_three_authenticator_formats_are_marked_and_extensions_follow_the_desktop_
         assert_eq!(format.authenticator, authenticator, "{}", format.id);
         let extension = match format.id.as_str() {
             "otpauth-txt" => "txt",
+            "keepass-kdbx" => "kdbx",
             "bitwarden-json" | "aegis-json" | "2fas-json" => "json",
             _ => "csv",
         };
@@ -249,11 +251,12 @@ fn the_three_authenticator_formats_are_marked_and_extensions_follow_the_desktop_
 }
 
 #[test]
-fn every_listed_format_has_a_fixture_in_this_table() {
+fn every_listed_export_format_has_a_fixture_in_this_table() {
     let tabled: Vec<&str> = EXPECTED.iter().map(|case| case.format).collect();
     let listed: Vec<String> = import_formats()
         .into_iter()
         .map(|format| format.id)
+        .filter(|format| format != "keepass-kdbx")
         .collect();
     assert_eq!(listed, tabled);
 }

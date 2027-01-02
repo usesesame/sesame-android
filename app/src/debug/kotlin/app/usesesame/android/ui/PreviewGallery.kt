@@ -104,7 +104,11 @@ enum class PreviewScreen {
     BiometricPassword,
     Health,
     ImportChoose,
+    ImportChooseKeepassCsv,
+    ImportDatabasePassword,
+    ImportDatabaseWrong,
     ImportReview,
+    ImportDatabaseReview,
     ImportDone,
     Backups,
     BackupsUnknown,
@@ -161,6 +165,8 @@ private val previewFormats = listOf(
     ImportFormat("bitwarden-json", "Bitwarden JSON (recommended)", false, "json"),
     ImportFormat("bitwarden-csv", "Bitwarden CSV", false, "csv"),
     ImportFormat("onepassword-csv", "1Password CSV", false, "csv"),
+    ImportFormat("keepass-kdbx", "KeePassXC", false, "kdbx"),
+    ImportFormat("keepass-csv", "KeePass CSV", false, "csv"),
     ImportFormat("aegis-json", "Aegis JSON", true, "json"),
     ImportFormat("2fas-json", "2FAS JSON", true, "json"),
 )
@@ -170,8 +176,7 @@ private val previewFidelity = FidelityCounts(12, 2, 1, 1, 0)
 private val previewImport = ImportPreview(
     token = "preview",
     totalEntries = 14,
-    exactDuplicates = 2,
-    accountConflicts = 1,
+    alreadySaved = 3,
     duplicateEntries = 0,
     missingUrls = 3,
     invalidUrls = 1,
@@ -182,6 +187,10 @@ private val previewImport = ImportPreview(
     cards = 1,
     identities = 1,
     sshKeys = 1,
+    documents = 0,
+    partsNotImported = 0,
+    referencesNotFollowed = 0,
+    codesKeptHidden = 0,
     passkeysNotImported = 2,
     intentionallyOmittedItems = 1,
     accounting = ImportAccounting(
@@ -206,14 +215,30 @@ private val previewImport = ImportPreview(
     ),
 )
 
-private val noImportActions = ImportActions({}, {}, {}, {}, {}, {}, {})
+private val previewDatabaseFile = PickedExport(name = { "home.kdbx" }, read = { ByteArray(0) })
 
-private fun importUi(stage: ImportStage) = ImportUi(
+private val previewDatabase = previewImport.copy(
+    invalidUrls = 0,
+    secureNotes = 0,
+    cards = 0,
+    identities = 0,
+    sshKeys = 0,
+    documents = 2,
+    partsNotImported = 1,
+    referencesNotFollowed = 1,
+    codesKeptHidden = 1,
+    passkeysNotImported = 1,
+    accounting = ImportAccounting(14, 14, 0, 0, 0, emptyList()),
+)
+
+private val noImportActions = ImportActions({}, {}, {}, {}, {}, {}, {}, {})
+
+private fun importUi(stage: ImportStage, format: String = "bitwarden-json", error: String? = null) = ImportUi(
     stage = stage,
     formats = previewFormats,
-    selectedId = "bitwarden-json",
+    selectedId = format,
     skipExactDuplicates = true,
-    error = null,
+    error = error,
 )
 
 private val previewBackupStatus = BackupStatus(
@@ -798,13 +823,36 @@ fun PreviewGallery(screen: PreviewScreen, dark: Boolean = false, fontScale: Floa
                         onOpenItem = {},
                     )
                 }
-                PreviewScreen.ImportChoose -> ImportScreen(importUi(ImportStage.Choose), noImportActions)
+                PreviewScreen.ImportChoose -> ImportScreen(importUi(ImportStage.Choose), password, noImportActions)
+                PreviewScreen.ImportChooseKeepassCsv ->
+                    ImportScreen(importUi(ImportStage.Choose, "keepass-csv"), password, noImportActions)
+                PreviewScreen.ImportDatabasePassword -> ImportScreen(
+                    importUi(ImportStage.Password(previewDatabaseFile, "home.kdbx"), "keepass-kdbx"),
+                    password,
+                    noImportActions,
+                )
+                PreviewScreen.ImportDatabaseWrong -> ImportScreen(
+                    importUi(
+                        ImportStage.Password(previewDatabaseFile, "home.kdbx"),
+                        "keepass-kdbx",
+                        Copy.errorMessage(VaultErrorKind.KeepassWrongPassword),
+                    ),
+                    password,
+                    noImportActions,
+                )
+                PreviewScreen.ImportDatabaseReview -> ImportScreen(
+                    importUi(ImportStage.Review(previewDatabase, "home.kdbx"), "keepass-kdbx"),
+                    password,
+                    noImportActions,
+                )
                 PreviewScreen.ImportReview -> ImportScreen(
                     importUi(ImportStage.Review(previewImport, "fictional-export.json")),
+                    password,
                     noImportActions,
                 )
                 PreviewScreen.ImportDone -> ImportScreen(
-                    importUi(ImportStage.Done(ImportResult(12, 3, 1, 1, 1, 2, "sesame-before-import-1.sesame"))),
+                    importUi(ImportStage.Done(ImportResult(12, 3, 1, 1, 1, 0, 2, "sesame-before-import-1.sesame"))),
+                    password,
                     noImportActions,
                 )
                 PreviewScreen.Backups -> BackupsScreen(

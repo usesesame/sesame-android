@@ -9,6 +9,7 @@ use crate::test_support::TestDir;
 mod commit;
 mod errors;
 mod formats;
+mod keepass;
 mod pending;
 mod preview;
 
