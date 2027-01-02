@@ -11,10 +11,11 @@ import app.usesesame.android.vault.ImportPreview
 import app.usesesame.android.vault.ImportResult
 import app.usesesame.android.vault.VaultErrorKind
 import app.usesesame.android.vault.VaultException
+import app.usesesame.android.vault.VaultSessionHandle
 
 class PickedExport(
     val name: () -> String,
-    val read: () -> ByteArray,
+    val read: (stopped: () -> Boolean) -> ByteArray,
 )
 
 fun pickerTypes(extension: String): Array<String> = when (extension) {
@@ -66,8 +67,11 @@ class ImportViewModel(
     var error by mutableStateOf<String?>(null)
         private set
 
+    @Volatile
     private var generation = 0
     private var closed = false
+    private var sessionEpoch = 0L
+    private var databasePassword: ByteArray? = null
     private val removeLockListener = sessions.addLockListener { scheduler.runOnMain { reset(cancel = false) } }
 
     val selected: ImportFormat?
@@ -121,14 +125,16 @@ class ImportViewModel(
         stage = ImportStage.Reading
         error = null
         val expected = ++generation
+        val epoch = sessions.currentEpoch()
+        sessionEpoch = epoch
         scheduler.runInBackground {
             val outcome = reading {
                 val fileName = file.name()
                 if (fromDatabase) {
                     ImportStage.Password(file, fileName)
                 } else {
-                    val preview = file.useContent { content ->
-                        sessions.withSession { it.previewImport(format.id, content) }
+                    val preview = preview(file, epoch, expected) { vault, content ->
+                        vault.previewImport(format.id, content)
                     }
                     ImportStage.Review(preview, fileName)
                 }
@@ -149,14 +155,20 @@ class ImportViewModel(
             password.fill(0)
             return
         }
+        if (password.isEmpty()) {
+            error = ImportCopy.DATABASE_PASSWORD_MISSING
+            return
+        }
         stage = ImportStage.Password(current.file, current.fileName, checking = true)
         error = null
         val expected = ++generation
+        val epoch = sessionEpoch
+        databasePassword = password
         scheduler.runInBackground {
             val outcome = try {
                 reading {
-                    current.file.useContent { content ->
-                        sessions.withSession { it.previewKeepassImport(content, password) }
+                    preview(current.file, epoch, expected) { vault, content ->
+                        vault.previewKeepassImport(content, password)
                     }
                 }
             } finally {
@@ -179,9 +191,10 @@ class ImportViewModel(
         error = null
         val skip = skipExactDuplicates
         val expected = ++generation
+        val epoch = sessionEpoch
         scheduler.runInBackground {
             val outcome = try {
-                Result.success(sessions.withSession { it.commitImport(review.preview.token, skip) })
+                Result.success(sessions.withSessionAtEpoch(epoch) { it.commitImport(review.preview.token, skip) })
             } catch (failure: VaultException) {
                 Result.failure(failure)
             }
@@ -209,6 +222,12 @@ class ImportViewModel(
         return true
     }
 
+    fun onLeft() {
+        if (committing || stage == ImportStage.Choose || stage is ImportStage.Done) return
+        reset(cancel = true)
+        error = ImportCopy.LEFT
+    }
+
     private fun <T> reading(step: () -> T): Result<T> = try {
         Result.success(step())
     } catch (failure: VaultException) {
@@ -217,10 +236,20 @@ class ImportViewModel(
         Result.failure(VaultException(VaultErrorKind.Internal, failure))
     }
 
-    private fun <T> PickedExport.useContent(use: (ByteArray) -> T): T {
-        val content = read()
+    private fun preview(
+        file: PickedExport,
+        epoch: Long,
+        expected: Int,
+        ask: (VaultSessionHandle, ByteArray) -> ImportPreview,
+    ): ImportPreview {
+        val stopped = { expected != generation }
+        val vault = sessions.sessionAtEpoch(epoch)
+        val content = file.read(stopped)
         return try {
-            use(content)
+            if (stopped()) throw VaultException(VaultErrorKind.ImportStale)
+            val preview = ask(vault, content)
+            if (stopped()) vault.cancelImport()
+            preview
         } finally {
             content.fill(0)
         }
@@ -245,11 +274,17 @@ class ImportViewModel(
     }
 
     private fun reset(cancel: Boolean) {
-        generation += 1
+        stopReading()
         if (cancel) cancelPending()
         stage = ImportStage.Choose
         error = null
         skipExactDuplicates = true
+    }
+
+    private fun stopReading() {
+        generation += 1
+        databasePassword?.fill(0)
+        databasePassword = null
     }
 
     private fun cancelPending() {
@@ -268,7 +303,7 @@ class ImportViewModel(
     fun release() {
         if (closed) return
         closed = true
-        generation += 1
+        stopReading()
         removeLockListener()
         stage = ImportStage.Choose
         cancelNow()

@@ -1,6 +1,14 @@
+use std::sync::Arc;
+
+use base64::engine::general_purpose::URL_SAFE_NO_PAD;
+use base64::Engine;
+
 use super::*;
 use crate::error::MobileError;
-use crate::imports::{ImportPreview, MAX_IMPORT_BYTES};
+use crate::imports::{
+    can_sign_on_the_desktop, read_keepass_database, ImportPreview, MAX_IMPORT_BYTES,
+};
+use crate::session::{VaultSession, BEFORE_LOCK};
 
 const PASSWORD: &[u8] = b"open sesame demo";
 const EVERYTHING: &[u8] =
@@ -10,9 +18,18 @@ const TWOFISH: &[u8] =
 const OLDER_FORMAT: &[u8] =
     include_bytes!("../../../tests/fixtures/imports/keepassxc-2.7.6/older-format.kdbx");
 
+fn preview(
+    core: &mut SessionCore,
+    database: &[u8],
+    password: &[u8],
+) -> Result<ImportPreview, MobileError> {
+    core.start_import()?;
+    let parsed = read_keepass_database(database, password)?;
+    core.hold_import(parsed)
+}
+
 fn previewed(core: &mut SessionCore) -> ImportPreview {
-    core.preview_keepass_import(EVERYTHING, PASSWORD)
-        .expect("preview")
+    preview(core, EVERYTHING, PASSWORD).expect("preview")
 }
 
 fn imported_again(core: &mut SessionCore) -> (u32, u32) {
@@ -102,9 +119,7 @@ fn a_database_sesame_cannot_open_says_why_and_changes_nothing() {
         (EVERYTHING, b"", "not valid"),
     ] {
         let token = previewed(&mut core).token;
-        let error = core
-            .preview_keepass_import(database, password)
-            .expect_err("a refused database");
+        let error = preview(&mut core, database, password).expect_err("a refused database");
         assert!(error.to_string().contains(expected), "{error}");
         assert_eq!(
             error == MobileError::KeepassWrongPassword,
@@ -116,9 +131,7 @@ fn a_database_sesame_cannot_open_says_why_and_changes_nothing() {
         );
     }
     for length in [EVERYTHING.len() / 3, EVERYTHING.len() - 1] {
-        assert!(core
-            .preview_keepass_import(&EVERYTHING[..length], PASSWORD)
-            .is_err());
+        assert!(preview(&mut core, &EVERYTHING[..length], PASSWORD).is_err());
     }
     assert_eq!(
         std::fs::read(directory.path("vault.sesame")).expect("vault bytes"),
@@ -129,13 +142,68 @@ fn a_database_sesame_cannot_open_says_why_and_changes_nothing() {
 #[test]
 fn a_locked_vault_refuses_a_database_before_trying_its_password() {
     let directory = TestDir::new();
-    let mut core = empty_core(&directory);
-    core.lock();
+    let session = VaultSession::from_core(empty_core(&directory));
+    session.lock();
     for password in [PASSWORD, b"fictional guess"] {
         assert_eq!(
-            core.preview_keepass_import(EVERYTHING, password).err(),
+            session
+                .preview_keepass_import(EVERYTHING.to_vec(), password.to_vec())
+                .err(),
             Some(MobileError::Locked)
         );
+    }
+}
+
+#[test]
+fn the_vault_can_be_used_and_locked_while_a_database_opens() {
+    let directory = TestDir::new();
+    let session = VaultSession::from_core(empty_core(&directory));
+    let held = Arc::clone(&session);
+    let mut locks = 0;
+    BEFORE_LOCK.with(|slot| {
+        *slot.borrow_mut() = Some(Box::new(move || {
+            locks += 1;
+            if locks == 2 {
+                held.lock();
+            }
+        }));
+    });
+    let shown = session.preview_keepass_import(EVERYTHING.to_vec(), PASSWORD.to_vec());
+    BEFORE_LOCK.with(|slot| *slot.borrow_mut() = None);
+    assert_eq!(shown.err(), Some(MobileError::Locked));
+    assert!(session
+        .with_core(|core| Ok(core.pending_import.is_none()))
+        .expect("session"));
+}
+
+fn refusal_with(settings: &[(&[u8], u64)]) -> String {
+    let mut database = EVERYTHING.to_vec();
+    for (name, value) in settings {
+        let start = name.len()
+            + database
+                .windows(name.len())
+                .position(|window| window == *name)
+                .expect("setting");
+        database[start..start + 8].copy_from_slice(&value.to_le_bytes());
+    }
+    read_keepass_database(&database, PASSWORD)
+        .err()
+        .expect("changed settings are never accepted")
+        .to_string()
+}
+
+#[test]
+fn a_database_that_is_too_much_for_a_phone_says_what_to_lower() {
+    let memory = b"M\x08\0\0\0";
+    let rounds = b"I\x08\0\0\0";
+    let mib = 1024 * 1024;
+    assert!(refusal_with(&[(memory, 257 * mib)]).contains("lower the memory usage"));
+    assert!(
+        refusal_with(&[(memory, 64 * mib), (rounds, 257)]).contains("lower the decryption time")
+    );
+    for accepted in [(64 * mib, 256), (256 * mib, 64)] {
+        let message = refusal_with(&[(memory, accepted.0), (rounds, accepted.1)]);
+        assert!(!message.contains("lower the"), "{message}");
     }
 }
 
@@ -211,5 +279,29 @@ fn a_damaged_vault_file_stops_an_import_and_keeps_every_backup() {
             Some(MobileError::ImportVaultDamaged)
         );
         assert_eq!(import_copies(&directory), copies);
+    }
+}
+
+#[test]
+fn a_damaged_passkey_is_left_out() {
+    let directory = TestDir::new();
+    let mut core = empty_core(&directory);
+    imported_again(&mut core);
+    let passkey = login_named(&core, "Harbor").passkeys.remove(0);
+    assert!(can_sign_on_the_desktop(&passkey));
+    let key = URL_SAFE_NO_PAD
+        .decode(&passkey.private_key)
+        .expect("passkey");
+    let last = key.len() - 1;
+    for damaged in [
+        key[..last].to_vec(),
+        [&key[..], &[0]].concat(),
+        [&key[..40], &key[41..]].concat(),
+        key[..28].to_vec(),
+        Vec::new(),
+    ] {
+        let mut changed = passkey.clone();
+        changed.private_key = URL_SAFE_NO_PAD.encode(&damaged);
+        assert!(!can_sign_on_the_desktop(&changed), "{damaged:?}");
     }
 }

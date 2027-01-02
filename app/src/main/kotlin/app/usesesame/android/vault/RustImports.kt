@@ -72,7 +72,7 @@ private fun RustImportFidelity.toDomain() = ImportFidelity(
     unsupportedItems = unsupportedItems.toDomain(),
 )
 
-private fun RustImportPreview.toDomain() = ImportPreview(
+internal fun RustImportPreview.toDomain() = ImportPreview(
     token = token,
     totalEntries = totalEntries.toInt(),
     alreadySaved = alreadySaved.toInt(),
@@ -87,6 +87,7 @@ private fun RustImportPreview.toDomain() = ImportPreview(
     identities = identities.toInt(),
     sshKeys = sshKeys.toInt(),
     documents = documents.toInt(),
+    documentsAlreadySaved = documentsAlreadySaved.toInt(),
     partsNotImported = partsNotImported.toInt(),
     referencesNotFollowed = referencesNotFollowed.toInt(),
     codesKeptHidden = codesKeptHidden.toInt(),

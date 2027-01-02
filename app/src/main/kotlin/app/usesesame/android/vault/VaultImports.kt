@@ -69,6 +69,7 @@ data class ImportPreview(
     val identities: Int,
     val sshKeys: Int,
     val documents: Int,
+    val documentsAlreadySaved: Int,
     val partsNotImported: Int,
     val referencesNotFollowed: Int,
     val codesKeptHidden: Int,

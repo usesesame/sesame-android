@@ -106,6 +106,7 @@ enum class PreviewScreen {
     Health,
     ImportChoose,
     ImportChooseKeepassCsv,
+    ImportLeft,
     ImportDatabasePassword,
     ImportDatabaseWrong,
     ImportReview,
@@ -189,6 +190,7 @@ private val previewImport = ImportPreview(
     identities = 1,
     sshKeys = 1,
     documents = 0,
+    documentsAlreadySaved = 0,
     partsNotImported = 0,
     referencesNotFollowed = 0,
     codesKeptHidden = 0,
@@ -216,7 +218,7 @@ private val previewImport = ImportPreview(
     ),
 )
 
-private val previewDatabaseFile = PickedExport(name = { "home.kdbx" }, read = { ByteArray(0) })
+private val previewDatabaseFile = PickedExport(name = { "home.kdbx" }, read = { _ -> ByteArray(0) })
 
 private val previewDatabase = previewImport.copy(
     invalidUrls = 0,
@@ -225,8 +227,9 @@ private val previewDatabase = previewImport.copy(
     identities = 0,
     sshKeys = 0,
     documents = 2,
-    partsNotImported = 1,
-    referencesNotFollowed = 1,
+    documentsAlreadySaved = 1,
+    partsNotImported = 3,
+    referencesNotFollowed = 2,
     codesKeptHidden = 1,
     passkeysNotImported = 1,
     accounting = ImportAccounting(14, 14, 0, 0, 0, emptyList()),
@@ -806,6 +809,8 @@ fun PreviewGallery(screen: PreviewScreen, dark: Boolean = false, fontScale: Floa
                 PreviewScreen.ImportChoose -> ImportScreen(importUi(ImportStage.Choose), password, noImportActions)
                 PreviewScreen.ImportChooseKeepassCsv ->
                     ImportScreen(importUi(ImportStage.Choose, "keepass-csv"), password, noImportActions)
+                PreviewScreen.ImportLeft ->
+                    ImportScreen(importUi(ImportStage.Choose, "keepass-kdbx", ImportCopy.LEFT), password, noImportActions)
                 PreviewScreen.ImportDatabasePassword -> ImportScreen(
                     importUi(ImportStage.Password(previewDatabaseFile, "home.kdbx"), "keepass-kdbx"),
                     password,

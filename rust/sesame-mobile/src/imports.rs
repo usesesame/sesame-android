@@ -5,7 +5,7 @@ use base64::Engine;
 use sesame_core::backup::save_import;
 use sesame_core::imports::{
     parse_import_entries, parse_keepass_database, validate_import_entries, ImportedDocument,
-    ParsedImport, KEEPASS_DATABASE,
+    KeepassLimits, ParsedImport, KEEPASS_DATABASE,
 };
 use sesame_core::pending_import::{take_matching, PendingImport};
 use sesame_core::snapshot::{
@@ -25,6 +25,13 @@ use crate::password::password_text;
 use crate::session::{SessionCore, VaultSession};
 
 pub(crate) const MAX_IMPORT_BYTES: usize = 25 * 1024 * 1024;
+
+pub(crate) const PHONE_LIMITS: KeepassLimits = KeepassLimits {
+    argon2_memory_kib: 256 * 1024,
+    argon2_total_kib: 16 * 1024 * 1024,
+    aes_kdf_rounds: 250_000_000,
+    opened_bytes: 64 * 1024 * 1024,
+};
 
 struct FormatSpec {
     id: &'static str,
@@ -51,6 +58,9 @@ const P256_KEY: [u8; 19] = [
     0x06, 0x07, 0x2a, 0x86, 0x48, 0xce, 0x3d, 0x02, 0x01, 0x06, 0x08, 0x2a, 0x86, 0x48, 0xce, 0x3d,
     0x03, 0x01, 0x07,
 ];
+const PRIVATE_NUMBER: [u8; 5] = [0x02, 0x01, 0x01, 0x04, 0x20];
+const PUBLIC_POINT: [u8; 6] = [0xa1, 0x44, 0x03, 0x42, 0x00, 0x04];
+const PUBLIC_POINT_BYTES: usize = 64;
 
 const FORMATS: [FormatSpec; 19] = [
     spec(
@@ -341,7 +351,22 @@ fn can_sign_on_the_desktop(passkey: &Passkey) -> bool {
     URL_SAFE_NO_PAD
         .decode(&passkey.private_key)
         .map(Zeroizing::new)
-        .is_ok_and(|key| key.windows(P256_KEY.len()).any(|part| part == P256_KEY))
+        .is_ok_and(|key| is_whole_p256_key(&key))
+}
+
+fn is_whole_p256_key(key: &[u8]) -> bool {
+    let [0x30, 0x81, length, body @ ..] = key else {
+        return false;
+    };
+    let holds = |part: &[u8]| body.windows(part.len()).any(|window| window == part);
+    let point = body
+        .len()
+        .checked_sub(PUBLIC_POINT.len() + PUBLIC_POINT_BYTES)
+        .and_then(|start| body.get(start..));
+    usize::from(*length) == body.len()
+        && holds(&P256_KEY)
+        && holds(&PRIVATE_NUMBER)
+        && point.is_some_and(|point| point.starts_with(&PUBLIC_POINT))
 }
 
 fn describe(parsed: &mut ParsedImport, payload: &VaultPayload) -> ImportPreview {
@@ -474,8 +499,7 @@ impl SessionCore {
         format: &str,
         content: &[u8],
     ) -> Result<ImportPreview, MobileError> {
-        let payload = self.open_payload()?;
-        self.pending_import = None;
+        self.start_import()?;
         let format = format_spec(format).ok_or(MobileError::ImportUnknownFormat)?;
         if content.len() > MAX_IMPORT_BYTES {
             return Err(MobileError::ImportTooLarge);
@@ -483,30 +507,24 @@ impl SessionCore {
         let text = std::str::from_utf8(content).map_err(|_| MobileError::ImportParseFailed)?;
         let parsed =
             parse_import_entries(text, format.id).map_err(|_| MobileError::ImportParseFailed)?;
-        Ok(self.hold_import(parsed, &payload))
+        self.hold_import(parsed)
     }
 
-    pub(crate) fn preview_keepass_import(
-        &mut self,
-        database: &[u8],
-        password: &[u8],
-    ) -> Result<ImportPreview, MobileError> {
-        let payload = self.open_payload()?;
+    fn start_import(&mut self) -> Result<(), MobileError> {
+        self.vault_ref()?;
         self.pending_import = None;
-        if database.len() > MAX_IMPORT_BYTES {
-            return Err(MobileError::ImportTooLarge);
-        }
-        let parsed =
-            parse_keepass_database(database, password_text(password)?).map_err(keepass_error)?;
-        Ok(self.hold_import(parsed, &payload))
+        Ok(())
     }
 
-    fn hold_import(&mut self, mut parsed: ParsedImport, payload: &VaultPayload) -> ImportPreview {
-        let mut preview = describe(&mut parsed, payload);
+    fn hold_import(&mut self, mut parsed: ParsedImport) -> Result<ImportPreview, MobileError> {
+        let preview = self
+            .open_payload()
+            .map(|payload| describe(&mut parsed, &payload));
         let pending = PendingImport::new(parsed);
+        let mut preview = preview?;
         preview.token = pending.id.clone();
         self.pending_import = Some(pending);
-        preview
+        Ok(preview)
     }
 
     pub(crate) fn commit_import(
@@ -521,23 +539,21 @@ impl SessionCore {
         let mut staged = Staged::take(pending);
         let mut skipped = 0;
         if skip_exact_duplicates {
-            let existing = entries_by_duplicate_key(&payload.entries);
-            staged.entries.retain(|entry| {
-                let skip = if from_keepass {
-                    holds_exact_copy(&payload, entry)
-                } else {
-                    should_skip_exact_duplicate(entry, &existing)
-                };
-                if skip {
-                    skipped += 1;
-                }
-                !skip
-            });
-            let documents = staged.documents.len();
+            let found = staged.entries.len() + staged.documents.len();
+            if from_keepass {
+                staged
+                    .entries
+                    .retain(|entry| !holds_exact_copy(&payload, entry));
+            } else {
+                let existing = entries_by_duplicate_key(&payload.entries);
+                staged
+                    .entries
+                    .retain(|entry| !should_skip_exact_duplicate(entry, &existing));
+            }
             staged
                 .documents
                 .retain(|imported| !holds_same_document(&payload, imported));
-            skipped += documents - staged.documents.len();
+            skipped = found - staged.entries.len() - staged.documents.len();
         }
         let mut result = ImportResult {
             imported_entries: count(staged.entries.len()),
@@ -563,6 +579,13 @@ impl SessionCore {
     pub(crate) fn cancel_import(&mut self) {
         self.pending_import = None;
     }
+}
+
+fn read_keepass_database(database: &[u8], password: &[u8]) -> Result<ParsedImport, MobileError> {
+    if database.len() > MAX_IMPORT_BYTES {
+        return Err(MobileError::ImportTooLarge);
+    }
+    parse_keepass_database(database, password_text(password)?, &PHONE_LIMITS).map_err(keepass_error)
 }
 
 #[uniffi::export]
@@ -595,7 +618,9 @@ impl VaultSession {
         password: Vec<u8>,
     ) -> Result<ImportPreview, MobileError> {
         let password = Zeroizing::new(password);
-        self.with_core(|core| core.preview_keepass_import(&database, &password))
+        self.with_core(SessionCore::start_import)?;
+        let parsed = read_keepass_database(&database, &password)?;
+        self.with_core(|core| core.hold_import(parsed))
     }
 
     pub fn commit_import(
