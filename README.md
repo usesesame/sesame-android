@@ -1,84 +1,88 @@
-# Sesame for Android
+<h1 align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/hero-dark.png">
+    <img src="docs/hero-light.png" alt="The Sesame logo and the words Sesame, in your pocket. Below them three phones with the vault list, the unlock screen and a saved login">
+  </picture>
+</h1>
 
-Sesame is a password manager that keeps your vault on your own phone. You don't
-need an account or a connection.
+<p align="center">
+  <b>Your passwords on your own phone, even in airplane mode.</b><br>
+  This is <a href="https://github.com/usesesame/sesame-desktop">Sesame</a> for Android 11 and newer.<br>
+  You need no account and no connection.
+</p>
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/screens-dark.png">
-  <img src="docs/screens-light.png" alt="The unlock screen, the vault list, a saved login and the password checkup in Sesame for Android">
-</picture>
+<p align="center">
+  <a href="#build-it"><b>Build it</b></a>
+  &nbsp;·&nbsp;
+  <a href="https://github.com/usesesame/sesame-desktop">Desktop app</a>
+  &nbsp;·&nbsp;
+  <a href="https://usesesame.app">Website</a>
+  &nbsp;·&nbsp;
+  <a href="CHANGELOG.md">What's new</a>
+</p>
 
-The app is in a small closed test on Google Play. Everyone else has to build it
-for now. Nobody independent has reviewed it yet, so don't keep your only copy of
-important passwords in it.
+## A touch and you're in
 
-## What it does
+- **Open it with your finger or your face.** Your master password still works,
+  and your recovery kit gets you back in if you forget it.
+- **It fills logins for you** in apps and in browsers such as Chrome, Firefox,
+  Edge, Brave and Samsung Internet.
+- **It remembers the rest too.** Two-factor codes, cards, identities, notes,
+  Wi-Fi passwords, SSH keys and documents.
+- **It tells you what needs care.** Weak, reused and old passwords are in one
+  list.
+- **Bring what you have.** Import from Bitwarden, 1Password, LastPass, Proton
+  Pass, Chrome and others.
 
-- Saves logins, cards, identities, notes, Wi-Fi passwords, SSH keys, software
-  licences and documents.
-- Fills logins in apps and in browsers such as Chrome, Firefox, Edge, Brave and
-  Samsung Internet.
-- Unlocks with your master password, your fingerprint or your face. A recovery
-  kit opens it if you forget the password.
-- Shows two-factor codes, generates passwords and finds weak, reused and old
-  ones.
-- Imports from Bitwarden, 1Password, LastPass, Proton Pass, Chrome and others.
-- Makes encrypted backups that the desktop app can open too.
-- Syncs with the desktop app if you turn it on, through the Sesame service or
-  your own server.
+## Phone and computer, in step
 
-## What is missing
+Turn on Sync, and your phone and your computer share one vault, through our
+server or [your own](https://github.com/usesesame/sesame-server). The server holds
+an encrypted copy that it can't read.
 
-- It shows passkeys from the desktop, but can't create or use them yet.
-- It has no PIN unlock and no check for breached passwords.
-- PC link, which copies a vault over your home network, needs a desktop release
-  that supports it. There is none yet.
-- The tests run on an emulator. Fingerprint unlock and filling have not been
-  tried on many real phones yet.
+Rather keep everything offline? A backup from the phone opens in the desktop app.
+
+The phone shows the passkeys in your vault, but it can't sign in with them yet.
 
 ## Build it
 
-You need Linux on x86_64, a C compiler, JDK 21, [rustup](https://rustup.rs) and
-the Android command line tools with `ANDROID_HOME` set. The app runs on Android
-11 or newer.
+There is no public download yet, so for now you make your own. You need Linux on
+x86_64, a C compiler, JDK 21, [rustup](https://rustup.rs) and the Android command
+line tools with `ANDROID_HOME` set.
 
-Install the Android packages and tell the build where your JDK is. Change the
-JDK path if yours is somewhere else.
+1. Install the Android packages, and tell the build where your JDK is. Change the
+   path if yours is somewhere else.
 
-```sh
-sdkmanager "platform-tools" "platforms;android-36" "platforms;android-37.0" \
-  "build-tools;36.1.0" "ndk;28.2.13676358"
-mkdir -p ~/.local/share/sesame-android
-ln -s /usr/lib/jvm/java-21-openjdk-amd64 ~/.local/share/sesame-android/jdk-21
-```
+   ```sh
+   sdkmanager "platform-tools" "platforms;android-36" "platforms;android-37.0" \
+     "build-tools;36.1.0" "ndk;28.2.13676358"
+   mkdir -p ~/.local/share/sesame-android
+   ln -s /usr/lib/jvm/java-21-openjdk-amd64 ~/.local/share/sesame-android/jdk-21
+   ```
 
-Then build the app and install it on a connected phone.
+2. Build the app, and put it on a connected phone.
 
-```sh
-. scripts/env.sh
-./gradlew assembleDebug
-adb install app/build/outputs/apk/debug/app-debug.apk
-```
+   ```sh
+   . scripts/env.sh
+   ./gradlew assembleDebug
+   adb install app/build/outputs/apk/debug/app-debug.apk
+   ```
 
-The first build downloads its own Rust toolchain and compiles the vault code, so
-it takes several minutes. Use a trial vault with made-up data, because removing
-the app deletes its vault.
+The first build takes several minutes. Time for a coffee.
 
-## Read more
+> [!IMPORTANT]
+> Removing the app deletes its vault. Try it with made-up logins first, and keep a
+> backup of anything real.
 
-- [Contributing](CONTRIBUTING.md): where things are, the tests and the rules.
-- [Releasing](RELEASING.md): how a version is built and signed.
-- [Security](SECURITY.md): how to report a problem.
+## Find your way
 
-The [desktop app](https://github.com/usesesame/sesame-desktop), the
-[browser extension](https://github.com/usesesame/sesame-browser-extension), the
-[server](https://github.com/usesesame/sesame-server) and the
-[website](https://github.com/usesesame/sesame-website) have their own
-repositories.
+| You want to | Go to |
+| --- | --- |
+| Report a security problem | [Security](SECURITY.md) |
+| Fix or improve something | [Contributing](CONTRIBUTING.md) |
+| Build and sign a version | [Releasing](RELEASING.md) |
+| See the rest of Sesame | [Desktop](https://github.com/usesesame/sesame-desktop), [Extension](https://github.com/usesesame/sesame-browser-extension), [Mail](https://github.com/usesesame/sesame-mail), [Server](https://github.com/usesesame/sesame-server) |
 
-## Licence
-
-Sesame is free software under the [AGPL 3.0 or later](LICENSE). If you share a
-changed version, the
-[trademark policy](https://github.com/usesesame/sesame-desktop/blob/main/TRADEMARKS.md)
-says what to rename.
+Sesame is free software under the [AGPL 3.0 or later](LICENSE). If you share your
+own version,
+[give it its own name](https://github.com/usesesame/sesame-desktop/blob/main/TRADEMARKS.md).
