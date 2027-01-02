@@ -68,7 +68,7 @@ class HealthViewModelTest {
         assertEquals(report, loaded().report)
     }
 
-    private fun HealthSection.ids() = sets.flatMap { set -> set.rows.map { it.item.id } }
+    private fun HealthSection.ids() = sets.flatMap { set -> set.items.map { it.id } }
 
     @Test
     fun everyLoginIsListedOnceWithThePasswordProblemsFirst() {
@@ -80,16 +80,24 @@ class HealthViewModelTest {
     }
 
     @Test
-    fun startFixingOpensTheFirstLoginInTheList() {
-        assertEquals("router", healthLayout(report).first?.id)
+    fun startFixingOpensTheFirstItemOnTheScreen() {
+        val card = item("card", "Example card", FindingKind.ExpiredCard)
+        val withCard = report.copy(
+            categories = report.categories + HealthCategory(FindingKind.ExpiredCard, 1, listOf(card)),
+        )
+        val layout = healthLayout(withCard)
+        assertEquals("router", layout.first(null)?.id)
+        assertEquals("card", layout.first(FindingKind.ExpiredCard)?.id)
+        assertEquals("mail", layout.first(FindingKind.Reused)?.id)
+        assertEquals("library", layout.first(FindingKind.Old)?.id)
     }
 
     @Test
     fun aRowNamesEveryProblemAndLeavesOutTheChosenOne() {
         val layout = healthLayout(report)
         fun reasons(id: String, chosen: FindingKind?) = layout.sections(chosen)
-            .flatMap { section -> section.sets.flatMap { it.rows } }
-            .single { it.item.id == id }
+            .flatMap { section -> section.sets.flatMap { it.items } }
+            .single { it.id == id }
             .let { HealthCopy.reasons(it.kinds, chosen) }
         assertEquals("Weak, common", reasons("router", null))
         assertEquals("Reused, over a year old", reasons("shop", null))
@@ -97,9 +105,9 @@ class HealthViewModelTest {
         assertEquals(null, reasons("mail", FindingKind.Reused))
         assertEquals(null, reasons("offers", FindingKind.TwoFactorSite))
         assertEquals(
-            "Weak, common and 2 more",
+            "Weak, common, reused, over a year old",
             HealthCopy.reasons(
-                listOf(FindingKind.Weak, FindingKind.Common, FindingKind.Reused, FindingKind.Old),
+                listOf(FindingKind.Weak, FindingKind.Common, FindingKind.Reused, FindingKind.Old, FindingKind.TwoFactorSite),
                 null,
             ),
         )
@@ -115,7 +123,7 @@ class HealthViewModelTest {
     @Test
     fun sitesThatOfferTwoStepSignInAreNotListedAsProblems() {
         val layout = healthLayout(report.copy(categories = report.categories.filter { it.kind == FindingKind.TwoFactorSite }))
-        assertEquals(null, layout.first)
+        assertEquals(null, layout.first(layout.shown(null)))
         assertEquals(listOf("offers"), layout.sections(layout.shown(null)).single().ids())
     }
 
@@ -128,7 +136,7 @@ class HealthViewModelTest {
     fun reusedLoginsAreGroupedByTheirSharedPasswordInGroupOrder() {
         val set = healthLayout(report).sections(FindingKind.Reused).single().sets.single()
         assertEquals("Same password on 3 logins", set.heading)
-        assertEquals(listOf("mail", "shop", "forum"), set.rows.map { it.item.id })
+        assertEquals(listOf("mail", "shop", "forum"), set.items.map { it.id })
     }
 
     @Test
@@ -136,7 +144,7 @@ class HealthViewModelTest {
         val layout = healthLayout(report.copy(reuseGroups = listOf(ReuseGroup(1, listOf("mail", "shop")))))
         val sets = layout.sections(FindingKind.Reused).single().sets
         assertEquals(listOf("Same password on 2 logins", null), sets.map { it.heading })
-        assertEquals(listOf("forum"), sets.last().rows.map { it.item.id })
+        assertEquals(listOf("forum"), sets.last().items.map { it.id })
     }
 
     @Test

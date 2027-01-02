@@ -28,11 +28,12 @@ object HealthCopy {
     fun sameOn(count: Int) = "Same password on $count logins"
 
     fun reasons(kinds: List<FindingKind>, chosen: FindingKind?): String? {
-        val words = kinds.filter { it != chosen }.map(::short)
-        if (words.isEmpty()) return null
-        val first = if (chosen == null) words.first() else "Also ${words.first().lowercase()}"
-        val second = words.getOrNull(1)?.lowercase() ?: return first
-        return if (words.size == 2) "$first, $second" else "$first, $second and ${words.size - 2} more"
+        val words = kinds.filter { it != chosen && it != FindingKind.TwoFactorSite }.joinToString { short(it).lowercase() }
+        return when {
+            words.isEmpty() -> null
+            chosen == null -> words.replaceFirstChar(Char::uppercase)
+            else -> "Also $words"
+        }
     }
 
     fun short(kind: FindingKind): String = when (kind) {
@@ -89,7 +90,7 @@ object HealthCopy {
         FindingKind.Duplicate -> "No duplicates"
         FindingKind.MissingWebsite -> "Every login has a website"
         FindingKind.MissingTwoFactor -> "Every login has a two-step code"
-        FindingKind.MissingRecovery -> "Recovery details reviewed"
+        FindingKind.MissingRecovery -> "No missing recovery details found"
         FindingKind.TwoFactorSite -> "No known sites waiting for a code"
     }
 }

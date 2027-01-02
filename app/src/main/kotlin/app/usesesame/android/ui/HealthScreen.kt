@@ -97,7 +97,7 @@ private fun HealthList(content: HealthContent.Loaded, onOpenItem: (HealthItem) -
                 detail = if (report.loginCount == 0) null else HealthCopy.checked(report.loginCount),
                 marked = if (report.loginCount == 0) null else marksNeedingCare(affected, report.loginCount),
             ) {
-                layout.first?.let { first ->
+                layout.first(chosen)?.let { first ->
                     Key({ onOpenItem(first) }, goldKey(), Modifier.padding(top = Spacing.s4)) { ink ->
                         KeyLabel(HealthCopy.START, ink)
                     }
@@ -118,15 +118,15 @@ private fun HealthList(content: HealthContent.Loaded, onOpenItem: (HealthItem) -
                     }
                 }
                 itemsIndexed(
-                    items = set.rows,
-                    key = { _, row -> "row-${section.title}-${row.item.id}" },
-                ) { place, row ->
+                    items = set.items,
+                    key = { _, item -> "row-${section.title}-${item.id}" },
+                ) { place, item ->
                     CardSlice(
                         first = index == 0 && place == 0 && set.heading == null,
-                        last = index == section.sets.lastIndex && place == set.rows.lastIndex,
+                        last = index == section.sets.lastIndex && place == set.items.lastIndex,
                     ) {
                         if (place > 0) HorizontalDivider(color = SesameTheme.colors.borderSoft)
-                        FindingRow(row.item, HealthCopy.reasons(row.kinds, chosen)) { onOpenItem(row.item) }
+                        FindingRow(item, HealthCopy.reasons(item.kinds, chosen)) { onOpenItem(item) }
                     }
                 }
             }
@@ -209,6 +209,7 @@ private fun KindKey(label: String, count: Int, selected: Boolean, modifier: Modi
             text = label,
             style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight(Weights.BOLD)),
             color = if (selected) colors.text else colors.textSoft,
+            modifier = Modifier.weight(1f, fill = false),
         )
         MetaText(count.toString())
     }

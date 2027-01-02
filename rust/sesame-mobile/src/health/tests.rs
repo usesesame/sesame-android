@@ -1,5 +1,3 @@
-use std::collections::HashSet;
-
 use super::*;
 use crate::error::MobileError;
 use crate::fixtures::{add_all_kinds, build_vault, EXCLUDED_NEEDLES, FIXTURE_PASSWORD};
@@ -228,14 +226,8 @@ fn only_a_password_problem_makes_a_login_need_a_look() {
 #[test]
 fn only_logins_are_counted_and_the_rest_have_no_password_problem() {
     let report = report();
-    let flagged: HashSet<&str> = report
-        .categories
-        .iter()
-        .filter(|category| category.kind.needs_a_look())
-        .flat_map(|category| category.items.iter().map(|item| item.id.as_str()))
-        .collect();
     assert_eq!(report.login_count, 14);
-    assert_eq!(report.clean_count as usize, 14 - flagged.len());
+    assert_eq!(report.clean_count, 6);
 }
 
 #[test]

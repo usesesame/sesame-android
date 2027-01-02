@@ -431,7 +431,9 @@ private val previewHealth = previewReport(
 )
 
 private fun previewReport(vararg found: Pair<FindingKind, List<HealthItem>>): HealthReport {
-    val items = found.toMap()
+    val items = found.toMap().mapValues { (_, logins) ->
+        logins.map { login -> login.copy(kinds = found.filter { login in it.second }.map { it.first }) }
+    }
     return HealthReport(
         loginCount = 12,
         cleanCount = 8,
