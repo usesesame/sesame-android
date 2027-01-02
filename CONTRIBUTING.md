@@ -28,6 +28,15 @@ Follow [the build steps in the README](README.md#build-it). You also need Node.j
 the second folder and stay out of your home directory. Run `. scripts/env.sh`
 once in each terminal.
 
+## Where things are
+
+- `app/` is the Android app, written in Kotlin with Jetpack Compose.
+- `rust/sesame-mobile/` holds the vault, import and Sync code. It builds on
+  `sesame-core` and `sesame-sync` from the desktop repository, so both apps read
+  and write the same vaults. Kotlin calls it through UniFFI.
+- `filltarget/` is a small sign-in app that the autofill tests fill.
+- `scripts/` holds the build, test and release scripts.
+
 ## Run the tests
 
 Run the ones near your change. A pull request runs all of them.
