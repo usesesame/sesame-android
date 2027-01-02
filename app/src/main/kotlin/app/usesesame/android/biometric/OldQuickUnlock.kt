@@ -13,9 +13,9 @@ class OldQuickUnlock(
         get() = file.exists()
 
     fun remove() {
-        if (!wasOn) return
         runCatching(deleteKey)
         file.delete()
+        File("${file.path}.new").delete()
     }
 }
 

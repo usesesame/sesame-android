@@ -52,9 +52,13 @@ class OldQuickUnlockTest {
     }
 
     @Test
-    fun aPhoneWithoutTheOldFileIsLeftAlone() {
-        val old = OldQuickUnlock(File(folder.root, "device-unlock.v1")) { error("the key store was opened") }
+    fun whatAnInterruptedSetupLeftBehindGoesToo() {
+        val halfWritten = folder.newFile("device-unlock.v1.new")
+        var keysDeleted = 0
+        val old = OldQuickUnlock(File(folder.root, "device-unlock.v1")) { keysDeleted += 1 }
         assertFalse(old.wasOn)
         old.remove()
+        assertFalse(halfWritten.exists())
+        assertEquals(1, keysDeleted)
     }
 }
